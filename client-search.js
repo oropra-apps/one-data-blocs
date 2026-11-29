@@ -1,4 +1,12 @@
 // ============================================================================
+//  v30 (29/11/2026) : FICHES PRÉPARÉES SUR MOBILE. Sur le téléphone, BACS est
+//    fermé : l'application mobile n'y crée pas de client, elle enregistre une
+//    fiche en préparation (table mobile_fiche_preparation, visible de son seul
+//    auteur). Un bandeau les présente ici ; « Créer » ouvre la fenêtre de
+//    création habituelle pré-remplie (BACS d'abord, One Data ensuite) et, une
+//    fois la fiche créée, la marque finalisée. « Retirer » l'écarte. Pour un
+//    utilisateur sans fiche préparée (cas de tous les comptes hors essais de
+//    l'application mobile), rien ne s'affiche. Pas en mode sélecteur.
 //  v29 (10/11/2026) : mode SÉLECTEUR (props.picker) pour le « Nouveau lead » de
 //    la Vroom Team (lead-mgmt v103). Mêmes onglets Particulier / Société, même
 //    recherche et même création (One Data + BACS) ; mais au choix d'un client,
@@ -182,6 +190,16 @@ OD.define('client-search', {
   if (state.rg === undefined) state.rg = null;   // v23 : liste venue de la recherche globale
   if (state.rg && !Array.isArray(state.rg.ids)) state.rg = null;   // chargement interrompu par une navigation
   if (!PICKER) window.__crs = state;
+  // v30 : fiches préparées sur mobile (rechargées à chaque montage)
+  state.prepas = [];
+  if (!PICKER) {
+    try {
+      ctx.supabase.from('mobile_fiche_preparation')
+        .select('id,civilite,nom,prenom,mobile,email,projet,id_site,id_lead,cree_le')
+        .is('finalise_le', null).is('abandonne_le', null).order('cree_le', { ascending: true }).limit(20)
+        .then(function (r) { if (!r.error && r.data && r.data.length) { state.prepas = r.data; render(); } }, function () {});
+    } catch (e) { }
+  }
   (function bdcvnSeed() {
     const c = PICKER ? null : bdcvnCtx();
     if (!c || !c.importId || c.__seeded) return;
@@ -619,6 +637,12 @@ OD.define('client-search', {
       if (error) throw error;
       const inserted = creation && creation.client ? creation.client : null;
       if (!inserted) throw new Error('création : aucune fiche renvoyée');
+      // v30 : la fiche préparée sur mobile est finalisée
+      if (state.modal && state.modal.preparation) {
+        const _prep = state.modal.preparation;
+        try { await supabase.from('mobile_fiche_preparation').update({ finalise_le: new Date().toISOString(), id_client: inserted.IDVu }).eq('id', _prep); } catch (e) { }
+        state.prepas = (state.prepas || []).filter(function (x) { return Number(x.id) !== Number(_prep); });
+      }
 
       // Le vendeur a créé malgré l'alerte : la file d'arbitrage le saura.
       if (state.crsDupEnAttente && state.crsDupEnAttente.length) {
@@ -1235,6 +1259,44 @@ OD.define('client-search', {
       + 'choisissez un client existant ou créez-en un, vous reviendrez automatiquement à l\'import.</div>';
   }
 
+  // v30 : bandeau des fiches préparées sur mobile
+  function prepaBanner() {
+    if (PICKER || !state.prepas || !state.prepas.length) return '';
+    const e = (t) => String(t == null ? '' : t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    return '<div style="background:#F2F6FC;border:1px solid #c9d8ef;border-left:4px solid #32AFA4;border-radius:10px;padding:10px 14px;margin:0 0 12px;font-family:\'Nunito Sans\',sans-serif;color:#16294A">' +
+      '<div style="font-weight:800;margin-bottom:6px">Fiches préparées sur votre téléphone (' + state.prepas.length + ')</div>' +
+      state.prepas.map(function (f) {
+        const nom = [f.civilite === 'Sté' ? '' : f.civilite, f.prenom, f.nom].filter(Boolean).join(' ');
+        return '<div style="display:flex;align-items:center;gap:10px;padding:6px 0;border-top:1px solid #dfe7f3">' +
+          '<div style="flex:1;min-width:0"><b>' + e(nom) + '</b> <span style="color:#5b6b86">' + e([f.mobile, f.email].filter(Boolean).join(' · ')) + '</span>' +
+          (f.projet ? '<div style="color:#5b6b86;font-size:12px">' + e(f.projet) + '</div>' : '') + '</div>' +
+          '<button data-crs-action="prepa-creer" data-id="' + f.id + '" style="background:#2557A1;color:#fff;border:0;border-radius:8px;padding:6px 12px;font-weight:700;cursor:pointer">Créer la fiche</button>' +
+          '<button data-crs-action="prepa-retirer" data-id="' + f.id + '" style="background:none;border:0;color:#5b6b86;font-weight:700;cursor:pointer">Retirer</button></div>';
+      }).join('') + '</div>';
+  }
+  function prepaCreer(id) {
+    const f = (state.prepas || []).find(function (x) { return Number(x.id) === Number(id); });
+    if (!f) return;
+    const soc = f.civilite === 'Sté';
+    if ((state.activeTab === 'societe') !== soc) state.activeTab = soc ? 'societe' : 'particulier';
+    openCreateModal();
+    if (!state.modal) return;
+    const d = state.modal.data;
+    d.NOM = f.nom || '';
+    if (!soc) d.PRENOM = f.prenom || '';
+    if (f.mobile) { if (!soc && isValidMobile(telNational(f.mobile))) d.TEl_MOB = telNational(f.mobile); else d.TEL_FIXE = telNational(f.mobile); }
+    if (f.email) d.EMAIL = f.email;
+    if (f.projet) d.COMMENTAIRE = f.projet;
+    state.modal.preparation = f.id;
+    state.modal.info = 'Fiche préparée sur votre téléphone : vérifiez-la, complétez-la puis validez.';
+    render();
+  }
+  async function prepaRetirer(id) {
+    try { await ctx.supabase.from('mobile_fiche_preparation').update({ abandonne_le: new Date().toISOString() }).eq('id', Number(id)); } catch (e) { }
+    state.prepas = (state.prepas || []).filter(function (x) { return Number(x.id) !== Number(id); });
+    render();
+  }
+
   function render() {
     const root = getRoot();
     if (!root) return;
@@ -1242,7 +1304,7 @@ OD.define('client-search', {
     const activeAttr = active && active.getAttribute ? (active.getAttribute('data-crs-field') || active.getAttribute('data-crs-mfield')) : null;
     const activeKind = active && active.getAttribute && active.getAttribute('data-crs-mfield') ? 'm' : 'f';
     const activeCursor = activeAttr && typeof active.selectionStart === 'number' ? active.selectionStart : null;
-    root.innerHTML = STYLE + bdcvnBanner() + rgBanner() + renderTabs() + renderForm() + renderToolbar() + renderTable() + renderModal();
+    root.innerHTML = STYLE + bdcvnBanner() + rgBanner() + prepaBanner() + renderTabs() + renderForm() + renderToolbar() + renderTable() + renderModal();
     bindEvents();
     if (activeAttr) {
       const selector = activeKind === 'm' ? `[data-crs-mfield="${activeAttr}"]` : `input[data-crs-field="${activeAttr}"]`;
@@ -1267,6 +1329,8 @@ OD.define('client-search', {
     root.querySelectorAll('[data-crs-action="next-page"]').forEach(el => el.addEventListener('click', () => changePage(state.page + 1)));
     root.querySelectorAll('[data-crs-action="page"]').forEach(el => el.addEventListener('click', () => changePage(Number(el.getAttribute('data-page')))));
     root.querySelectorAll('[data-crs-action="create"]').forEach(el => el.addEventListener('click', openCreateModal));
+    root.querySelectorAll('[data-crs-action="prepa-creer"]').forEach(el => el.addEventListener('click', () => prepaCreer(el.getAttribute('data-id'))));
+    root.querySelectorAll('[data-crs-action="prepa-retirer"]').forEach(el => el.addEventListener('click', () => prepaRetirer(el.getAttribute('data-id'))));
     root.querySelectorAll('tr[data-crs-action="select-row"]').forEach(el => el.addEventListener('click', () => {
       const idvu = el.getAttribute('data-idvu');
       const row = state.results.find(r => String(r.IDVu) === String(idvu));
