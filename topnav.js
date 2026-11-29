@@ -1,5 +1,8 @@
 // ============================================================================
-//  TOP NAV — module One Data (OD.define)  v49 — FICHES PRÉPARÉES SUR MOBILE
+//  TOP NAV — module One Data (OD.define)  v50 — FICHES PRÉPARÉES SUR MOBILE
+//  v50 (30/11/2026) : dans la liste de la pastille, « Retirer » à côté de
+//    « Créer » : écarte la fiche préparée sans rien créer (toujours possible,
+//    BACS ouvert ou non). La recherche client est prévenue (od-prepa-maj).
 //  v49 (30/11/2026) : à gauche du sélecteur de site, une pastille « N fiches
 //    à créer » liste les fiches clients que le vendeur a préparées sur
 //    l'application mobile (table mobile_fiche_preparation, visible de son
@@ -186,7 +189,7 @@ OD.define('topnav', {
   const wwLib = window.wwLib;
   const doc = __anchor.ownerDocument || wwLib.getFrontDocument();
   const ROOT_ID = 'nav-root';
-  const NAV_VER = 49; // <- numéro de version (témoin de chargement)
+  const NAV_VER = 50; // <- numéro de version (témoin de chargement)
 
   // ------------------------------------------------------------- favicon
   // Posée une fois par chargement de l'app ; les balises existantes (icônes
@@ -508,6 +511,8 @@ OD.define('topnav', {
 .od-prepa-ligne .q small{display:block;color:#5b6b86;font-weight:400;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .od-prepa-ligne button{border:0;border-radius:8px;padding:6px 10px;font:inherit;font-size:12px;font-weight:700;cursor:pointer;background:#2557A1;color:#fff}
 .od-prepa-ligne button:disabled{background:#c9d4e4;cursor:not-allowed}
+.od-prepa-ligne button.retirer{background:none;color:#5b6b86;padding:6px 4px}
+.od-prepa-ligne button.retirer:hover{color:#e24b4a}
 .od-prepa-info{font-size:12px;color:#5b6b86;padding:4px 6px 6px}
 .od-drop a{display:flex;align-items:center;justify-content:flex-start;gap:8px;padding:10px 12px;border-radius:8px;font-size:14px;color:#1F4A85;text-decoration:none;cursor:pointer}
 .od-drop a:hover{background:#f2f6fc;color:#2a5ea9}
@@ -972,8 +977,12 @@ OD.define('topnav', {
       __prepas.map(function (f) {
         var nom = [f.civilite === 'Sté' ? '' : f.civilite, f.prenom, f.nom].filter(Boolean).join(' ');
         return '<div class="od-prepa-ligne"><div class="q"><b>' + esc(nom) + '</b><small>' + esc([f.mobile, f.email].filter(Boolean).join(' · ') || (f.projet || '')) + '</small></div>' +
-          '<button type="button" data-prepa-creer="' + f.id + '"' + (ok ? '' : ' disabled') + '>Créer</button></div>';
+          '<button type="button" data-prepa-creer="' + f.id + '"' + (ok ? '' : ' disabled') + '>Créer</button>' +
+          '<button type="button" class="retirer" data-prepa-retirer="' + f.id + '">Retirer</button></div>';
       }).join('');
+    drop.querySelectorAll('[data-prepa-retirer]').forEach(function (b) {
+      b.addEventListener('click', function (e) { e.preventDefault(); e.stopPropagation(); retirerPreparee(b.getAttribute('data-prepa-retirer'), b); });
+    });
     drop.querySelectorAll('[data-prepa-creer]').forEach(function (b) {
       b.addEventListener('click', function (e) { e.preventDefault(); e.stopPropagation(); if (b.disabled) return; closeAll(); creerPreparee(b.getAttribute('data-prepa-creer')); });
     });
@@ -990,6 +999,29 @@ OD.define('topnav', {
       window.__odPrepas = __prepas;
     } catch (e) { __prepas = []; }
     __prepasEnCours = false;
+    peindrePrepas();
+  }
+  async function retirerPreparee(id, btn) {
+    var f = (__prepas || []).find(function (x) { return Number(x.id) === Number(id); });
+    if (!f) return;
+    var nom = [f.prenom, f.nom].filter(Boolean).join(' ');
+    if (!window.confirm('Retirer la fiche préparée « ' + nom + ' » ? Elle ne sera pas créée.')) return;
+    var sb = null; try { sb = (ctx && ctx.supabase) || arbSb(); } catch (e) {}
+    if (!sb) return;
+    if (btn) btn.disabled = true;
+    try {
+      var r = await sb.from('mobile_fiche_preparation').update({ abandonne_le: new Date().toISOString() }).eq('id', Number(id));
+      if (r.error) throw r.error;
+      __prepas = (__prepas || []).filter(function (x) { return Number(x.id) !== Number(id); });
+      window.__odPrepas = __prepas;
+      try {
+        var W = (wwLib.getFrontWindow && wwLib.getFrontWindow()) || window;
+        if (W.__crs && Array.isArray(W.__crs.prepas)) W.__crs.prepas = W.__crs.prepas.filter(function (x) { return Number(x.id) !== Number(id); });
+      } catch (e) {}
+    } catch (e) {
+      if (btn) btn.disabled = false;
+      try { console.warn('[nav] retrait de la fiche préparée impossible', e); } catch (x) {}
+    }
     peindrePrepas();
   }
   function creerPreparee(id) {
