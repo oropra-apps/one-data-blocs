@@ -1,5 +1,13 @@
 // ============================================================================
-//  TOP NAV — module One Data (OD.define)  v48 — SANS « EMAIL SUPPORT »
+//  TOP NAV — module One Data (OD.define)  v49 — FICHES PRÉPARÉES SUR MOBILE
+//  v49 (30/11/2026) : à gauche du sélecteur de site, une pastille « N fiches
+//    à créer » liste les fiches clients que le vendeur a préparées sur
+//    l'application mobile (table mobile_fiche_preparation, visible de son
+//    seul auteur). Grisée tant que BACS est fermé sur le poste (veille BACS),
+//    en couleur dès qu'il est ouvert. « Créer » ouvre la fenêtre de création
+//    de la recherche client pré-remplie (client-search v31). Sans fiche
+//    préparée — tous les comptes hors essais de l'application mobile — rien
+//    ne s'affiche. Masquée sur téléphone.
 //  v48 (26/11/2026) : l'entrée « Email Support » du menu Mon compte est
 //    retirée.
 //  v47 (17/11/2026) : « Cockpit marketing » s'affiche si la base répond oui
@@ -178,7 +186,7 @@ OD.define('topnav', {
   const wwLib = window.wwLib;
   const doc = __anchor.ownerDocument || wwLib.getFrontDocument();
   const ROOT_ID = 'nav-root';
-  const NAV_VER = 44; // <- numéro de version (témoin de chargement)
+  const NAV_VER = 49; // <- numéro de version (témoin de chargement)
 
   // ------------------------------------------------------------- favicon
   // Posée une fois par chargement de l'app ; les balises existantes (icônes
@@ -487,7 +495,20 @@ OD.define('topnav', {
 @keyframes od-pouls{0%{transform:scale(.82);opacity:.5}100%{transform:scale(1.4);opacity:0}}
 @media (prefers-reduced-motion:reduce){.od-pill[data-bat="1"]::after{animation:none;opacity:.3}}
 .od-drop{position:absolute;top:calc(100% + 6px);left:0;min-width:230px;background:#fff;border:1px solid #e8eef7;border-radius:12px;box-shadow:0 12px 32px rgba(31,74,133,.14);padding:6px;z-index:300;display:none}
-.od-m.open .od-drop,.od-user.open .od-drop,.od-site.open .od-drop{display:block}
+.od-m.open .od-drop,.od-user.open .od-drop,.od-site.open .od-drop,.od-prepa.open .od-drop{display:block}
+/* v49 : fiches préparées sur mobile */
+.od-prepa{position:relative;flex:0 0 auto;margin-right:10px}
+.od-prepa-btn{display:inline-flex;align-items:center;gap:6px;border:1px solid #d6e2f2;background:#fff;color:#7a8aa3;font:inherit;font-size:12.5px;font-weight:700;padding:6px 10px;border-radius:9px;cursor:pointer;white-space:nowrap}
+.od-prepa-btn svg{width:14px;height:14px;flex:0 0 auto}
+.od-prepa-btn.pret{background:#32AFA4;border-color:#32AFA4;color:#fff}
+.od-prepa .od-drop{left:auto;right:0;min-width:300px;max-width:380px;padding:8px}
+.od-prepa-ligne{display:flex;align-items:center;gap:8px;padding:8px 6px;border-top:1px solid #eef2f8}
+.od-prepa-ligne:first-of-type{border-top:0}
+.od-prepa-ligne .q{flex:1;min-width:0;font-size:13px;color:#16294A}
+.od-prepa-ligne .q small{display:block;color:#5b6b86;font-weight:400;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.od-prepa-ligne button{border:0;border-radius:8px;padding:6px 10px;font:inherit;font-size:12px;font-weight:700;cursor:pointer;background:#2557A1;color:#fff}
+.od-prepa-ligne button:disabled{background:#c9d4e4;cursor:not-allowed}
+.od-prepa-info{font-size:12px;color:#5b6b86;padding:4px 6px 6px}
 .od-drop a{display:flex;align-items:center;justify-content:flex-start;gap:8px;padding:10px 12px;border-radius:8px;font-size:14px;color:#1F4A85;text-decoration:none;cursor:pointer}
 .od-drop a:hover{background:#f2f6fc;color:#2a5ea9}
 .od-spacer{display:none}
@@ -697,6 +718,7 @@ OD.define('topnav', {
           '</span>' +
           // v41 : ancre du module 'recherche' (champ + listes catégorisées).
           (__role === 12 ? '' : '<div class="od-rech-slot"><div id="od-recherche" data-od-module="recherche"></div></div>') +
+          (__role === 12 || __role === 13 ? '' : '<div class="od-prepa" style="display:none"><button type="button" data-toggle="prepa" class="od-prepa-btn"></button><div class="od-drop od-prepa-drop"></div></div>') +
           '<div class="od-site"><button data-toggle="site">' + I.pin.replace('<svg', '<svg class="od-pin"') +
             '<span class="od-site-name">Site</span></button>' +
             '<div class="od-drop"></div></div>' +
@@ -732,6 +754,7 @@ OD.define('topnav', {
     refreshClient();
     refreshNotifs();
     refreshLeads(true);
+    refreshPrepas();
     mountSite();
     watchHistoryIcon();
     kickDelco();
@@ -739,7 +762,7 @@ OD.define('topnav', {
 
   // ---------------------------------------------------------------- interactions
   function closeAll(except) {
-    root().querySelectorAll('.od-m.open, .od-user.open, .od-site.open').forEach(function (el) { if (el !== except) el.classList.remove('open'); });
+    root().querySelectorAll('.od-m.open, .od-user.open, .od-site.open, .od-prepa.open').forEach(function (el) { if (el !== except) el.classList.remove('open'); });
   }
   function bind() {
     const r = root();
@@ -747,7 +770,7 @@ OD.define('topnav', {
     r.querySelectorAll('[data-toggle]').forEach(function (btn) {
       btn.addEventListener('click', function (e) {
         e.stopPropagation();
-        const parent = btn.closest('.od-m, .od-user, .od-site');
+        const parent = btn.closest('.od-m, .od-user, .od-site, .od-prepa');
         const wasOpen = parent.classList.contains('open');
         closeAll(parent);
         parent.classList.toggle('open', !wasOpen);
@@ -915,6 +938,83 @@ OD.define('topnav', {
     try { doc.addEventListener('visibilitychange', function () { if (doc.visibilityState === 'visible') refreshLeads(false); }); } catch (e) {}
   }
   setTimeout(function () { refreshLeads(false); }, 1500);
+
+  // ---------------------------------------------------------------- v49 : fiches préparées sur mobile
+  var __prepas = window.__odPrepas || [];
+  var __prepasEnCours = false;
+  function prepaMobile() {
+    try { var W = (wwLib.getFrontWindow && wwLib.getFrontWindow()) || window; var v = W.__odBacsVeille && W.__odBacsVeille.etat(); if (v && v.mobile) return true; } catch (e) {}
+    try { return /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || ''); } catch (e) { return false; }
+  }
+  function prepaBacsOk() {
+    try {
+      var W = (wwLib.getFrontWindow && wwLib.getFrontWindow()) || window;
+      var v = W.__odBacsVeille && W.__odBacsVeille.etat();
+      if (!v) return false;
+      if (v.requis === false) return true;    // utilisateur sans écriture BACS : rien à attendre
+      return v.ok === true;
+    } catch (e) { return false; }
+  }
+  function peindrePrepas() {
+    var r = root(); if (!r) return;
+    var box = r.querySelector('.od-prepa'); if (!box) return;
+    var n = (__prepas || []).length;
+    if (!n || prepaMobile()) { box.style.display = 'none'; box.classList.remove('open'); return; }
+    box.style.display = '';
+    var ok = prepaBacsOk();
+    var btn = box.querySelector('.od-prepa-btn');
+    var tel = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="7" y="2.5" width="10" height="19" rx="2"/><path d="M11 18h2"/></svg>';
+    btn.className = 'od-prepa-btn' + (ok ? ' pret' : '');
+    btn.innerHTML = tel + n + (n > 1 ? ' fiches' : ' fiche') + ' à créer';
+    btn.title = ok ? 'Fiches clients préparées sur votre téléphone' : 'Ouvrez BACS pour créer ces fiches';
+    var drop = box.querySelector('.od-prepa-drop');
+    drop.innerHTML = '<div class="od-prepa-info">' + (ok ? 'Préparées sur votre téléphone. « Créer » ouvre la fiche pré-remplie.' : 'Ouvrez BACS sur ce poste pour créer ces fiches : la création passe par BACS d\'abord.') + '</div>' +
+      __prepas.map(function (f) {
+        var nom = [f.civilite === 'Sté' ? '' : f.civilite, f.prenom, f.nom].filter(Boolean).join(' ');
+        return '<div class="od-prepa-ligne"><div class="q"><b>' + esc(nom) + '</b><small>' + esc([f.mobile, f.email].filter(Boolean).join(' · ') || (f.projet || '')) + '</small></div>' +
+          '<button type="button" data-prepa-creer="' + f.id + '"' + (ok ? '' : ' disabled') + '>Créer</button></div>';
+      }).join('');
+    drop.querySelectorAll('[data-prepa-creer]').forEach(function (b) {
+      b.addEventListener('click', function (e) { e.preventDefault(); e.stopPropagation(); if (b.disabled) return; closeAll(); creerPreparee(b.getAttribute('data-prepa-creer')); });
+    });
+  }
+  async function refreshPrepas() {
+    if (__prepasEnCours || prepaMobile()) { peindrePrepas(); return; }
+    var sb = null; try { sb = (ctx && ctx.supabase) || arbSb(); } catch (e) {}
+    if (!sb) return;
+    __prepasEnCours = true;
+    try {
+      var r = await sb.from('mobile_fiche_preparation').select('id,civilite,nom,prenom,mobile,email,projet,id_site,id_lead,cree_le')
+        .is('finalise_le', null).is('abandonne_le', null).order('cree_le', { ascending: true }).limit(20);
+      __prepas = (!r.error && r.data) ? r.data : [];
+      window.__odPrepas = __prepas;
+    } catch (e) { __prepas = []; }
+    __prepasEnCours = false;
+    peindrePrepas();
+  }
+  function creerPreparee(id) {
+    var f = (__prepas || []).find(function (x) { return Number(x.id) === Number(id); });
+    if (!f) return;
+    var demande = { le: Date.now(), origine: 'mobile', prep: f };
+    var W = window; try { W = (wwLib.getFrontWindow && wwLib.getFrontWindow()) || window; } catch (e) {}
+    // Recherche client déjà affichée : elle ouvre la fenêtre tout de suite.
+    try { if (typeof W.__crsCreerPreparee === 'function' && /\/client\/?$/.test(W.location.pathname || '')) { W.__crsCreerPreparee(f); return; } } catch (e) {}
+    try { sessionStorage.setItem('od_creation_client', JSON.stringify(demande)); } catch (e) {}
+    try { W.__odCreationClient = demande; } catch (e) {}
+    goPage(P.client);
+  }
+  if (!window.__navPrepasPoll) {
+    window.__navPrepasPoll = setInterval(function () { if (doc.visibilityState !== 'hidden') refreshPrepas(); }, 60000);
+    try {
+      doc.addEventListener('visibilitychange', function () { if (doc.visibilityState === 'visible') refreshPrepas(); });
+      var Wp = (wwLib.getFrontWindow && wwLib.getFrontWindow()) || window;
+      [Wp, window].forEach(function (w, i) {
+        if (i === 1 && w === Wp) return;
+        w.addEventListener('od-bacs-etat', function () { peindrePrepas(); });
+        w.addEventListener('od-prepa-maj', function () { refreshPrepas(); });
+      });
+    } catch (e) {}
+  }
 
   // ---------------------------------------------------------------- badge Clients/Notifs
   // Le nombre vient de la variable historique ; l'ETAT (calme / tiede / chaud)

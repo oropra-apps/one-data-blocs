@@ -1,4 +1,11 @@
 // ============================================================================
+//  v31 (30/11/2026) : la fiche préparée sur mobile s'ouvre aussi depuis la
+//    PASTILLE de la top nav (v49) : la demande arrive par sessionStorage
+//    « od_creation_client » (champ prep) ou, si la page est déjà affichée,
+//    par window.__crsCreerPreparee. La fenêtre de création s'ouvre aussitôt,
+//    pré-remplie, sans recherche préalable (le contrôle des doublons se fait
+//    à l'enregistrement, comme toujours). Après création ou retrait, la top
+//    nav est prévenue (événement « od-prepa-maj »).
 //  v30 (29/11/2026) : FICHES PRÉPARÉES SUR MOBILE. Sur le téléphone, BACS est
 //    fermé : l'application mobile n'y crée pas de client, elle enregistre une
 //    fiche en préparation (table mobile_fiche_preparation, visible de son seul
@@ -642,6 +649,7 @@ OD.define('client-search', {
         const _prep = state.modal.preparation;
         try { await supabase.from('mobile_fiche_preparation').update({ finalise_le: new Date().toISOString(), id_client: inserted.IDVu }).eq('id', _prep); } catch (e) { }
         state.prepas = (state.prepas || []).filter(function (x) { return Number(x.id) !== Number(_prep); });
+        prepaPrevenirNav();
       }
 
       // Le vendeur a créé malgré l'alerte : la file d'arbitrage le saura.
@@ -1277,6 +1285,13 @@ OD.define('client-search', {
   function prepaCreer(id) {
     const f = (state.prepas || []).find(function (x) { return Number(x.id) === Number(id); });
     if (!f) return;
+    prepaOuvrir(f);
+  }
+  function prepaPrevenirNav() {
+    try { const w = (wwLib.getFrontWindow && wwLib.getFrontWindow()) || window; w.dispatchEvent(new CustomEvent('od-prepa-maj')); if (w !== window) window.dispatchEvent(new CustomEvent('od-prepa-maj')); } catch (e) { }
+  }
+  function prepaOuvrir(f) {
+    if (!f || PICKER) return;
     const soc = f.civilite === 'Sté';
     if ((state.activeTab === 'societe') !== soc) state.activeTab = soc ? 'societe' : 'particulier';
     openCreateModal();
@@ -1295,6 +1310,11 @@ OD.define('client-search', {
     try { await ctx.supabase.from('mobile_fiche_preparation').update({ abandonne_le: new Date().toISOString() }).eq('id', Number(id)); } catch (e) { }
     state.prepas = (state.prepas || []).filter(function (x) { return Number(x.id) !== Number(id); });
     render();
+    prepaPrevenirNav();
+  }
+  if (!PICKER) {
+    try { const w = (wwLib.getFrontWindow && wwLib.getFrontWindow()) || window; w.__crsCreerPreparee = function (f) { prepaOuvrir(f); }; if (w !== window) window.__crsCreerPreparee = w.__crsCreerPreparee; }
+    catch (e) { window.__crsCreerPreparee = function (f) { prepaOuvrir(f); }; }
   }
 
   function render() {
@@ -1396,6 +1416,12 @@ OD.define('client-search', {
     try { const w = (wwLib.getFrontWindow && wwLib.getFrontWindow()) || window; if (!p && w.__odCreationClient) p = w.__odCreationClient; w.__odCreationClient = null; } catch (e) { }
     try { sessionStorage.removeItem('od_creation_client'); } catch (e) { }
     if (!p || !p.le || (Date.now() - Number(p.le)) > 10 * 60 * 1000) return;
+    if (p.prep) {   // v31 : fiche préparée sur mobile, depuis la pastille de la top nav
+      if (PICKER) return;
+      state.modal = null;
+      setTimeout(function () { prepaOuvrir(p.prep); }, 0);
+      return;
+    }
     const tel = p.tel ? telNational(p.tel) : '';
     const email = p.email && isValidEmail(p.email) ? cleanEmail(p.email) : '';
     if (!tel && !email) return;
