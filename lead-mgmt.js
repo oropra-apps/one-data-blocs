@@ -1,6 +1,11 @@
 // ============================================================================
 //  LEAD MANAGEMENT — module One Data (OD.define 'lead-mgmt')
-//  VERSION TEAM COLIN (v135) — déploiement CIBLÉ (publish-targets :
+//  VERSION TEAM COLIN (v142) — déploiement CIBLÉ (publish-targets :
+//  v142 (30/11/2026) : RELANCES lisibles. Le libellé des leads « pas joint »
+//    donne la relance en clair : « relance le lun. 30/11 à 14:00 · pas joint
+//    ×1 » (accueil, À rappeler, Relances). Onglet Relances : le jour et
+//    l'heure de la relance en grand dans la colonne de gauche (tmRelance),
+//    créneau manqué signalé dessous. Bâtie sur la v141 (agent/ticket-35 @97cbac8).
 //  v135 (26/11/2026) : CAMPAGNES — indicateurs d'avancement ALIGNÉS sur ceux
 //    de l'avancement des outils de relance (URL) : à prendre, pris sans
 //    résultat noté, traités (%), RDV pris, à rappeler, messagerie, sans suite,
@@ -3269,6 +3274,29 @@
       if (!l.rappel_le) return '';
       return rappelDu(l) ? 'à rappeler depuis ' + duree(Math.max(1, mins(l.rappel_le))) : 'rappel prévu ' + quandRappel(l.rappel_le);
     }
+    // v142 : moment de la relance (rappel programmé, sinon début du créneau
+    // choisi par le client) écrit en toutes lettres : « lun. 30/11 à 14:00 ».
+    function momentRelance(l) {
+      if (l.rappel_le) return ts(l.rappel_le);
+      var cr = creneauAcc(l); return cr ? cr.deb : null;
+    }
+    function jourRelance(ms) {
+      var d = new Date(ms);
+      return d.toLocaleDateString('fr-FR', { weekday: 'short' }) + ' ' + jour(d.toISOString());
+    }
+    function texteRelance(l) {
+      var m = momentRelance(l); if (m == null) return '';
+      return 'relance le ' + jourRelance(m) + ' à ' + hhMs(m);
+    }
+    // v142 : onglet Relances — date et heure de la relance en grand.
+    function tmRelance(l) {
+      var m = momentRelance(l); if (m == null) return tmRappel(l);
+      var cr = creneauAcc(l), n = Date.now(), manque = cr && n > cr.fin && !l.rappel_le;
+      var du = m <= n, cl = manque || du ? 'crit' : (m - n) <= 30 * 60000 ? 'warn' : 'rap';
+      var j = memeJour(m, 0) ? 'aujourd\'hui' : memeJour(m, 1) ? 'demain' : jourRelance(m);
+      var sous = manque ? 'créneau manqué' : cr && !l.rappel_le ? 'créneau ' + plageCreneau(cr) : du ? 'relance à faire' : 'relance prévue';
+      return '<span class="tm rl ' + cl + '" title="' + esc(texteRelance(l) + (cr ? ' · créneau choisi par le client : ' + plageCreneau(cr) : '')) + '"><i>' + esc(j) + '</i><b>' + esc(hhMs(m)) + '</b><small>' + esc(sous) + '</small></span>';
+    }
     function tmRappel(l) {
       if (creneauAcc(l)) return tmCreneau(l);   // v97
       var du = rappelDu(l), d = new Date(l.rappel_le), auj = d.toDateString() === new Date().toDateString();
@@ -3956,7 +3984,8 @@
       return r > 0 && r <= minRetour() ? r : null;
     }
     function etatCourt(l) {
-      if (l.tentatives) return 'pas joint ×' + l.tentatives + (l.rappel_le ? ' · ' + texteRappel(l) : l.dernier_essai ? ', ' + quand(l.dernier_essai) : '');
+      // v142 : la relance en clair (date et heure), puis le nombre d'essais.
+      if (l.tentatives) { var tr = texteRelance(l); return (tr ? tr + ' · ' : '') + 'pas joint ×' + l.tentatives + (!tr && l.dernier_essai ? ', ' + quand(l.dernier_essai) : ''); }
       if (estCongele(l)) return 'repris du congélateur';
       var rt = retourDans(l); if (rt != null) return 'à traiter : retour au Pool dans ' + Math.ceil(rt) + ' min';
       if (l.par_plateau) return 'qualifié par la Vroom Team';
@@ -3967,7 +3996,7 @@
       var a;
       if (act === 'prendre') a = verrouAutre(l) ? '<span class="resa-l">Réservé par ' + esc(propre(l.verrou_nom || 'un collègue')) + '</span>' : '<button type="button" class="btn vr" data-a="prendre" data-id="' + l.id_lead + '">Prendre</button>';
       else a = '<button type="button" class="btn pri" data-a="appeler" data-id="' + l.id_lead + '">' + (__lmPeutAppeler() ? (l.tentatives ? 'Rappeler' : 'Appeler') : 'Traiter') + '</button>';
-      return '<div class="lr v2' + univCls(l) + (rappelDu(l) ? ' rap-du' : '') + '" data-a="open" data-id="' + l.id_lead + '" tabindex="0"><div>' + ((l.rappel_le || creneauAcc(l)) && act !== 'prendre' ? tmRappel(l) : rebours(l)) + '</div>'
+      return '<div class="lr v2' + univCls(l) + (rappelDu(l) ? ' rap-du' : '') + '" data-a="open" data-id="' + l.id_lead + '" tabindex="0"><div>' + (act !== 'prendre' && l.tentatives && momentRelance(l) != null ? tmRelance(l) : (l.rappel_le || creneauAcc(l)) && act !== 'prendre' ? tmRappel(l) : rebours(l)) + '</div>'
         + '<div class="who"><span class="lr-n">' + esc(nomLead(l)) + '</span>' + pastilleAcc(l) + '<p class="lr-d">' + esc(demandeDe(l)) + ' · ' + esc(etatCourt(l)) + '</p>' + detailDe(l) + '</div>'
         + '<div class="src">' + univTag(l) + '<span class="tag">' + esc(l.source_libelle || l.source || 'Lead') + '</span></div>'
         + '<div class="lr-a">' + a + '</div></div>';
@@ -5063,6 +5092,11 @@
     function sansPlateauSite(sid) { var si = siteInfo(sid); return !!si && /^LEXUS$/i.test(String(si.reseau || '').trim()); }
     function dureeC(m) { return m < 1 ? '1 min' : duree(m); }
     function pastille(l) {
+      // v142 : lead déjà essayé avec une relance programmée : c'est la relance qui compte.
+      if (l.tentatives && l.rappel_le) {
+        var mR = ts(l.rappel_le), aujR = memeJour(mR, 0);
+        return '<span class="ac-p ' + (rappelDu(l) ? 'crit' : 'rap') + '" title="' + esc(texteRelance(l)) + '">' + esc(aujR ? hh(l.rappel_le) : jour(l.rappel_le)) + '</span>';
+      }
       if (creneauAcc(l)) return acCreneau(l);   // v97
       if (l.rappel_le) {
         var auj = new Date(l.rappel_le).toDateString() === new Date().toDateString();
@@ -6900,6 +6934,9 @@
 .lmtc .h-st.enc{background:#e9f0fb;color:#2a5ea9}.lmtc .h-st.ok{background:#eaf7f4;color:#2c7a68}.lmtc .h-st.ko{background:#fdeeee;color:#b23433}
 .lmtc .h-rap{font-size:12px;font-weight:800;color:#2a5ea9;white-space:nowrap}.lmtc .h-rap.du{color:#b23433}
 .lmtc .tm small{font-size:10.5px;color:var(--ink-3);font-weight:600;white-space:nowrap}
+.lmtc .tm.rl{gap:2px}.lmtc .tm.rl i{font-style:normal;font-size:12.5px;font-weight:800;color:var(--ink-2);text-transform:capitalize;white-space:nowrap}
+.lmtc .tm.rl b{font-size:21px;padding:4px 12px;border-radius:10px;line-height:1.1}
+.lmtc .tm.rl.crit i{color:var(--m-rouge)}.lmtc .tm.rl small{font-size:11px;font-weight:700}
 
 /* Lignes de lead */
 .lmtc .list{display:grid}
