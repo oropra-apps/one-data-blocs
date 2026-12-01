@@ -1,6 +1,9 @@
 // ============================================================================
 //  LEAD MANAGEMENT — module One Data (OD.define 'lead-mgmt')
-//  VERSION TEAM COLIN (v144) — déploiement CIBLÉ (publish-targets :
+//  VERSION TEAM COLIN (v145) — déploiement CIBLÉ (publish-targets :
+//  v145 (01/12/2026) : « En souffrance » : sur chaque vendeur, le dernier
+//    e-mail « Prévenir » envoyé par le chef (« e-mail envoyé aujourd'hui à
+//    18:01 · 3 envois aujourd'hui »), lu dans sa boîte. Demande de J. Faugeras.
 //  v144 (01/12/2026) : « Prévenir » : l'e-mail est envoyé par la base
 //    (pg_net -> email-send), plus par le navigateur.
 //  v143 (01/12/2026) : « Prévenir » (leads en souffrance) : en plus de la
@@ -3104,6 +3107,7 @@
       // → ligne de la vue ; accKO : heure du dernier échec (la vue n'existe
       // pas encore, ou refuse) ; rappels : filtre « Rappels programmés ».
       accueil: {}, accKO: null, rappels: false,
+      prev: {},                // v145 : e-mails « Prévenir » envoyés par le chef, par vendeur
       per: (function () { var a = new Date(), d = new Date(Date.now() - 29 * 86400000); var f = function (x) { return x.getFullYear() + '-' + String(x.getMonth() + 1).padStart(2, '0') + '-' + String(x.getDate()).padStart(2, '0'); }; return { du: f(d), au: f(a) }; })()
     };
     try { (JSON.parse(FW.localStorage.getItem('lmtc-ack-site') || '[]') || []).forEach(function (x) { S.ack.add(x); }); } catch (e) {}
@@ -3568,6 +3572,7 @@
       MOI = S.comme ? S.comme.id : S.stats.moi;
       // v97 : état de l'accueil des leads. Un échec ne bloque jamais la page.
       try { await chargerAccueil(); } catch (e) { S.accueil = {}; }
+      try { await chargerPrevenus(); } catch (e) { S.prev = S.prev || {}; }   // v145
       S.leads = filtrerUniv(S.tous);
       if (POSTE === 'chef' && (S.site == null || !siteInfo(S.site))) {
         var gere = sitesStats().filter(function (s) { return s.manager; });
@@ -3585,6 +3590,34 @@
       if (POSTE !== 'vendeur') chargerAide();
       if (S.dr && S.dr.id && !S.dr.demo) { var l = S.leads.find(function (x) { return Number(x.id_lead) === Number(S.dr.id); }); if (l) { S.dr.l = l; renderDrawerPreserve(); } }
       else if (S.cell && !$drawer.hidden) renderVolet();
+    }
+    // v145 : e-mails « Prévenir » déjà envoyés (demande de J. Faugeras). Lus
+    // dans la boîte du chef (ses propres envois, 7 derniers jours) et rangés
+    // par vendeur destinataire : dernier envoi, nombre aujourd'hui, statut.
+    function cleNom(s) { return String(s || '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/\s+/g, ' ').trim(); }
+    async function chargerPrevenus() {
+      if (POSTE === 'vendeur' || S.comme) { S.prev = {}; return; }
+      var r = await sb.from('emails').select('to_emails,subject,created_at,send_status').eq('direction', 'outbound')
+        .ilike('subject', '%en souffrance à traiter').gte('created_at', new Date(Date.now() - 7 * 86400000).toISOString())
+        .order('created_at', { ascending: false }).limit(300);
+      if (r.error) throw r.error;
+      var m = {}, auj = new Date().toDateString();
+      (r.data || []).forEach(function (e) {
+        if (!/^\d+ leads? en souffrance à traiter$/.test(String(e.subject || '').trim())) return;
+        var dest = e.to_emails; if (typeof dest === 'string') { try { dest = JSON.parse(dest); } catch (x) { dest = []; } }
+        var k = cleNom(((dest || [])[0] || {}).name); if (!k) return;
+        var p = m[k] = m[k] || { dernier: e.created_at, statut: e.send_status, auj: 0 };
+        if (new Date(e.created_at).toDateString() === auj) p.auj++;
+      });
+      S.prev = m;
+    }
+    function prevenuHtml(x) {
+      var p = S.prev[cleNom(nomVendeur(x.uid))] || S.prev[cleNom(x.nom)];
+      if (!p) return '';
+      var d = new Date(p.dernier), q = d.toDateString() === new Date().toDateString() ? 'aujourd\'hui à ' + hh(d) : 'le ' + jour(d) + ' à ' + hh(d);
+      return ' · <b title="E-mails « Prévenir » envoyés depuis votre boîte">e-mail envoyé ' + q
+        + (p.statut === 'queued' && Date.now() - d.getTime() > 5 * 60000 ? ' (en attente d\'envoi)' : p.statut === 'failed' ? ' (non parti)' : '')
+        + (p.auj > 1 ? ' · ' + p.auj + ' envois aujourd\'hui' : '') + '</b>';
     }
     // v132 : échéance d'une heure des clients pris en libre-service (lecture seule en aperçu)
     async function chargerEcheances() {
@@ -4181,7 +4214,7 @@
         var gere = manager(x.site), ids = x.ls.map(function (l) { return l.id_lead; }).join(',');
         h += '<section class="vend"><header class="vend-h"><span class="av' + (x.vieux >= 1440 ? '' : ' o') + '">' + esc(ini) + '</span>'
           + '<div class="nm"><b>' + esc(x.nom) + (sitePoste() == null ? ' <span class="lr-v">' + esc(siteNom((siteInfo(x.site) || {}).site)) + '</span>' : '') + '</b>'
-          + '<span><em>' + plural(x.ls.length, 'lead en souffrance', 'leads en souffrance') + '</em> · le plus ancien depuis ' + duree(x.vieux) + ' · ' + (x.appels ? plural(x.appels, 'appel sans réponse', 'appels sans réponse') : 'aucun appel') + '</span></div>'
+          + '<span><em>' + plural(x.ls.length, 'lead en souffrance', 'leads en souffrance') + '</em> · le plus ancien depuis ' + duree(x.vieux) + ' · ' + (x.appels ? plural(x.appels, 'appel sans réponse', 'appels sans réponse') : 'aucun appel') + prevenuHtml(x) + '</span></div>'
           + (gere ? '<div class="acts"><button type="button" class="btn" data-a="prevenir" data-id="' + x.uid + '|' + ids + '">Prévenir</button><button type="button" class="btn pri" data-a="tout-reattr" data-id="' + x.uid + '|' + x.site + '|' + ids + '">Tout réattribuer…</button></div>' : '')
           + '</header><div class="ls">';
         x.ls.forEach(function (l) {
@@ -4214,6 +4247,7 @@
         if (r && r.push) canaux.push('téléphone');
         toast(nomVendeur(uid) + ' est prévenu (' + canaux.join(', ') + ') : ' + plural((r && r.leads) || ids.length, 'lead en souffrance', 'leads en souffrance') + '.'
           + (r && r.email_id && !mailOk ? ' L\'e-mail n\'a pas pu partir.' : r && r.email_motif === 'boite_chef_absente' ? ' Pas d\'e-mail : branchez votre boîte mail dans One Data.' : ''), !!(r && r.email_id && !mailOk));
+        try { await chargerPrevenus(); render(); } catch (e) {}   // v145 : l'envoi apparaît aussitôt sur le vendeur
       });
     }
     function modalToutReattr(v) {
