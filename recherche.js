@@ -1,6 +1,8 @@
 // ============================================================================
 //  RECHERCHE GLOBALE (top nav) — module One Data (OD.define)  v5
 //
+//  v6 (01/12/2026) : « / » tapé dans un champ d'un composant à shadow DOM (le « O »
+//    des retours) ne saute plus dans la recherche.
 //  v5 (04/11/2026) : « Chercher dans BACS ». Quand One Data ne trouve ni
 //  client ni véhicule, un bouton confie la recherche à la VM BACS (RPC
 //  bacs_recherche_demander / bacs_recherche_suivre) : comptes et cartes grises
@@ -688,7 +690,10 @@ OD.define('recherche', {
         const champ = doc.querySelector('#od-recherche input');
         if (!champ) return;
         const k = (e.key || '').toLowerCase();
-        const cible = e.target || {};
+        // v6 (01/12/2026) : la cible réelle, même dans un composant à shadow DOM
+        // (le « O » des retours) : e.target n'y voit que l'hôte, et le « / » tapé
+        // dans un commentaire partait dans la recherche.
+        const cible = (e.composedPath && e.composedPath()[0]) || e.target || {};
         const enSaisie = /^(input|textarea|select)$/i.test(cible.tagName || '') || cible.isContentEditable;
         if ((k === 'k' && (e.ctrlKey || e.metaKey)) || (k === '/' && !enSaisie && !e.ctrlKey && !e.metaKey && !e.altKey)) {
           e.preventDefault(); champ.focus(); champ.select();
