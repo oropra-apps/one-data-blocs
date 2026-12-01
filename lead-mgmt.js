@@ -1,6 +1,10 @@
 // ============================================================================
 //  LEAD MANAGEMENT — module One Data (OD.define 'lead-mgmt')
-//  VERSION TEAM COLIN (v142) — déploiement CIBLÉ (publish-targets :
+//  VERSION TEAM COLIN (v143) — déploiement CIBLÉ (publish-targets :
+//  v143 (01/12/2026) : « Prévenir » (leads en souffrance) : en plus de la
+//    notification One Data, e-mail lisible envoyé depuis la boîte du chef
+//    (tableau des leads, bouton « Ouvrir mes leads ») et notification sur le
+//    téléphone du vendeur (appli installée). SQL poste_prevenir_vendeur.
 //  v142 (30/11/2026) : RELANCES lisibles. Le libellé des leads « pas joint »
 //    donne la relance en clair : « relance le lun. 30/11 à 14:00 · pas joint
 //    ×1 » (accueil, À rappeler, Relances). Onglet Relances : le jour et
@@ -4194,7 +4198,18 @@
       return geste(async function () {
         var r = await rpc('poste_prevenir_vendeur', { p_id_user: uid, p_ids: ids });
         if (r && r.ok === false) { toast(r.motif || 'Impossible de prévenir ce vendeur.', true); return; }
-        toast(nomVendeur(uid) + ' est prévenu : ' + plural((r && r.leads) || ids.length, 'lead en souffrance', 'leads en souffrance') + '.');
+        // v143 : en plus de la notification One Data, un e-mail part depuis la
+        // boîte du chef (préparé par la base, envoyé par email-send) et une
+        // notification arrive sur le téléphone si l'appli est installée.
+        var mailOk = false;
+        if (r && r.email_id) {
+          try { var se = await sb.functions.invoke('email-send', { body: { email_id: r.email_id } }); mailOk = !se.error; } catch (e) { mailOk = false; }
+        }
+        var canaux = ['notification One Data'];
+        if (mailOk) canaux.push('e-mail');
+        if (r && r.push) canaux.push('téléphone');
+        toast(nomVendeur(uid) + ' est prévenu (' + canaux.join(', ') + ') : ' + plural((r && r.leads) || ids.length, 'lead en souffrance', 'leads en souffrance') + '.'
+          + (r && r.email_id && !mailOk ? ' L\'e-mail n\'a pas pu partir.' : r && r.email_motif === 'boite_chef_absente' ? ' Pas d\'e-mail : branchez votre boîte mail dans One Data.' : ''), !!(r && r.email_id && !mailOk));
       });
     }
     function modalToutReattr(v) {
