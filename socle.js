@@ -8,6 +8,9 @@
 //  Si pas de session : on monte quand même (la page login s'affiche).
 //  Rapatrie la résolution utilisateur (ex-bloc « User connecté », supprimé).
 //  Expose window.oropraLoadUser (rappelé par auth.js après login).
+//  v32 (01/12/2026) : module ambiant 'connecteur-ia' (panneau des jetons MCP,
+//  entrée « Connecteur IA » du menu de l'avatar). Posé seulement si le
+//  registre le sert au tenant ; il se masque si mcp_actif est faux.
 //  v31 (22/10/2026) : arrivée par le lien « mot de passe oublié » repérée avant
 //  que le client Supabase n'efface le jeton (FW.__odRecovery, lu par auth v9).
 //  v30 (22/10/2026) : chef des ventes en Intelligence par défaut (Full sur décision).
@@ -730,12 +733,14 @@ const HOST_MAP = {
         'pulse', 'retours',
         // Réception des appels 3CX : un seul abonnement temps réel par session.
         'phone3cx',
+        // Connecteur IA : entrée du menu de l'avatar, posée une fois.
+        'connecteur-ia',
     ]);
 
     // Modules AMBIANTS : aucune ancre dans WeWeb. Le socle en pose une, invisible,
     // pour chaque module ambiant présent dans le manifeste du tenant. L'ordre
     // compte : pulse (télémétrie, API OD.pulse) avant retours (widget d'avis).
-    OD.AMBIANTS = OD.AMBIANTS || ['pulse', 'retours', 'phone3cx'];
+    OD.AMBIANTS = OD.AMBIANTS || ['pulse', 'retours', 'phone3cx', 'connecteur-ia'];
     const poserAmbiants = () => {
         if (!document.body) return;
         OD.AMBIANTS.forEach(key => {
