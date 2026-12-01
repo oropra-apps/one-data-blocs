@@ -1,5 +1,7 @@
 // ============================================================================
-//  CONNECTEUR IA — module One Data (OD.define)  v1 (01/12/2026)
+//  CONNECTEUR IA — module One Data (OD.define)  v2 (01/12/2026)
+//  v2 : numéros visibles dans la liste « Brancher votre assistant » (la démo
+//  du site remettait le style des listes à zéro).
 // ----------------------------------------------------------------------------
 //  Panneau « Connecteur IA » : l'utilisateur crée, voit et révoque ses jetons
 //  MCP pour brancher son propre assistant IA (Claude, ChatGPT…) sur One Data,
@@ -108,7 +110,8 @@ OD.define('connecteur-ia', {
 .odcia-row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
 .odcia-warn{font-size:12.5px;color:#9a5a12}
 .odcia-guide{font-size:13px;line-height:1.55;background:#f5f8fc;border-radius:12px;padding:12px 14px}
-.odcia-guide ol{margin:6px 0 0;padding-left:18px}
+.odcia-guide ol{margin:6px 0 0;padding-left:22px;list-style:decimal outside}
+.odcia-guide li{display:list-item;list-style:inherit;margin:2px 0}
 .odcia-guide code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12px;background:#e8eef7;border-radius:5px;padding:1px 5px;word-break:break-all}
 .odcia-tab{width:100%;border-collapse:collapse;font-size:13px}
 .odcia-tab th{text-align:left;font-weight:600;color:#5a7aa6;font-size:12px;padding:6px 8px;border-bottom:1px solid #e8eef7}
