@@ -1,6 +1,20 @@
 // ============================================================================
 //  LEAD MANAGEMENT — module One Data (OD.define 'lead-mgmt')
-//  VERSION TEAM COLIN (v135) — déploiement CIBLÉ (publish-targets :
+//  VERSION TEAM COLIN (v145) — déploiement CIBLÉ (publish-targets :
+//  v145 (01/12/2026) : « En souffrance » : sur chaque vendeur, le dernier
+//    e-mail « Prévenir » envoyé par le chef (« e-mail envoyé aujourd'hui à
+//    18:01 · 3 envois aujourd'hui »), lu dans sa boîte. Demande de J. Faugeras.
+//  v144 (01/12/2026) : « Prévenir » : l'e-mail est envoyé par la base
+//    (pg_net -> email-send), plus par le navigateur.
+//  v143 (01/12/2026) : « Prévenir » (leads en souffrance) : en plus de la
+//    notification One Data, e-mail lisible envoyé depuis la boîte du chef
+//    (tableau des leads, bouton « Ouvrir mes leads ») et notification sur le
+//    téléphone du vendeur (appli installée). SQL poste_prevenir_vendeur.
+//  v142 (30/11/2026) : RELANCES lisibles. Le libellé des leads « pas joint »
+//    donne la relance en clair : « relance le lun. 30/11 à 14:00 · pas joint
+//    ×1 » (accueil, À rappeler, Relances). Onglet Relances : le jour et
+//    l'heure de la relance en grand dans la colonne de gauche (tmRelance),
+//    créneau manqué signalé dessous. Bâtie sur la v141 (agent/ticket-35 @97cbac8).
 //  v135 (26/11/2026) : CAMPAGNES — indicateurs d'avancement ALIGNÉS sur ceux
 //    de l'avancement des outils de relance (URL) : à prendre, pris sans
 //    résultat noté, traités (%), RDV pris, à rappeler, messagerie, sans suite,
@@ -3093,6 +3107,7 @@
       // → ligne de la vue ; accKO : heure du dernier échec (la vue n'existe
       // pas encore, ou refuse) ; rappels : filtre « Rappels programmés ».
       accueil: {}, accKO: null, rappels: false,
+      prev: {},                // v145 : e-mails « Prévenir » envoyés par le chef, par vendeur
       per: (function () { var a = new Date(), d = new Date(Date.now() - 29 * 86400000); var f = function (x) { return x.getFullYear() + '-' + String(x.getMonth() + 1).padStart(2, '0') + '-' + String(x.getDate()).padStart(2, '0'); }; return { du: f(d), au: f(a) }; })()
     };
     try { (JSON.parse(FW.localStorage.getItem('lmtc-ack-site') || '[]') || []).forEach(function (x) { S.ack.add(x); }); } catch (e) {}
@@ -3268,6 +3283,29 @@
     function texteRappel(l) {
       if (!l.rappel_le) return '';
       return rappelDu(l) ? 'à rappeler depuis ' + duree(Math.max(1, mins(l.rappel_le))) : 'rappel prévu ' + quandRappel(l.rappel_le);
+    }
+    // v142 : moment de la relance (rappel programmé, sinon début du créneau
+    // choisi par le client) écrit en toutes lettres : « lun. 30/11 à 14:00 ».
+    function momentRelance(l) {
+      if (l.rappel_le) return ts(l.rappel_le);
+      var cr = creneauAcc(l); return cr ? cr.deb : null;
+    }
+    function jourRelance(ms) {
+      var d = new Date(ms);
+      return d.toLocaleDateString('fr-FR', { weekday: 'short' }) + ' ' + jour(d.toISOString());
+    }
+    function texteRelance(l) {
+      var m = momentRelance(l); if (m == null) return '';
+      return 'relance le ' + jourRelance(m) + ' à ' + hhMs(m);
+    }
+    // v142 : onglet Relances — date et heure de la relance en grand.
+    function tmRelance(l) {
+      var m = momentRelance(l); if (m == null) return tmRappel(l);
+      var cr = creneauAcc(l), n = Date.now(), manque = cr && n > cr.fin && !l.rappel_le;
+      var du = m <= n, cl = manque || du ? 'crit' : (m - n) <= 30 * 60000 ? 'warn' : 'rap';
+      var j = memeJour(m, 0) ? 'aujourd\'hui' : memeJour(m, 1) ? 'demain' : jourRelance(m);
+      var sous = manque ? 'créneau manqué' : cr && !l.rappel_le ? 'créneau ' + plageCreneau(cr) : du ? 'relance à faire' : 'relance prévue';
+      return '<span class="tm rl ' + cl + '" title="' + esc(texteRelance(l) + (cr ? ' · créneau choisi par le client : ' + plageCreneau(cr) : '')) + '"><i>' + esc(j) + '</i><b>' + esc(hhMs(m)) + '</b><small>' + esc(sous) + '</small></span>';
     }
     function tmRappel(l) {
       if (creneauAcc(l)) return tmCreneau(l);   // v97
@@ -3534,6 +3572,7 @@
       MOI = S.comme ? S.comme.id : S.stats.moi;
       // v97 : état de l'accueil des leads. Un échec ne bloque jamais la page.
       try { await chargerAccueil(); } catch (e) { S.accueil = {}; }
+      try { await chargerPrevenus(); } catch (e) { S.prev = S.prev || {}; }   // v145
       S.leads = filtrerUniv(S.tous);
       if (POSTE === 'chef' && (S.site == null || !siteInfo(S.site))) {
         var gere = sitesStats().filter(function (s) { return s.manager; });
@@ -3551,6 +3590,34 @@
       if (POSTE !== 'vendeur') chargerAide();
       if (S.dr && S.dr.id && !S.dr.demo) { var l = S.leads.find(function (x) { return Number(x.id_lead) === Number(S.dr.id); }); if (l) { S.dr.l = l; renderDrawerPreserve(); } }
       else if (S.cell && !$drawer.hidden) renderVolet();
+    }
+    // v145 : e-mails « Prévenir » déjà envoyés (demande de J. Faugeras). Lus
+    // dans la boîte du chef (ses propres envois, 7 derniers jours) et rangés
+    // par vendeur destinataire : dernier envoi, nombre aujourd'hui, statut.
+    function cleNom(s) { return String(s || '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/\s+/g, ' ').trim(); }
+    async function chargerPrevenus() {
+      if (POSTE === 'vendeur' || S.comme) { S.prev = {}; return; }
+      var r = await sb.from('emails').select('to_emails,subject,created_at,send_status').eq('direction', 'outbound')
+        .ilike('subject', '%en souffrance à traiter').gte('created_at', new Date(Date.now() - 7 * 86400000).toISOString())
+        .order('created_at', { ascending: false }).limit(300);
+      if (r.error) throw r.error;
+      var m = {}, auj = new Date().toDateString();
+      (r.data || []).forEach(function (e) {
+        if (!/^\d+ leads? en souffrance à traiter$/.test(String(e.subject || '').trim())) return;
+        var dest = e.to_emails; if (typeof dest === 'string') { try { dest = JSON.parse(dest); } catch (x) { dest = []; } }
+        var k = cleNom(((dest || [])[0] || {}).name); if (!k) return;
+        var p = m[k] = m[k] || { dernier: e.created_at, statut: e.send_status, auj: 0 };
+        if (new Date(e.created_at).toDateString() === auj) p.auj++;
+      });
+      S.prev = m;
+    }
+    function prevenuHtml(x) {
+      var p = S.prev[cleNom(nomVendeur(x.uid))] || S.prev[cleNom(x.nom)];
+      if (!p) return '';
+      var d = new Date(p.dernier), q = d.toDateString() === new Date().toDateString() ? 'aujourd\'hui à ' + hh(d) : 'le ' + jour(d) + ' à ' + hh(d);
+      return ' · <b title="E-mails « Prévenir » envoyés depuis votre boîte">e-mail envoyé ' + q
+        + (p.statut === 'queued' && Date.now() - d.getTime() > 5 * 60000 ? ' (en attente d\'envoi)' : p.statut === 'failed' ? ' (non parti)' : '')
+        + (p.auj > 1 ? ' · ' + p.auj + ' envois aujourd\'hui' : '') + '</b>';
     }
     // v132 : échéance d'une heure des clients pris en libre-service (lecture seule en aperçu)
     async function chargerEcheances() {
@@ -3956,7 +4023,8 @@
       return r > 0 && r <= minRetour() ? r : null;
     }
     function etatCourt(l) {
-      if (l.tentatives) return 'pas joint ×' + l.tentatives + (l.rappel_le ? ' · ' + texteRappel(l) : l.dernier_essai ? ', ' + quand(l.dernier_essai) : '');
+      // v142 : la relance en clair (date et heure), puis le nombre d'essais.
+      if (l.tentatives) { var tr = texteRelance(l); return (tr ? tr + ' · ' : '') + 'pas joint ×' + l.tentatives + (!tr && l.dernier_essai ? ', ' + quand(l.dernier_essai) : ''); }
       if (estCongele(l)) return 'repris du congélateur';
       var rt = retourDans(l); if (rt != null) return 'à traiter : retour au Pool dans ' + Math.ceil(rt) + ' min';
       if (l.par_plateau) return 'qualifié par la Vroom Team';
@@ -3967,7 +4035,7 @@
       var a;
       if (act === 'prendre') a = verrouAutre(l) ? '<span class="resa-l">Réservé par ' + esc(propre(l.verrou_nom || 'un collègue')) + '</span>' : '<button type="button" class="btn vr" data-a="prendre" data-id="' + l.id_lead + '">Prendre</button>';
       else a = '<button type="button" class="btn pri" data-a="appeler" data-id="' + l.id_lead + '">' + (__lmPeutAppeler() ? (l.tentatives ? 'Rappeler' : 'Appeler') : 'Traiter') + '</button>';
-      return '<div class="lr v2' + univCls(l) + (rappelDu(l) ? ' rap-du' : '') + '" data-a="open" data-id="' + l.id_lead + '" tabindex="0"><div>' + ((l.rappel_le || creneauAcc(l)) && act !== 'prendre' ? tmRappel(l) : rebours(l)) + '</div>'
+      return '<div class="lr v2' + univCls(l) + (rappelDu(l) ? ' rap-du' : '') + '" data-a="open" data-id="' + l.id_lead + '" tabindex="0"><div>' + (act !== 'prendre' && l.tentatives && momentRelance(l) != null ? tmRelance(l) : (l.rappel_le || creneauAcc(l)) && act !== 'prendre' ? tmRappel(l) : rebours(l)) + '</div>'
         + '<div class="who"><span class="lr-n">' + esc(nomLead(l)) + '</span>' + pastilleAcc(l) + '<p class="lr-d">' + esc(demandeDe(l)) + ' · ' + esc(etatCourt(l)) + '</p>' + detailDe(l) + '</div>'
         + '<div class="src">' + univTag(l) + '<span class="tag">' + esc(l.source_libelle || l.source || 'Lead') + '</span></div>'
         + '<div class="lr-a">' + a + '</div></div>';
@@ -4146,7 +4214,7 @@
         var gere = manager(x.site), ids = x.ls.map(function (l) { return l.id_lead; }).join(',');
         h += '<section class="vend"><header class="vend-h"><span class="av' + (x.vieux >= 1440 ? '' : ' o') + '">' + esc(ini) + '</span>'
           + '<div class="nm"><b>' + esc(x.nom) + (sitePoste() == null ? ' <span class="lr-v">' + esc(siteNom((siteInfo(x.site) || {}).site)) + '</span>' : '') + '</b>'
-          + '<span><em>' + plural(x.ls.length, 'lead en souffrance', 'leads en souffrance') + '</em> · le plus ancien depuis ' + duree(x.vieux) + ' · ' + (x.appels ? plural(x.appels, 'appel sans réponse', 'appels sans réponse') : 'aucun appel') + '</span></div>'
+          + '<span><em>' + plural(x.ls.length, 'lead en souffrance', 'leads en souffrance') + '</em> · le plus ancien depuis ' + duree(x.vieux) + ' · ' + (x.appels ? plural(x.appels, 'appel sans réponse', 'appels sans réponse') : 'aucun appel') + prevenuHtml(x) + '</span></div>'
           + (gere ? '<div class="acts"><button type="button" class="btn" data-a="prevenir" data-id="' + x.uid + '|' + ids + '">Prévenir</button><button type="button" class="btn pri" data-a="tout-reattr" data-id="' + x.uid + '|' + x.site + '|' + ids + '">Tout réattribuer…</button></div>' : '')
           + '</header><div class="ls">';
         x.ls.forEach(function (l) {
@@ -4165,7 +4233,21 @@
       return geste(async function () {
         var r = await rpc('poste_prevenir_vendeur', { p_id_user: uid, p_ids: ids });
         if (r && r.ok === false) { toast(r.motif || 'Impossible de prévenir ce vendeur.', true); return; }
-        toast(nomVendeur(uid) + ' est prévenu : ' + plural((r && r.leads) || ids.length, 'lead en souffrance', 'leads en souffrance') + '.');
+        // v143 : en plus de la notification One Data, un e-mail part depuis la
+        // boîte du chef (préparé par la base, envoyé par email-send) et une
+        // notification arrive sur le téléphone si l'appli est installée.
+        // v144 : l'envoi est déclenché par la base (envoi_serveur) ; le module
+        // ne l'appelle plus que pour une base qui ne le ferait pas.
+        var mailOk = !!(r && r.email_id && r.envoi_serveur);
+        if (r && r.email_id && !r.envoi_serveur) {
+          try { var se = await sb.functions.invoke('email-send', { body: { email_id: r.email_id } }); mailOk = !se.error; } catch (e) { mailOk = false; }
+        }
+        var canaux = ['notification One Data'];
+        if (mailOk) canaux.push('e-mail');
+        if (r && r.push) canaux.push('téléphone');
+        toast(nomVendeur(uid) + ' est prévenu (' + canaux.join(', ') + ') : ' + plural((r && r.leads) || ids.length, 'lead en souffrance', 'leads en souffrance') + '.'
+          + (r && r.email_id && !mailOk ? ' L\'e-mail n\'a pas pu partir.' : r && r.email_motif === 'boite_chef_absente' ? ' Pas d\'e-mail : branchez votre boîte mail dans One Data.' : ''), !!(r && r.email_id && !mailOk));
+        try { await chargerPrevenus(); render(); } catch (e) {}   // v145 : l'envoi apparaît aussitôt sur le vendeur
       });
     }
     function modalToutReattr(v) {
@@ -5063,6 +5145,11 @@
     function sansPlateauSite(sid) { var si = siteInfo(sid); return !!si && /^LEXUS$/i.test(String(si.reseau || '').trim()); }
     function dureeC(m) { return m < 1 ? '1 min' : duree(m); }
     function pastille(l) {
+      // v142 : lead déjà essayé avec une relance programmée : c'est la relance qui compte.
+      if (l.tentatives && l.rappel_le) {
+        var mR = ts(l.rappel_le), aujR = memeJour(mR, 0);
+        return '<span class="ac-p ' + (rappelDu(l) ? 'crit' : 'rap') + '" title="' + esc(texteRelance(l)) + '">' + esc(aujR ? hh(l.rappel_le) : jour(l.rappel_le)) + '</span>';
+      }
       if (creneauAcc(l)) return acCreneau(l);   // v97
       if (l.rappel_le) {
         var auj = new Date(l.rappel_le).toDateString() === new Date().toDateString();
@@ -6173,6 +6260,7 @@
       + '.pm-conf.off{opacity:.6;cursor:default}'
       + '.pm-hint{margin:0;font-size:12.5px;color:#5A72A0;line-height:1.45}'
       + '.pm-err{margin:0;padding:8px 11px;border-radius:8px;background:#FDECEA;color:#B42318;font-size:13px}'
+      + '.pm-err.pm-sec{animation:pmSec .35s}@keyframes pmSec{25%{transform:translateX(-5px)}75%{transform:translateX(5px)}}'
       + '.pm-f{display:flex;justify-content:flex-end;gap:8px;padding:14px 20px 18px}'
       + '.pm-f button{border-radius:9px;padding:9px 16px;font:inherit;font-size:14px;font-weight:800;cursor:pointer}'
       + '.pm-annuler{border:1.5px solid #DCE4F0;background:#fff;color:#14305A}'
@@ -6339,7 +6427,7 @@
         h += '</div>'
           + '<div><span class="pm-l">Motif</span><div class="pm-chips" role="group" aria-label="Motif">' + PM_MOTIFS.map(function (m) {
               return '<button type="button" data-pm="motif" data-v="' + m[0] + '" aria-pressed="' + (etat.motif === m[0]) + '">' + m[1] + '</button>'; }).join('') + '</div></div>'
-          + '<div><label class="pm-l" for="pm-note">Note pour votre collègue</label><textarea id="pm-note" maxlength="600" placeholder="Ce qu\'il doit savoir : le besoin, le véhicule, ce qui a été dit, la prochaine étape…">' + echap(etat.note) + '</textarea></div>';
+          + '<div><label class="pm-l" for="pm-note">Note pour votre collègue (obligatoire)</label><textarea id="pm-note" maxlength="600" placeholder="Ce qu\'il doit savoir : le besoin, le véhicule, ce qui a été dit, la prochaine étape…">' + echap(etat.note) + '</textarea></div>';
         if (n) {
           var ls = c ? leadsConfiables(c) : ctx.leads, rs = c ? relancesConfiables(c) : ctx.relances;
           var cible = c && ls.length ? siteCible(c) : null;
@@ -6368,6 +6456,13 @@
         var cb = ov.querySelector('#pm-confier'); if (cb) cb.addEventListener('change', function () { etat.confier = cb.checked; lireNote(); dessiner(); });
       }
       function lireNote() { var t = ov.querySelector('#pm-note'); if (t) etat.note = t.value; }
+      // Refus au clic sur OK : le message est rendu visible (secoué, amené à l'écran) et le champ
+      // de la note reçoit le curseur, sinon le bouton semble ne pas réagir.
+      function signalerErreur() {
+        var er = ov.querySelector('.pm-err'); if (!er) return;
+        er.classList.add('pm-sec'); try { er.scrollIntoView({ block: 'nearest' }); } catch (e) {}
+        var t = ov.querySelector('#pm-note'); if (t && /note/i.test(etat.erreur || '')) try { t.focus(); } catch (e) {}
+      }
 
       // Filtres : la recherche ne redessine que la liste (le champ garde le focus) ; les listes
       // déroulantes redessinent tout pour la cascade marque → affaire → site.
@@ -6397,7 +6492,7 @@
           if (!collegue()) etat.erreur = 'Choisissez le collègue à prévenir.';
           else if (!etat.motif) etat.erreur = 'Choisissez un motif.';
           else if (etat.note.trim().length < 5) etat.erreur = 'Écrivez une note de contexte : votre collègue ne doit pas avoir à rappeler le client pour reposer les mêmes questions.';
-          if (etat.erreur) return dessiner();
+          if (etat.erreur) { dessiner(); return signalerErreur(); }
           var confier = !!(aConfier() && peutConfier() && etat.confier), cv = collegue();
           etat.envoi = true; dessiner();
           o.rpc('passer_main', { p_id_vers: Number(etat.vers), p_id_client: etat.ctx.client != null ? Number(etat.ctx.client) : (o.idClient != null ? Number(o.idClient) : null),
@@ -6405,12 +6500,12 @@
             p_id_rapports: confier ? relancesConfiables(cv).map(function (r) { return Number(r.id_rapport); }) : null,
             p_confier: confier, p_motif: etat.motif, p_note: etat.note.trim() })
             .then(function (r) {
-              if (!r || !r.ok) { etat.envoi = false; etat.erreur = (r && r.motif) || 'Échec, réessayez.'; return dessiner(); }
+              if (!r || !r.ok) { etat.envoi = false; etat.erreur = (r && r.motif) || 'Échec, réessayez.'; dessiner(); return signalerErreur(); }
               fermer();
               if (o.toast) o.toast(r.confies ? 'Confié à ' + r.vers_nom + (r.site_change ? ' (' + r.site_change + ')' : '') + '.' : r.vers_nom + ' est prévenu.');
               if (o.apres) try { o.apres(r); } catch (e2) {}
             })
-            .catch(function (e3) { etat.envoi = false; etat.erreur = String((e3 && e3.message) || e3).replace(/^\[lead\]\s*/, ''); dessiner(); });
+            .catch(function (e3) { etat.envoi = false; etat.erreur = String((e3 && e3.message) || e3).replace(/^\[lead\]\s*/, ''); dessiner(); signalerErreur(); });
         }
       });
 
@@ -6892,6 +6987,9 @@
 .lmtc .h-st.enc{background:#e9f0fb;color:#2a5ea9}.lmtc .h-st.ok{background:#eaf7f4;color:#2c7a68}.lmtc .h-st.ko{background:#fdeeee;color:#b23433}
 .lmtc .h-rap{font-size:12px;font-weight:800;color:#2a5ea9;white-space:nowrap}.lmtc .h-rap.du{color:#b23433}
 .lmtc .tm small{font-size:10.5px;color:var(--ink-3);font-weight:600;white-space:nowrap}
+.lmtc .tm.rl{gap:2px}.lmtc .tm.rl i{font-style:normal;font-size:12.5px;font-weight:800;color:var(--ink-2);text-transform:capitalize;white-space:nowrap}
+.lmtc .tm.rl b{font-size:21px;padding:4px 12px;border-radius:10px;line-height:1.1}
+.lmtc .tm.rl.crit i{color:var(--m-rouge)}.lmtc .tm.rl small{font-size:11px;font-weight:700}
 
 /* Lignes de lead */
 .lmtc .list{display:grid}
