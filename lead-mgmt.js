@@ -1,6 +1,8 @@
 // ============================================================================
 //  LEAD MANAGEMENT — module One Data (OD.define 'lead-mgmt')
-//  VERSION TEAM COLIN (v143) — déploiement CIBLÉ (publish-targets :
+//  VERSION TEAM COLIN (v144) — déploiement CIBLÉ (publish-targets :
+//  v144 (01/12/2026) : « Prévenir » : l'e-mail est envoyé par la base
+//    (pg_net -> email-send), plus par le navigateur.
 //  v143 (01/12/2026) : « Prévenir » (leads en souffrance) : en plus de la
 //    notification One Data, e-mail lisible envoyé depuis la boîte du chef
 //    (tableau des leads, bouton « Ouvrir mes leads ») et notification sur le
@@ -4201,8 +4203,10 @@
         // v143 : en plus de la notification One Data, un e-mail part depuis la
         // boîte du chef (préparé par la base, envoyé par email-send) et une
         // notification arrive sur le téléphone si l'appli est installée.
-        var mailOk = false;
-        if (r && r.email_id) {
+        // v144 : l'envoi est déclenché par la base (envoi_serveur) ; le module
+        // ne l'appelle plus que pour une base qui ne le ferait pas.
+        var mailOk = !!(r && r.email_id && r.envoi_serveur);
+        if (r && r.email_id && !r.envoi_serveur) {
           try { var se = await sb.functions.invoke('email-send', { body: { email_id: r.email_id } }); mailOk = !se.error; } catch (e) { mailOk = false; }
         }
         var canaux = ['notification One Data'];
