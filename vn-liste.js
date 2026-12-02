@@ -14,6 +14,14 @@
 //    le détail (vn_bacs_fiche), avec un lien direct vers le véhicule dans BACS.
 //  * Le stock reste celui du DMS (v_liste_vn) : c'est lui qui dit ce qui est
 //    en stock, à quel prix et depuis quand ; BACS décrit la voiture.
+//  v26 (02/12/2026) : ÉCARTS AMC DBS / BACS (V. Murugesu, ticket 45). Filtre
+//    « Écart AMC DBS / BACS » (code différent, date différente, AMC dans un seul
+//    des deux) ; export : codes et dates AMC DBS et BACS, et l'écart ; fiche :
+//    code AMC DBS. Codes comparés sans zéros de tête (« 1 » = « 01 »).
+//  v25 (26/11/2026) : marque du DMS (sans suffixe) et non de BACS, où 4 fiches
+//    Suzuki sont de mauvais rapprochements ; listes Marque et Modèle limitées au
+//    périmètre affiché ; marque du site posée même si la barre du haut répond
+//    avant le chargement du stock (elle restait sur « Marque »).
 //  v24 (26/11/2026) : retour d'Antoine sur la v21.
 //  * Marque lue dans BACS (TOYOTA, LEXUS…) et non plus dans le DMS, qui en
 //    donnait trois (TOYOTA, TOYOTA VN, LEXUS) ; véhicule absent de BACS : marque
@@ -153,12 +161,22 @@ OD.define('vn-liste', {
   // N° de commande DBS (commande fournisseur) ; « 0 » = pas de commande.
   function numCommande(r) { var c = r && r.commande_fournisseur; c = c == null ? '' : String(c).trim(); return c && c !== '0' ? c : ''; }
   function bacsDe(r) { var c = numCommande(r); return c ? S.bacs[c] || null : null; }
-  // v24 : marque du filtre, lue dans BACS ; à défaut, celle du DMS sans suffixe (TOYOTA VN -> TOYOTA).
+  // v24 : marque du filtre (TOYOTA, LEXUS) : celle du DMS sans suffixe (TOYOTA VN -> TOYOTA),
+  // confirmée par BACS. v25 : une fiche BACS d'une autre marque est un mauvais rapprochement
+  // (4 fiches Suzuki « Privilège » sur des commandes Toyota / Lexus) : la marque du DMS prime.
   function marqueF(r) {
-    var b = bacsDe(r);
-    if (b && notEmpty(b.marque)) return String(b.marque).toUpperCase();
     var m = String((r && r.marque) || '').replace(/\s+V[NDO]$/i, '').trim().toUpperCase();
-    return m || null;
+    if (m) return m;
+    var b = bacsDe(r);
+    return b && notEmpty(b.marque) ? String(b.marque).toUpperCase() : null;
+  }
+  // v25 : véhicules du périmètre affiché (onglet, réseau, affaire, site) : les listes Marque et
+  // Modèle ne proposent que ce qu'on y trouve.
+  function duPerimetre(r) {
+    if (S.onglet === 'stock' && r.en_commande) return false;
+    if (S.onglet === 'commandes' && !r.en_commande) return false;
+    var f = S.f;
+    return (!f.reseau || r.reseau === f.reseau) && (!f.affaire || r.affaire === f.affaire) && (!f.site || r.site === f.site);
   }
   // v19 : AMC = code et date AMC de la fiche véhicule BACS (seule source).
   function amcActif(r) { var b = bacsDe(r); return !!(b && (notEmpty(b.amc_code) || b.amc_date)); }
@@ -168,6 +186,24 @@ OD.define('vn-liste', {
     if (!amcActif(r)) return '';
     return ['AMC' + (amcCode(r) ? ' ' + amcCode(r) : ''), amcDate(r) ? dateFR(amcDate(r)) : null].filter(notEmpty).join(' · ');
   }
+  // v26 : ÉCARTS AMC DBS / BACS (ticket 45). DBS fournit le code AMC (sans date à ce
+  // jour), BACS le code et la date. Codes comparés sans zéros de tête (« 1 » = « 01 »).
+  // Seuls les véhicules lus dans BACS sont comparés.
+  function amcCodeDbs(r) { return r && notEmpty(r.code_amc) ? String(r.code_amc).trim() : null; }
+  function amcDateDbs(r) { return r && notEmpty(r.date_amc) ? String(r.date_amc).slice(0, 10) : null; }
+  function normAmc(c) { return String(c || '').trim().replace(/^0+(?=.)/, '').toUpperCase(); }
+  function ecartAmc(r) {
+    if (!bacsDe(r)) return null;
+    var cd = amcCodeDbs(r), cb = amcCode(r), dd = amcDateDbs(r), db = amcDate(r) ? String(amcDate(r)).slice(0, 10) : null;
+    var dbs = !!(cd || dd), bacs = amcActif(r);
+    if (dbs && !bacs) return 'dbs';
+    if (bacs && !dbs) return 'bacs';
+    if (!dbs) return null;
+    if (cd && cb && normAmc(cd) !== normAmc(cb)) return 'code';
+    if (dd && db && dd !== db) return 'date';
+    return null;
+  }
+  var LIB_ECART_AMC = { code: 'Code AMC différent', date: 'Date AMC différente', dbs: 'AMC dans DBS, pas dans BACS', bacs: 'AMC dans BACS, pas dans DBS' };
   // v19 : statut du parc BACS, « __aucun » = véhicule non lu dans BACS.
   function parcDe(r) {
     var b = bacsDe(r); if (b && notEmpty(b.statut_parc)) return b.statut_parc;
@@ -277,7 +313,7 @@ OD.define('vn-liste', {
     tri: 'jours_de_stock', sens: 'desc',
     showPA: false, fiche: null, ficheBacs: null, ficheOnglet: 'vehicule',
     f: { reseau: null, affaire: null, site: null, marque: null, modele: null,
-         energie: null, statut: 'DISPONIBLE', lieu: null, reserve: null, amc: null, amccode: null, type: null, parc: 'Stock' },
+         energie: null, statut: 'DISPONIBLE', lieu: null, reserve: null, amc: null, amccode: null, ecartamc: null, type: null, parc: 'Stock' },
     statutAuto: true,  // « Disponible » posé d'office, pas par l'utilisateur
     parcAuto: true     // v19 : « En stock » BACS posé d'office
   };
@@ -402,9 +438,10 @@ OD.define('vn-liste', {
       S.f.reseau = p.reseau || null;
       S.f.affaire = p.affaire || null;
       S.f.site = p.site || null;
-      // v24 : marque du site de la barre du haut (SITE.RESEAU : TOYOTA, LEXUS)
+      // v24 : marque du site de la barre du haut (SITE.RESEAU : TOYOTA, LEXUS). v25 : posée même si
+      // le stock n'est pas encore chargé (la barre du haut peut répondre avant).
       var mq = String(p.reseau || '').trim().toUpperCase();
-      if (mq && S.raw.some(function (r) { return marqueF(r) === mq; })) { S.f.marque = mq; S.f.modele = null; }
+      if (mq) { S.f.marque = mq; S.f.modele = null; }
       S.page = 1;
     }
     rendre();
@@ -431,6 +468,7 @@ OD.define('vn-liste', {
       if (f.amc === 'oui' && !amcActif(r)) return false;
       if (f.amc === 'non' && amcActif(r)) return false;
       if (f.amccode && amcCode(r) !== f.amccode) return false;   // v21
+      if (f.ecartamc) { var ea = ecartAmc(r); if (f.ecartamc === 'tous' ? !ea : ea !== f.ecartamc) return false; }   // v26
       if (q) {
         var b = bacsDe(r) || {};
         var foin = [r.vin, r.immatriculation, r.marque, r.modele, r.version,
@@ -468,7 +506,7 @@ OD.define('vn-liste', {
   function selModele() {
     if (!S.f.marque) return '';
     var vues = {};
-    S.raw.forEach(function (r) { if (marqueF(r) === S.f.marque) { var m = familleDe(r); if (notEmpty(m)) vues[m] = 1; } });
+    S.raw.forEach(function (r) { if (duPerimetre(r) && marqueF(r) === S.f.marque) { var m = familleDe(r); if (notEmpty(m)) vues[m] = 1; } });
     var vals = Object.keys(vues).sort(function (a, b) { return a.localeCompare(b, 'fr'); });
     if (!vals.length) return '';
     return '<select class="vn-sel" data-f="modele">'
@@ -554,7 +592,7 @@ OD.define('vn-liste', {
       + '<input class="vn-rech" id="vn-q" placeholder="VIN, immatriculation, modèle, n° de commande…" value="' + esc(S.recherche) + '">'
       + sel('reseau', 'Réseau') + sel('affaire', 'Affaire') + sel('site', 'Site')
       + selMarque() + selModele() + sel('energie', 'Énergie')
-      + selStatut() + selParc() + selAmcCode()
+      + selStatut() + selParc() + selAmcCode() + selEcartAmc()
       + '<button class="vn-raz" id="vn-raz">Tout effacer</button>'
       + '<button class="vn-xls" id="vn-xls" title="Exporter dans Excel les véhicules affichés (filtres en cours)">' + LOGO_XLS + '<span>Exporter</span></button>'
       + '</div>' + chips();
@@ -580,7 +618,7 @@ OD.define('vn-liste', {
   // v24 : marques lues dans BACS (marqueF)
   function selMarque() {
     var vues = {};
-    S.raw.forEach(function (r) { var m = marqueF(r); if (m) vues[m] = 1; });
+    S.raw.forEach(function (r) { if (!duPerimetre(r)) return; var m = marqueF(r); if (m) vues[m] = 1; });
     if (S.f.marque) vues[S.f.marque] = 1;
     var vals = Object.keys(vues).sort(function (a, b) { return a.localeCompare(b, 'fr'); });
     if (!vals.length) return '';
@@ -615,6 +653,14 @@ OD.define('vn-liste', {
     return '<select class="vn-sel" data-f="amccode" title="Code AMC de la fiche véhicule BACS"><option value="">Code AMC</option>'
       + vals.map(function (v) {
           return '<option value="' + esc(v) + '"' + (S.f.amccode === v ? ' selected' : '') + '>AMC ' + esc(v) + '</option>';
+        }).join('') + '</select>';
+  }
+  // v26 : filtre Écart AMC DBS / BACS, visible dès que DBS fournit un code ou une date AMC.
+  function selEcartAmc() {
+    if (!S.amcDbs && !S.f.ecartamc) return '';
+    return '<select class="vn-sel' + (S.f.ecartamc ? ' on' : '') + '" data-f="ecartamc" title="Comparaison de l\'AMC de DBS et de BACS (véhicules lus dans BACS)"><option value="">Écart AMC DBS / BACS</option>'
+      + [['tous', 'Tous les écarts AMC'], ['code', LIB_ECART_AMC.code], ['date', LIB_ECART_AMC.date], ['dbs', LIB_ECART_AMC.dbs], ['bacs', LIB_ECART_AMC.bacs]].map(function (o) {
+          return '<option value="' + o[0] + '"' + (S.f.ecartamc === o[0] ? ' selected' : '') + '>' + esc(o[1]) + '</option>';
         }).join('') + '</select>';
   }
   function etiquetteAmc(r) {
@@ -861,6 +907,8 @@ OD.define('vn-liste', {
       + ligneF('Ancienneté', r.jours_de_stock == null ? '—' : ent(r.jours_de_stock) + ' jours')
       + ligneF('Réservation', r.reserve ? 'Contre-marque posée' : 'Libre')
       + ligneF('Déclaré AMC', amcActif(r) ? (amcDate(r) ? 'le ' + esc(dateFR(amcDate(r))) : 'Oui') + (notEmpty(amcCode(r)) ? ' <span class="vn-code">' + esc(amcCode(r)) + '</span>' : '') : 'Non')
+      + ligneF('Code AMC DBS', amcCodeDbs(r) ? '<span class="vn-code">' + esc(amcCodeDbs(r)) + '</span>' + (amcDateDbs(r) ? ' le ' + esc(dateFR(amcDateDbs(r))) : '') : '—')
+      + (ecartAmc(r) ? ligneF('Écart AMC', '<span class="neg">' + esc(LIB_ECART_AMC[ecartAmc(r)]) + '</span>') : '')
       + ligneF('N° véhicule DMS', jolieValeur(r.identite_dms)));
     var prix = section('Prix',
         ligneF('Tarif catalogue', eur(r.tarif_catalogue))
@@ -931,6 +979,11 @@ OD.define('vn-liste', {
     return cols.concat([
       ['Réservé', function (r) { return r.reserve ? 'Oui' : 'Non'; }],
       ['AMC', function (r) { var d = amcDate(r), c = amcCode(r); return amcActif(r) ? [c, d ? dateFR(d) : null].filter(notEmpty).join(' · ') || 'Oui' : ''; }],
+      ['Code AMC DBS', function (r) { return amcCodeDbs(r); }],
+      ['Date AMC DBS', function (r) { return amcDateDbs(r) ? dateFR(amcDateDbs(r)) : ''; }],
+      ['Code AMC BACS', function (r) { return amcCode(r); }],
+      ['Date AMC BACS', function (r) { return amcDate(r) ? dateFR(amcDate(r)) : ''; }],
+      ['Écart AMC DBS / BACS', function (r) { var e = ecartAmc(r); return e ? LIB_ECART_AMC[e] : ''; }],
       ['Statut du parc BACS', function (r) { return libParc(B(r, 'statut_parc')); }],
       ['CO2', function (r) { return num(r.co2); }], ['Puissance fiscale', function (r) { return num(r.puissance_fiscale); }]
     ]);
@@ -1023,7 +1076,7 @@ OD.define('vn-liste', {
     var raz = el.querySelector('#vn-raz');
     if (raz) raz.onclick = function () {
       S.f = { reseau: null, affaire: null, site: null, marque: null, modele: null,
-              energie: null, statut: null, lieu: null, reserve: null, amc: null, amccode: null, type: null, parc: null };
+              energie: null, statut: null, lieu: null, reserve: null, amc: null, amccode: null, ecartamc: null, type: null, parc: null };
       S.statutAuto = false; S.parcAuto = false;
       S.recherche = ''; S.page = 1; rendre();
     };
