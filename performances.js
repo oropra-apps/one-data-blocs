@@ -1,5 +1,8 @@
 // ============================================================================
 //  PERFORMANCES ÉQUIPE — module One Data (OD.define)  v1
+//  v47 (02/12/2026) : Primes constructeur — % de réalisation Toyota en pastille
+//    vert (≥ 100 %), orange (seuil de déclenchement 87 % à 99 %) ou rouge
+//    (< 87 %), aussi dans la vue « Toutes » (par concession et par mois).
 //  v46 (02/12/2026) TEAM COLIN : Contrôle de gestion › « Primes constructeur »
 //    (demande de Nadia Atlas). Primes Toyota VN, VO et APV par concession,
 //    trimestre et mois, lues toutes les heures sur le portail Toyota « Suivi
@@ -3654,6 +3657,9 @@ OD.define('performances', {
     const kEur = v => { const x = Math.round(n0(v)); return Math.abs(x) >= 1e6 ? (x / 1e6).toLocaleString('fr-FR', { maximumFractionDigits: 2 }) + ' M€' : Math.abs(x) >= 1e4 ? Math.round(x / 1000).toLocaleString('fr-FR') + ' k€' : x.toLocaleString('fr-FR') + ' €'; };
     const eurPr = v => (v == null || v === '' || isNaN(Number(v))) ? '<span class="pl-na">—</span>' : (Number(v) < 0 ? '<span class="cg-rouge">' : '<span>') + Math.round(Number(v)).toLocaleString('fr-FR') + ' €</span>';
     const nbPr = (v, dec) => (v == null || v === '' || isNaN(Number(v))) ? '<span class="pl-na">—</span>' : Number(v).toLocaleString('fr-FR', { maximumFractionDigits: dec == null ? 0 : dec });
+    // Toyota déclenche la prime à partir de l'objectif « seuillé » (87 % de l'objectif).
+    const pillPr = t => (t == null || t === '' || isNaN(Number(t))) ? '<span class="pl-na">—</span>'
+      : '<span class="pl-pill ' + (Number(t) >= 100 ? 'ok' : Number(t) >= 87 ? 'warn' : 'crit') + '">' + Number(t).toLocaleString('fr-FR', { maximumFractionDigits: 1 }) + ' %</span>';
     const depuis = s => { if (!s) return 'jamais'; const m = Math.round((Date.now() - new Date(s).getTime()) / 60000); if (m < 1) return 'à l\'instant'; if (m < 60) return 'il y a ' + m + ' min'; const h = Math.round(m / 60); if (h < 48) return 'il y a ' + h + ' h'; return 'le ' + dateFr(s); };
     const libCe = ce => { const c = ((dataPr && dataPr.concessions) || []).find(x => x.code_ce === ce); return c ? c.libelle : 'Concession ' + ce; };
 
@@ -3764,7 +3770,7 @@ OD.define('performances', {
         + '</div>';
 
       h += carte(P.cat ? LIB_RUB[P.cat] + ' par concession' : 'Par concession',
-        'Cliquez une concession pour en voir le détail, recliquez-la pour revenir au groupe.', tableConcessions());
+        'Cliquez une concession pour en voir le détail, recliquez-la pour revenir au groupe. Pastille : % de réalisation de l\'objectif Toyota — vert ≥ 100 %, orange entre le seuil de déclenchement (87 %) et 100 %, rouge sous le seuil. Le % de l\'année porte sur les mois clos.', tableConcessions());
       h += carte((P.cat ? 'Détail ' + LIB_RUB[P.cat] : 'Détail mensuel') + ' · ' + (P.ce ? e(libCe(P.ce)) : 'groupe Toyota'),
         P.cat ? 'Les lignes « trimestre » portent le total officiel Toyota. Cliquez une ligne pour le détail des composantes.' : 'Primes de chaque mois ; la ligne trimestre est le total officiel Toyota.', tableMois());
       if (P.cat && P.cat !== 'APV') h += carteJustificatifs();
@@ -3779,11 +3785,13 @@ OD.define('performances', {
       const ligne = (ce, lib, sous, cls) => {
         let r = '<tr class="' + cls + '"' + (ce != null ? ' data-pr-site="' + e(ce) + '"' : '') + '><td class="l">' + lib + (sous ? ' <small>' + sous + '</small>' : '') + '</td>';
         if (P.cat) {
-          [1, 2, 3, 4].forEach(t => { const v = primeTrim(P.cat, ce, t); r += '<td' + (erreurExport(P.cat, ce, t) ? ' class="pr-ko" title="' + e(erreurExport(P.cat, ce, t)) + '"' : '') + '>' + (v == null ? '<span class="pl-na">—</span>' : eurPr(v)) + '</td>'; });
+          [1, 2, 3, 4].forEach(t => { const v = primeTrim(P.cat, ce, t); const o = cumul(P.cat, ce, l => l.niveau === 'trimestre' && l.t === t); r += '<td' + (erreurExport(P.cat, ce, t) ? ' class="pr-ko" title="' + e(erreurExport(P.cat, ce, t)) + '"' : '') + '>' + (v == null ? '<span class="pl-na">—</span>' : eurPr(v) + (o ? ' ' + pillPr(o.taux) : '')) + '</td>'; });
           if (P.cat === 'VN') [1, 2].forEach(k => { r += '<td>' + eurPr(co2(ce, k)) + '</td>'; });
           r += '<td><b>' + eurPr(totalCat(P.cat, ce)) + '</b></td>';
         } else {
-          CATS_PR.forEach(c => { r += '<td>' + eurPr(totalCat(c, ce)) + '</td>'; });
+          // % de l'année sur les mois CLOS : le mois en cours, à peine entamé, fausserait le taux.
+          const clos = l => l.niveau === 'mois' && (dataPr.annee < new Date().getFullYear() || l.mois < new Date().getMonth() + 1);
+          CATS_PR.forEach(c => { const o = cumul(c, ce, clos); r += '<td>' + eurPr(totalCat(c, ce)) + (o ? ' ' + pillPr(o.taux) : '') + '</td>'; });
           r += '<td><b>' + eurPr(totalAnnee(null, ce)) + '</b></td>';
         }
         return r + '</tr>';
@@ -3805,12 +3813,13 @@ OD.define('performances', {
           if (dataPr.annee === new Date().getFullYear() && t > tc) return;
           [0, 1, 2].forEach(i => {
             const m = (t - 1) * 3 + i + 1;
-            const v = CATS_PR.map(c => { const o = cumul(c, P.ce, l => l.niveau === 'mois' && l.mois === m); return o ? o.prime : null; });
-            if (v.every(x => x == null)) return;
-            h += '<tr><td class="l">' + MOIS[m - 1] + '</td>' + v.map(x => '<td>' + eurPr(x) + '</td>').join('') + '<td><b>' + eurPr(v.reduce((a, x) => a + n0(x), 0)) + '</b></td></tr>';
+            const os = CATS_PR.map(c => cumul(c, P.ce, l => l.niveau === 'mois' && l.mois === m));
+            if (os.every(x => x == null)) return;
+            h += '<tr><td class="l">' + MOIS[m - 1] + '</td>' + os.map(o => '<td>' + (o ? eurPr(o.prime) + ' ' + pillPr(o.taux) : '<span class="pl-na">—</span>') + '</td>').join('') + '<td><b>' + eurPr(os.reduce((a, o) => a + n0(o && o.prime), 0)) + '</b></td></tr>';
           });
           const q = CATS_PR.map(c => primeTrim(c, P.ce, t));
-          h += '<tr class="pr-trim"><td class="l">Total T' + t + '</td>' + q.map(x => '<td>' + eurPr(x) + '</td>').join('') + '<td><b>' + eurPr(q.reduce((a, x) => a + n0(x), 0)) + '</b></td></tr>';
+          const qt = CATS_PR.map(c => { const o = cumul(c, P.ce, l => l.niveau === 'trimestre' && l.t === t); return o ? o.taux : null; });
+          h += '<tr class="pr-trim"><td class="l">Total T' + t + '</td>' + q.map((x, i) => '<td>' + eurPr(x) + (x != null ? ' ' + pillPr(qt[i]) : '') + '</td>').join('') + '<td><b>' + eurPr(q.reduce((a, x) => a + n0(x), 0)) + '</b></td></tr>';
         });
         return h + '</tbody></table></div>';
       }
@@ -3821,7 +3830,7 @@ OD.define('performances', {
       const row = (lib, o, cls, cle) => {
         if (!o) return '';
         const ouvert = !!P.ouvert[cle];
-        let r = '<tr class="pr-l ' + (cls || '') + '" data-pr-ouvrir="' + cle + '"><td class="l"><span class="pf-exp">' + (ouvert ? '▼' : '▶') + '</span> ' + lib + '</td><td>' + unite(o.objectif) + '</td><td>' + unite(o.realise) + '</td><td>' + (o.taux == null ? '<span class="pl-na">—</span>' : '<span class="pl-pill ' + (n0(o.taux) >= 100 ? 'ok' : 'warn') + '">' + nbPr(o.taux, 1) + ' %</span>') + '</td>'
+        let r = '<tr class="pr-l ' + (cls || '') + '" data-pr-ouvrir="' + cle + '"><td class="l"><span class="pf-exp">' + (ouvert ? '▼' : '▶') + '</span> ' + lib + '</td><td>' + unite(o.objectif) + '</td><td>' + unite(o.realise) + '</td><td>' + pillPr(o.taux) + '</td>'
           + cols.map(c => '<td>' + (c[1] === 'Palier' || c[1] === 'TIS' || c[1] === 'AMC éligibles' ? nbPr(o.d[c[1]]) : eurPr(c[1] in o.d || c[1].charAt(0) === '_' ? o.d[c[1]] : null)) + '</td>').join('')
           + '<td><b>' + eurPr(o.prime) + '</b></td></tr>';
         if (ouvert) {
@@ -4338,6 +4347,7 @@ OD.define('performances', {
 #cg-modal footer{display:flex;align-items:center;gap:8px;justify-content:flex-end;padding:12px 20px 16px;border-top:1px solid #e3e9f3}
 #cg-modal footer span{margin-right:auto;font-size:12px;color:#c0524f;font-weight:700}
 .pr-t td{font-variant-numeric:tabular-nums;white-space:nowrap}
+.pr-t td .pl-pill{min-width:0;margin-left:6px;padding:2px 7px;font-size:11px}
 .pr-t th.l,.pr-t td.l{text-align:left}
 .pr-t tr.pr-trim td{background:#f5f8fc;font-weight:800;color:#1F4A85}
 .pr-t tr.pr-co2 td{background:#eef4fc}
