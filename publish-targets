@@ -114,7 +114,8 @@ entreprise    = teamcolin
 # Entourage (Relationship__c BACS) : appelle get_entourage, entourage_* — Team Colin seulement.
 entourage     = teamcolin
 
-# Connecteur IA (jetons MCP, 01/12/2026) : ouvert d'abord à la démo publique.
-# Il se masque de lui-même tant que app_settings.mcp_actif est faux ; pour
-# l'ouvrir à un autre client, ajouter son slug ici et republier.
-connecteur-ia = demo-public
+# Connecteur IA (jetons MCP 01/12/2026, jetons API 02/12/2026) : démo publique
+# et OROPRA. Il se masque de lui-même tant que app_settings.mcp_actif et
+# api_actif sont faux ; pour l'ouvrir à un autre client, ajouter son slug
+# ici et republier.
+connecteur-ia = demo-public,oropra
