@@ -1,4 +1,18 @@
 // ============================================================================
+//  v45 (03/12/2026) : FICHE VO — deux onglets Planet VO², à la demande de
+//    Romain Blinet (directeur VO Team Colin) :
+//    * « Activité » : l'historique de l'onglet Activité de Planet VO² (statuts,
+//      prix, étapes de préparation, offres et bons de commande, photos,
+//      documents), filtrable par famille. public.vo_pvo_activite(vin) ; la base
+//      ne rend le prix de reprise et la cote d'achat qu'aux chefs des ventes
+//      et à leur hiérarchie, et jamais les coordonnées des clients.
+//    * « Documents » : les documents associés du VO (carte grise, bons de
+//      livraison, contrôle technique…), ouverts par un lien signé de 5 minutes
+//      sur le bucket privé pvo-documents. public.vo_pvo_documents(vin) ; CNI,
+//      RIB, passeport, feuille de marge et solde financement réservés aux
+//      mêmes personnes que le prix d'achat.
+//    Sur un tenant sans ces fonctions (pas de Planet VO²), les deux onglets
+//    n'apparaissent pas.
 //  v44 (26/11/2026) : FICHE VO — deux champs Planet VO² dans « Stock · Achat » :
 //    « Ancien propriétaire » (vendeur du véhicule à la concession) et
 //    « Repreneur » (utilisateur PVO² qui a repris le véhicule). Lus à
@@ -456,8 +470,12 @@ OD.define('vo-liste', {
     ficheState.photosLoading = !ficheState.photos; ficheState.apvLoading = false;
     ficheState.av = undefined; ficheState.avLoading = false; ficheState.avMsg = null; ficheState.avEdit = false;
     ficheState.pers = undefined;
+    ficheState.act = undefined; ficheState.actLoading = false;   // v45
+    ficheState.docs = undefined; ficheState.docsLoading = false; // v45
     if (ficheState.tab === 'autoviza') loadAutoviza(vin);
+    if (ficheState.tab === 'activite') loadActivitePvo(vin);
     loadPersonnesPvo(vin);
+    loadDocumentsPvo(vin); // v45 : sert aussi à savoir si le tenant a Planet VO²
     renderFichePopup();
     // Charge les photos seulement si pas en cache
     if (!ficheState.photos) loadPhotos(vin);
@@ -479,6 +497,160 @@ OD.define('vo-liste', {
     var ap = p === undefined ? att : (p && p.ancien_proprietaire ? esc(p.ancien_proprietaire) : '-');
     var rp = p === undefined ? att : (p && p.repreneur ? esc(p.repreneur) : '-');
     return vfRow('Ancien propriétaire', ap) + vfRow('Repreneur', rp);
+  }
+
+  // ─────────────────────────────── v45 : onglets Activité et Documents (Planet VO²)
+  // S.pvoOnglets : undefined = pas encore su, true = fonctions présentes, false = tenant sans Planet VO²
+  function pvoFonctionAbsente(err) {
+    var m = String((err && (err.code || '')) + ' ' + (err && (err.message || ''))).toLowerCase();
+    return m.indexOf('pgrst202') >= 0 || m.indexOf('42883') >= 0 || m.indexOf('could not find the function') >= 0;
+  }
+  async function loadDocumentsPvo(vin) {
+    var c = sb(); if (!c || !vin || S.pvoOnglets === false) return;
+    ficheState.docsLoading = true;
+    var avant = S.pvoOnglets;
+    try {
+      var r = await c.rpc('vo_pvo_documents', { p_vin: vin });
+      if (r && r.error) {
+        if (pvoFonctionAbsente(r.error)) S.pvoOnglets = false;
+        if (ficheState.vin === vin) ficheState.docs = null;
+      } else {
+        S.pvoOnglets = true;
+        if (ficheState.vin === vin) ficheState.docs = (r && r.data) || { documents: [], masques: 0 };
+      }
+    } catch (e) { if (ficheState.vin === vin) ficheState.docs = null; }
+    if (ficheState.vin !== vin) return;
+    ficheState.docsLoading = false;
+    if (doc.getElementById('vo-fiche-overlay') && (avant !== S.pvoOnglets || ficheState.tab === 'documents')) renderFichePopup();
+  }
+  async function loadActivitePvo(vin) {
+    var c = sb(); if (!c || !vin || S.pvoOnglets === false) return;
+    ficheState.actLoading = true;
+    try {
+      var r = await c.rpc('vo_pvo_activite', { p_vin: vin });
+      if (ficheState.vin !== vin) return;
+      if (r && r.error && pvoFonctionAbsente(r.error)) S.pvoOnglets = false;
+      ficheState.act = (r && !r.error && r.data) ? r.data : null;
+    } catch (e) { if (ficheState.vin !== vin) return; ficheState.act = null; }
+    ficheState.actLoading = false;
+    if (doc.getElementById('vo-fiche-overlay') && ficheState.tab === 'activite') renderFichePopup();
+  }
+
+  var PVO_FAMILLES = [
+    ['tout', 'Tout'], ['commercial', 'Offres et commandes'], ['prix', 'Prix'], ['statut', 'Statut et canaux'],
+    ['preparation', 'Préparation'], ['medias', 'Photos et documents'], ['vehicule', 'Véhicule']
+  ];
+  var PVO_COULEURS = { commercial: '#53bda7', prix: '#1F4A85', statut: '#2a5ea9', preparation: '#7a98c5', photo: '#c0cee0', document: '#c0cee0', vehicule: '#9bb3d1' };
+  var PVO_CSS = '<style>'
+    + '.vf-tabs{overflow-x:auto;scrollbar-width:thin}.vf-tab{white-space:nowrap}'
+    + '.pa-bar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:14px}'
+    + '.pa-chip{border:1.5px solid #d7e2f0;background:#fff;color:#2a5ea9;border-radius:999px;padding:5px 12px;font:inherit;font-size:12px;font-weight:700;cursor:pointer}'
+    + '.pa-chip.on{background:#2a5ea9;border-color:#2a5ea9;color:#fff}'
+    + '.pa-chip span{opacity:.7;margin-left:4px;font-weight:600}'
+    + '.pa-maj{margin-left:auto;font-size:11.5px;color:#9bb3d1}'
+    + '.pa-jour{font-size:11px;font-weight:800;text-transform:uppercase;letter-spacing:.05em;color:#9bb3d1;margin:16px 0 6px}'
+    + '.pa-jour:first-child{margin-top:0}'
+    + '.pa-ev{display:grid;grid-template-columns:46px 10px 1fr;gap:10px;align-items:start;padding:7px 0;border-bottom:.5px solid #eef2f8}'
+    + '.pa-h{font-size:12px;color:#9bb3d1;font-weight:700;padding-top:1px}'
+    + '.pa-dot{width:10px;height:10px;border-radius:50%;margin-top:4px}'
+    + '.pa-lib{font-size:13px;font-weight:700;color:#1F4A85}'
+    + '.pa-det{font-size:12.5px;color:#4a6185;margin-top:2px}'
+    + '.pa-aut{font-size:11.5px;color:#9bb3d1;margin-top:2px}'
+    + '.pa-vide{border:1px dashed #cfe0f2;border-radius:12px;padding:20px;background:#f7faff;color:#1c2b45;font-size:13px;line-height:1.55}'
+    + '.pd-list{display:flex;flex-direction:column;gap:8px}'
+    + '.pd-doc{display:flex;align-items:center;gap:12px;border:1.5px solid #e8eef7;background:#f7f9fc;border-radius:12px;padding:10px 14px}'
+    + '.pd-ic{width:38px;height:38px;border-radius:9px;background:#e8f0fb;color:#2a5ea9;display:flex;align-items:center;justify-content:center;font-size:10px;font-weight:800;text-transform:uppercase;flex:0 0 auto}'
+    + '.pd-txt{flex:1;min-width:0}'
+    + '.pd-type{font-size:13px;font-weight:800;color:#1F4A85}'
+    + '.pd-nom{font-size:12px;color:#4a6185;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}'
+    + '.pd-meta{font-size:11.5px;color:#9bb3d1;margin-top:2px}'
+    + '.pd-btn{border:1.5px solid #2a5ea9;background:#2a5ea9;color:#fff;border-radius:8px;padding:7px 13px;font:inherit;font-size:12.5px;font-weight:700;cursor:pointer;white-space:nowrap}'
+    + '.pd-btn:hover{background:#1F4A85;border-color:#1F4A85}.pd-btn:disabled{cursor:wait;opacity:.7}'
+    + '.pd-att{font-size:11.5px;color:#9bb3d1;font-weight:700;white-space:nowrap}'
+    + '.pd-note{font-size:12px;color:#7a8aa3;margin-top:10px}'
+    + '.pd-err{font-size:12.5px;color:#b23433;margin-bottom:10px}'
+    + '@media(max-width:600px){.pd-doc{flex-wrap:wrap}.pa-maj{margin-left:0;width:100%}}'
+    + '</style>';
+
+  function pvoDate(v, opts) { try { return new Date(v).toLocaleDateString('fr-FR', opts); } catch (e) { return ''; } }
+  function pvoHeure(v) { try { return new Date(v).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }); } catch (e) { return ''; } }
+  function pvoFamilleDe(f) { return (f === 'photo' || f === 'document') ? 'medias' : f; }
+
+  function renderActiviteTab() {
+    if (ficheState.act === undefined || ficheState.actLoading) return PVO_CSS + '<div class="pa-vide">Chargement de l\'activité Planet VO²…</div>';
+    var a = ficheState.act;
+    if (!a) return PVO_CSS + '<div class="pa-vide">L\'activité de ce véhicule n\'a pas pu être chargée.</div>';
+    var evs = a.evenements || [];
+    if (!a.lu || !evs.length) return PVO_CSS + '<div class="pa-vide"><b>Aucune activité Planet VO² pour ce véhicule pour l\'instant.</b><br>L\'historique est relu chaque jour depuis Planet VO² : il apparaîtra ici dès le prochain passage.</div>';
+    var filtre = ficheState.actFiltre || 'tout';
+    var compte = {};
+    evs.forEach(function (e) { var k = pvoFamilleDe(e.famille); compte[k] = (compte[k] || 0) + 1; });
+    var bar = '<div class="pa-bar">' + PVO_FAMILLES.filter(function (f) { return f[0] === 'tout' || compte[f[0]]; }).map(function (f) {
+      var n = f[0] === 'tout' ? evs.length : compte[f[0]];
+      return '<button type="button" class="pa-chip' + (filtre === f[0] ? ' on' : '') + '" data-pa-filtre="' + f[0] + '">' + esc(f[1]) + '<span>' + n + '</span></button>';
+    }).join('') + '<span class="pa-maj">Planet VO² · relu le ' + esc(pvoDate(a.maj_le, { day: '2-digit', month: '2-digit' })) + ' à ' + esc(pvoHeure(a.maj_le)) + '</span></div>';
+    var liste = '', jour = null;
+    evs.filter(function (e) { return filtre === 'tout' || pvoFamilleDe(e.famille) === filtre; }).forEach(function (e) {
+      var j = pvoDate(e.le, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+      if (j !== jour) { jour = j; liste += '<div class="pa-jour">' + esc(j) + '</div>'; }
+      liste += '<div class="pa-ev"><div class="pa-h">' + esc(pvoHeure(e.le)) + '</div>'
+        + '<div class="pa-dot" style="background:' + (PVO_COULEURS[e.famille] || '#9bb3d1') + '"></div>'
+        + '<div><div class="pa-lib">' + esc(e.libelle || '') + '</div>'
+        + (e.detail ? '<div class="pa-det">' + esc(e.detail) + '</div>' : '')
+        + (e.auteur ? '<div class="pa-aut">' + esc(e.auteur) + '</div>' : '')
+        + '</div></div>';
+    });
+    return PVO_CSS + bar + '<div>' + (liste || '<div class="pa-vide">Aucun événement dans cette catégorie.</div>') + '</div>';
+  }
+
+  function pvoTaille(o) {
+    if (!o) return '';
+    return o < 1048576 ? Math.max(1, Math.round(o / 1024)) + ' Ko' : (o / 1048576).toFixed(1).replace('.', ',') + ' Mo';
+  }
+  function renderDocumentsTab() {
+    if (ficheState.docs === undefined || ficheState.docsLoading) return PVO_CSS + '<div class="pa-vide">Chargement des documents…</div>';
+    var d = ficheState.docs;
+    if (!d) return PVO_CSS + '<div class="pa-vide">Les documents de ce véhicule n\'ont pas pu être chargés.</div>';
+    var docs = d.documents || [];
+    var note = d.masques ? '<div class="pd-note">' + d.masques + ' document' + (d.masques > 1 ? 's' : '') + ' confidentiel' + (d.masques > 1 ? 's' : '') + ' (CNI, RIB, passeport, feuille de marge, solde financement) réservé' + (d.masques > 1 ? 's' : '') + ' aux chefs des ventes et à leur hiérarchie.</div>' : '';
+    if (!docs.length) return PVO_CSS + '<div class="pa-vide"><b>Aucun document associé à ce véhicule dans Planet VO².</b></div>' + note;
+    var err = ficheState.docsErr ? '<div class="pd-err">' + esc(ficheState.docsErr) + '</div>' : '';
+    return PVO_CSS + err + '<div class="pd-list">' + docs.map(function (x) {
+      var meta = [x.depose_par ? 'Déposé par ' + x.depose_par : null, x.depose_le ? 'le ' + pvoDate(x.depose_le, { day: '2-digit', month: '2-digit', year: 'numeric' }) : null, pvoTaille(x.taille)].filter(Boolean).join(' · ');
+      var act = x.disponible && x.chemin
+        ? '<button type="button" class="pd-btn" data-pd-chemin="' + esc(x.chemin) + '">Ouvrir</button>'
+        : '<span class="pd-att" title="Le document est en cours de copie depuis Planet VO²">Bientôt disponible</span>';
+      return '<div class="pd-doc"><div class="pd-ic">' + esc((x.extension || 'doc').slice(0, 4)) + '</div>'
+        + '<div class="pd-txt"><div class="pd-type">' + esc(x.type || 'Document') + '</div>'
+        + '<div class="pd-nom">' + esc(x.nom || '') + '</div>'
+        + (meta ? '<div class="pd-meta">' + esc(meta) + '</div>' : '') + '</div>' + act + '</div>';
+    }).join('') + '</div>' + note;
+  }
+
+  function bindPvoOnglets() {
+    doc.querySelectorAll('[data-pa-filtre]').forEach(function (el) {
+      el.addEventListener('click', function (e) { e.stopPropagation(); ficheState.actFiltre = el.getAttribute('data-pa-filtre'); renderFichePopup(); });
+    });
+    doc.querySelectorAll('[data-pd-chemin]').forEach(function (el) {
+      el.addEventListener('click', async function (e) {
+        e.stopPropagation();
+        var chemin = el.getAttribute('data-pd-chemin');
+        var vue = doc.defaultView || window;
+        var fen = vue.open('', '_blank');   // ouverte tout de suite : sinon bloquée comme fenêtre surgissante
+        el.disabled = true;
+        try {
+          var r = await sb().storage.from('pvo-documents').createSignedUrl(chemin, 300);
+          if (r.error || !r.data || !r.data.signedUrl) throw r.error || new Error('lien absent');
+          if (fen) fen.location.href = r.data.signedUrl; else vue.open(r.data.signedUrl, '_blank');
+          ficheState.docsErr = null;
+        } catch (err) {
+          if (fen) try { fen.close(); } catch (x) { }
+          ficheState.docsErr = 'Ce document ne peut pas être ouvert pour le moment.';
+          renderFichePopup();
+        }
+        el.disabled = false;
+      });
+    });
   }
 
   // ─────────────────────────────────────────── onglet Historique Autoviza (v28)
@@ -715,6 +887,8 @@ OD.define('vo-liste', {
       + vfTab('photos', 'Photos', tab)
       + vfTab('apv', 'Historique véhicule', tab)
       + vfTab('autoviza', 'Historique Autoviza', tab)
+      + (S.pvoOnglets ? vfTab('activite', 'Activité', tab)
+          + vfTab('documents', 'Documents' + (ficheState.docs && ficheState.docs.documents && ficheState.docs.documents.length ? ' (' + ficheState.docs.documents.length + ')' : ''), tab) : '')
       + '</div>';
 
     // ── body selon onglet ──
@@ -722,6 +896,8 @@ OD.define('vo-liste', {
     if (tab === 'photos') bodyHtml = '<div class="vf-body">' + renderPhotosTab() + '</div>';
     if (tab === 'apv') bodyHtml = '<div class="vf-body">' + renderApvTab() + '</div>';
     if (tab === 'autoviza') bodyHtml = '<div class="vf-body">' + renderAutovizaTab() + '</div>';
+    if (tab === 'activite') bodyHtml = '<div class="vf-body">' + (S.pvoOnglets === false ? renderFicheTab(row, vin, ca) : renderActiviteTab()) + '</div>';
+    if (tab === 'documents') bodyHtml = '<div class="vf-body">' + (S.pvoOnglets === false ? renderFicheTab(row, vin, ca) : renderDocumentsTab()) + '</div>';
 
     // ── assemblage ──
     var overlay = doc.createElement('div');
@@ -750,10 +926,14 @@ OD.define('vo-liste', {
         if (ficheState.tab === 'photos' && !ficheState.photos && !ficheState.photosLoading) loadPhotos(ficheState.vin);
         if (ficheState.tab === 'apv' && !ficheState.apv && !ficheState.apvLoading) loadApv(ficheState.vin);
         if (ficheState.tab === 'autoviza' && ficheState.av === undefined && !ficheState.avLoading) loadAutoviza(ficheState.vin);
+        if (ficheState.tab === 'activite' && ficheState.act === undefined && !ficheState.actLoading) loadActivitePvo(ficheState.vin);
+        if (ficheState.tab === 'documents' && ficheState.docs === undefined && !ficheState.docsLoading) loadDocumentsPvo(ficheState.vin);
+        ficheState.docsErr = null;
         renderFichePopup();
       });
     });
     bindAutoviza();
+    bindPvoOnglets(); // v45
     // miniatures onglet Fiche : change image principale ET ouvre diaporama au clic
     doc.querySelectorAll('.vf-thumb[data-src]').forEach(function (el) {
       el.addEventListener('click', function () {
