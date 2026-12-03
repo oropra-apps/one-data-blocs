@@ -1,5 +1,11 @@
 // ============================================================================
-//  DASHBOARD — module One Data (OD.define)   v64 — PROFIL TEAM COLIN
+//  DASHBOARD — module One Data (OD.define)   v65 — PROFIL TEAM COLIN
+//
+//  v65 (03/12/2026) : dans le périmètre, le nom d'un vendeur qui a des leads
+//    jamais contactés devient cliquable : sa liste (client, véhicule,
+//    ancienneté, téléphone, ouvrir le lead) se déplie sous sa ligne. Même
+//    liste que la tuile « Jamais contactés » (dash2_liste), lue pour le site
+//    puis filtrée sur le vendeur. Demande de J. Faugeras, ticket #48.
 //
 //  v64 (25/11/2026) : sous un site, seuls les vendeurs qui ont une activité
 //    dans l'univers affiché (VN, VO ou les deux) sont listés.
@@ -463,6 +469,13 @@ OD.define('dashboard', {
 #dash-root table.dentt tbody tr.vend:hover td:first-child{box-shadow:none}
 #dash-root table.dentt tr.vend .nm{font-weight:600;color:var(--bleu)}
 #dash-root table.dentt tr.actif .nm{text-decoration:underline;text-underline-offset:3px}
+#dash-root table.dentt .dvl{border:0;background:none;padding:0;font:inherit;cursor:pointer;text-align:left;
+  text-decoration:underline dotted;text-underline-offset:3px}
+#dash-root table.dentt .dvl:hover{color:var(--bleu-fonce)}
+#dash-root table.dentt tbody tr.vdet{cursor:default}
+#dash-root table.dentt tbody tr.vdet:hover td{background:none}
+#dash-root table.dentt tbody tr.vdet:hover td:first-child{box-shadow:none}
+#dash-root table.dentt tr.vdet td{white-space:normal;text-align:left;padding-top:0}
 #dash-root .dcb .dbar{flex:1;height:8px}
 #dash-root .dcb .dbar .ryt{top:-3px;bottom:-3px;width:2px}
 #dash-root .dcb span{font-weight:700;color:var(--bleu-fonce)}
@@ -509,7 +522,7 @@ OD.define('dashboard', {
       ouvert: null, plis: {}, busSiteVu: null, chargement: false,
       sel: { level: 'all', key: null, label: 'Tout mon périmètre' },
       erreur: null, listes: {}, avisRepli: null,
-      perimOuvert: false, triEnt: 'ecart', vnvo: 'tout', depli: {}
+      perimOuvert: false, triEnt: 'ecart', vnvo: 'tout', depli: {}, vleads: null
     };
 
     function estMoisEnCours() {
@@ -1127,6 +1140,56 @@ OD.define('dashboard', {
         livr_retard: o.r, appro: o.ap, appro_m: o.apm, attente: o.li, attente_m: o.lim,
         dormant_n: null, dormant: 0, taux_fi: pct(o.fi, o.hl) };
     }
+    // v65 : leads jamais contactés d'un vendeur sur un site (état du jour ;
+    // ils sont portés par la ligne sans univers, on somme toutes les lignes).
+    function leadsJamaisVendeur(site, user) {
+      return ((state.j || {}).etat || []).reduce((s, l) =>
+        s + (String(l.id_site) === String(site) && String(l.id_user) === String(user) ? num(l.leads_jamais) : 0), 0);
+    }
+    // La liste du site (dash2_liste, bloc leads_jamais) filtrée sur le vendeur.
+    // Elle ne rend que le nom du vendeur (« nomComplet »), identique au
+    // « prénom nom » de dash2_lire pour tous les vendeurs au 03/12/2026.
+    function listeLeadsVendeur(lignes, nom) {
+      const cle = s => String(s || '').trim().replace(/\s+/g, ' ').toLowerCase();
+      const l = lignes.filter(x => cle(x.vendeur) === cle(nom));
+      if (!l.length) return '<p class="dnote">Aucun lead jamais contacté à ce jour pour ce vendeur.</p>';
+      return tableau([
+        { t: 'Client', v: x => esc(x.client || '—') },
+        { t: 'Véhicule', v: x => x.vehicule ? '<span title="' + esc(x.vehicule) + '">' + esc(x.vehicule.length > 48 ? x.vehicule.slice(0, 46) + '…' : x.vehicule) + '</span>' : null },
+        { t: 'Source', v: x => x.source ? esc(x.source) : null },
+        { t: 'Ancienneté', v: x => x.age == null ? null : (num(x.age) < 1 ? fmt(x.heures) + ' h' : fmt(x.age) + ' j'),
+          cl: x => num(x.heures) > 48 ? 'mauvais' : '' },
+        { t: 'Téléphone', v: x => x.tel
+          ? '<a class="dtel" href="tel:' + esc(String(x.tel).replace(/\s/g, '')) + '" data-tel="' + esc(x.tel) + '" data-nom="' + esc(x.client || '') + '" title="Appeler">' + esc(x.tel) + '</a>'
+          : null },
+        { t: '', v: x => x.id_lead ? '<button type="button" class="dlead" data-lead="' + esc(x.id_lead) + '">Ouvrir</button>' : null }
+      ], l, '');
+    }
+    async function chargerLeadsVendeur() {
+      const k = state.vleads;
+      if (!k) return;
+      const site = k.split('|')[0], cle = 'vl|' + site;
+      if (state.listes[cle]) return;
+      const zone = () => state.vleads === k ? getRoot().querySelector('[data-role="vleads"]') : null;
+      try {
+        const jwt = await getUserJwt();
+        if (!jwt) throw new Error('session absente');
+        const res = await fetch(SUPABASE_URL + '/rest/v1/rpc/dash2_liste', {
+          method: 'POST',
+          headers: { 'apikey': SUPABASE_KEY, 'Authorization': 'Bearer ' + jwt,
+                     'Content-Type': 'application/json' },
+          body: JSON.stringify({ p_bloc: 'leads_jamais', p_annee: state.annee, p_mois: state.mois,
+                                 p_id_site: null, p_limite: 200, p_sites: [Number(site)] })
+        });
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        const j = await res.json();
+        state.listes[cle] = (j && j.lignes) || [];
+        if (zone()) rendre();
+      } catch (e) {
+        const z = zone();
+        if (z) z.innerHTML = '<p class="dnote">La liste n’a pas pu être chargée.</p>';
+      }
+    }
     function statsNoeud(ids, pr) {
       const A = agreger(state.j, ids);
       const p = A.prod, obj = num(p.obj_cdes), cdes = num(p.cdes);
@@ -1178,13 +1241,19 @@ OD.define('dashboard', {
         const ouv = pliable && estDeplie(n);
         const st = n.st, ec = st.ecart_r;
         const lab = n.lv === 'ra' ? n.sub.split(' · ')[0] + ' · ' + n.lab : n.lab;
+        const nj = estV ? leadsJamaisVendeur(n.site, n.user) : 0;
+        const vOuv = estV && nj > 0 && state.vleads === n.key;
         h += '<tr class="pr' + Math.min(prof, 3) + (estV ? ' vend' : '') + (!estV && estSel(n) ? ' actif' : '') + '"'
           + (estV ? '' : ' data-ent-lv="' + n.lv + '" data-ent-k="' + esc(n.key) + '" data-ent-lab="' + esc(n.lv === 'all' ? 'Tout mon périmètre' : lab) + '"') + '>'
           + '<td><div class="dnoeud" style="padding-left:' + (prof * 20) + 'px">'
           + (pliable
               ? '<button type="button" class="dchev" data-depli="' + esc(cleDepli(n)) + '" aria-expanded="' + ouv + '" aria-label="' + (ouv ? 'Replier ' : 'Déplier ') + esc(n.lab) + '">' + (ouv ? '▾' : '▸') + '</button>'
               : '<span class="dchev vide" aria-hidden="true"></span>')
-          + '<span><span class="nm">' + esc(n.lab) + '</span><span class="sub">' + esc(n.sub) + '</span></span></div></td>'
+          + (estV && nj > 0
+              ? '<span><button type="button" class="nm dvl" data-vl="' + esc(n.key) + '" aria-expanded="' + vOuv + '"'
+                + ' title="Voir ses leads jamais contactés">' + esc(n.lab) + '</button>'
+                + '<span class="sub">' + fmt(nj) + ' lead' + (nj > 1 ? 's' : '') + ' jamais contacté' + (nj > 1 ? 's' : '') + '</span></span></div></td>'
+              : '<span><span class="nm">' + esc(n.lab) + '</span><span class="sub">' + esc(n.sub) + '</span></span></div></td>')
           + '<td><div class="dcb">' + (st.obj > 0 ? barreCdes(st.cdes, st.obj, pr, null) : '<div class="dbar"></div>')
           + '<span>' + fmt(st.cdes) + ' <i>/ ' + (st.obj > 0 ? fmt(st.obj) : '—') + '</i></span></div></td>'
           + '<td class="' + (ec == null || !(st.obj > 0) ? 'pale' : ec < 0 ? 'mauvais' : 'bon') + '"'
@@ -1196,6 +1265,12 @@ OD.define('dashboard', {
           + (st.dormant_n == null ? '<td class="pale">—</td>'
               : '<td>' + fmt(st.dormant_n) + (st.dormant > 0 ? ' <span class="pale">· ' + fmtEur(st.dormant) + '</span>' : '') + '</td>')
           + '<td class="' + (st.taux_fi != null && st.taux_fi < 30 ? 'mauvais' : '') + '">' + pcts(st.taux_fi) + '</td></tr>';
+        if (vOuv) {
+          const lu = state.listes['vl|' + n.site];
+          h += '<tr class="vdet"><td colspan="8"><div data-role="vleads" style="padding-left:' + (prof * 20 + 30) + 'px">'
+            + (lu ? listeLeadsVendeur(lu, n.lab) : '<p class="dnote">Chargement de la liste…</p>')
+            + '</div></td></tr>';
+        }
         if (ouv) {
           n.enfants.forEach(e => {
             e.tri = e.lv === 'vendeur' ? statsVendeur(e.site, e.user, pr, 'tout') : statsTout(e.ids, pr);
@@ -2029,6 +2104,7 @@ OD.define('dashboard', {
         + pied(A) + '</div>';
       getRoot().innerHTML = h;
       if (state.ouvert) ouvrir(state.ouvert, true);
+      if (state.vleads) chargerLeadsVendeur();
     }
 
     // =========================================================================
@@ -2195,6 +2271,15 @@ OD.define('dashboard', {
         const k = dc.getAttribute('data-depli');
         const ouvert = k === 'all' ? state.depli[k] !== false : state.depli[k] === true;
         state.depli[k] = !ouvert;
+        rendre();
+        return;
+      }
+
+      // v65 : nom d'un vendeur du périmètre : ses leads jamais contactés.
+      const vl = ev.target.closest('.dvl[data-vl]');
+      if (vl && r.contains(vl)) {
+        const k = vl.getAttribute('data-vl');
+        state.vleads = state.vleads === k ? null : k;
         rendre();
         return;
       }
