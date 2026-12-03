@@ -1,5 +1,11 @@
 // ============================================================================
-//  TOP NAV — module One Data (OD.define)  v50 — FICHES PRÉPARÉES SUR MOBILE
+//  TOP NAV — module One Data (OD.define)  v51 — DÉPÔT D'UN EXPORT DMS
+//  v51 (03/12/2026) : menu de l'avatar, entrée « Déposer un export DMS »
+//    (visible si la base répond oui : RPC depot_dms_acces — administrateurs
+//    et comptes de public.depot_dms_habilitation). La fenêtre téléverse le
+//    fichier (Excel ou CSV) dans le bucket privé depot-dms, l'inscrit
+//    (depot_dms_declarer) et suit son chargement (depot_dms_liste) : la VM le
+//    pose dans le dépôt SFTP sous son nom canonique et lance le chargeur.
 //  v50 (30/11/2026) : dans la liste de la pastille, « Retirer » à côté de
 //    « Créer » : écarte la fiche préparée sans rien créer (toujours possible,
 //    BACS ouvert ou non). La recherche client est prévenue (od-prepa-maj).
@@ -189,7 +195,7 @@ OD.define('topnav', {
   const wwLib = window.wwLib;
   const doc = __anchor.ownerDocument || wwLib.getFrontDocument();
   const ROOT_ID = 'nav-root';
-  const NAV_VER = 50; // <- numéro de version (témoin de chargement)
+  const NAV_VER = 51; // <- numéro de version (témoin de chargement)
 
   // ------------------------------------------------------------- favicon
   // Posée une fois par chargement de l'app ; les balises existantes (icônes
@@ -458,6 +464,7 @@ OD.define('topnav', {
   ];
   const USER_MENU = [
     { t: 'Mon compte', act: 'account' },
+    { t: 'Déposer un export DMS', act: 'depot', acces: 'depot_dms_acces' },
     { t: 'Doublons', act: 'doublons', badge: true },
     { t: 'Annuaire', p: P.annuaire },
     { t: 'Tutos', p: P.tutos },
@@ -685,7 +692,8 @@ OD.define('topnav', {
     __userMenu.forEach(function (it) {
       if (it.t === 'Se déconnecter') userItems += '<div class="od-sep"></div>';
       var extra = it.badge ? '<span class="od-arb-badge" id="od-arb-badge" hidden></span>' : '';
-      userItems += '<a ' + (it.p ? 'data-page="' + it.p + '"' : 'data-act="' + it.act + '"') + (it.danger ? ' class="od-danger"' : '') + '>' + esc(it.t) + extra + '</a>';
+      userItems += '<a ' + (it.p ? 'data-page="' + it.p + '"' : 'data-act="' + it.act + '"') + (it.danger ? ' class="od-danger"' : '') +
+        (it.acces ? ' data-acces="' + it.acces + '" style="display:none"' : '') + '>' + esc(it.t) + extra + '</a>';
     });
 
     r.innerHTML = STYLE +
@@ -806,6 +814,7 @@ OD.define('topnav', {
         closeAll();
         if (a === 'account') openAccount();
         else if (a === 'doublons') openArbitrage();
+        else if (a === 'depot') openDepot();
         else if (a === 'logout') goAuth();
         else if (a === 'fiche') { if (clientLabel()) openFicheClient(); }
       });
@@ -1440,6 +1449,148 @@ OD.define('topnav', {
       }
     })();
   }
+
+
+  // ------------------------------------------------- v51 : dépôt d'un export DMS
+  // Le fichier part dans le bucket privé depot-dms (dossier = auth.uid), puis
+  // depot_dms_declarer l'inscrit. La VM le reprend dans la minute, le pose
+  // dans le dépôt SFTP et lance le chargeur ; la liste suit le résultat.
+  const DEP_STATUT = {
+    en_attente: ['En attente', 'att'], en_cours: ['Chargement en cours', 'att'],
+    charge: ['Chargé', 'ok'], deja_charge: ['Déjà chargé', 'neutre'],
+    rien_a_faire: ['Rien à charger', 'neutre'], rejete: ['Refusé', 'ko'], echec: ['Échec', 'ko']
+  };
+  function openDepot() {
+    closeBurger();
+    const sb = arbSb();
+    const bg = doc.createElement('div'); bg.className = 'od-modal-bg';
+    bg.innerHTML = STYLE + ACC_STYLE + DEP_STYLE +
+      '<div class="od-modal od-ac od-dep">' +
+        '<div class="od-modal-head"><span class="od-dep-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V4"/><polyline points="7 9 12 4 17 9"/><path d="M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/></svg></span>' +
+          '<div><div class="od-mh-name">Déposer un export DMS</div><div class="od-mh-sub">Le fichier est chargé dans One Data dans la minute qui suit</div></div>' +
+          '<button class="od-ac-x" data-close aria-label="Fermer">×</button></div>' +
+        '<div class="od-ac-body">' +
+          '<section class="od-ac-s">' +
+            '<label class="od-dep-lab">Type de fichier</label>' +
+            '<select class="od-dep-sel" data-type><option value="">Chargement…</option></select>' +
+            '<label class="od-dep-zone" data-zone><input type="file" accept=".xlsx,.xlsm,.csv" data-file hidden>' +
+              '<b data-fnom>Choisir le fichier</b><small data-finfo>ou le glisser ici — Excel (.xlsx) ou CSV, 50 Mo maximum</small></label>' +
+            '<button class="od-ac-ok od-dep-go" data-go disabled>Déposer et charger</button>' +
+            '<p class="od-ac-msg" data-msg></p>' +
+          '</section>' +
+          '<section class="od-ac-s"><h3>Derniers dépôts</h3><div data-liste><div class="od-ac-load">Chargement…</div></div></section>' +
+        '</div>' +
+        '<div class="od-modal-foot"><button data-close>Fermer</button></div>' +
+      '</div>';
+    let minuterie = null;
+    const fermer = function () { if (minuterie) clearTimeout(minuterie); bg.remove(); };
+    bg.addEventListener('mousedown', function (e) { if (e.target === bg) fermer(); });
+    bg.querySelectorAll('[data-close]').forEach(function (b) { b.addEventListener('click', fermer); });
+    doc.body.appendChild(bg);
+
+    const sel = bg.querySelector('[data-type]'), inp = bg.querySelector('[data-file]'), zone = bg.querySelector('[data-zone]');
+    const go = bg.querySelector('[data-go]'), msg = bg.querySelector('[data-msg]'), liste = bg.querySelector('[data-liste]');
+    let fichier = null;
+    const dire = function (t, cls) { msg.className = 'od-ac-msg' + (cls ? ' ' + cls : ''); msg.textContent = t || ''; };
+    const taille = function (n) { return n > 1048576 ? (n / 1048576).toFixed(1).replace('.', ',') + ' Mo' : Math.max(1, Math.round(n / 1024)) + ' Ko'; };
+    const quand = function (v) { try { var d = new Date(v); return d.toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit' }) + ' ' + d.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }); } catch (e) { return ''; } };
+    const majBouton = function () { go.disabled = !(fichier && sel.value); };
+
+    function choisir(f) {
+      dire('');
+      if (!f) return;
+      if (!/\.(xlsx|xlsm|csv)$/i.test(f.name)) { fichier = null; dire('Seuls les fichiers Excel (.xlsx) ou CSV sont acceptés. Un ancien .xls doit être réenregistré en .xlsx depuis Excel.', 'ko'); majBouton(); return; }
+      if (f.size > 52428800) { fichier = null; dire('Fichier de plus de 50 Mo.', 'ko'); majBouton(); return; }
+      fichier = f;
+      bg.querySelector('[data-fnom]').textContent = f.name;
+      bg.querySelector('[data-finfo]').textContent = taille(f.size) + ' — cliquer pour changer';
+      zone.classList.add('pret');
+      majBouton();
+    }
+    inp.addEventListener('change', function () { choisir(inp.files && inp.files[0]); });
+    sel.addEventListener('change', majBouton);
+    ['dragenter', 'dragover'].forEach(function (ev) { zone.addEventListener(ev, function (e) { e.preventDefault(); zone.classList.add('survol'); }); });
+    ['dragleave', 'drop'].forEach(function (ev) { zone.addEventListener(ev, function (e) { e.preventDefault(); zone.classList.remove('survol'); }); });
+    zone.addEventListener('drop', function (e) { choisir(e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0]); });
+
+    async function charger() {
+      if (!sb) { liste.innerHTML = '<p class="od-ac-note ko">Connexion indisponible.</p>'; return; }
+      const r = await sb.rpc('depot_dms_liste', { p_limite: 8 });
+      if (!bg.isConnected) return;
+      if (r.error) { liste.innerHTML = '<p class="od-ac-note ko">' + esc(r.error.message || 'Liste indisponible') + '</p>'; return; }
+      const rows = r.data || [];
+      if (!rows.length) { liste.innerHTML = '<p class="od-ac-note">Aucun dépôt pour l\'instant.</p>'; }
+      else {
+        liste.innerHTML = rows.map(function (d) {
+          const st = DEP_STATUT[d.statut] || [d.statut, 'neutre'];
+          return '<div class="od-dep-row"><div class="od-dep-t"><b>' + esc(d.type_libelle) + '</b><small>' + esc(d.nom_origine) + ' · ' + esc(d.depose_par || '') + ' · ' + esc(quand(d.depose_le)) + '</small>' +
+            (d.message ? '<span class="od-dep-m">' + esc(d.message) + '</span>' : '') + '</div>' +
+            '<span class="od-dep-st ' + st[1] + '">' + esc(st[0]) + '</span></div>';
+        }).join('');
+      }
+      if (minuterie) clearTimeout(minuterie);
+      if (rows.some(function (d) { return d.statut === 'en_attente' || d.statut === 'en_cours'; })) minuterie = setTimeout(charger, 5000);
+    }
+
+    (async function () {
+      if (!sb) { sel.innerHTML = '<option value="">Connexion indisponible</option>'; return; }
+      const r = await sb.rpc('depot_dms_types');
+      const types = (r && !r.error && r.data) || [];
+      sel.innerHTML = types.length ? types.map(function (t) { return '<option value="' + esc(t.code) + '">' + esc(t.libelle) + '</option>'; }).join('')
+                                   : '<option value="">Dépôt non autorisé pour ce compte</option>';
+      majBouton();
+      charger();
+    })();
+
+    go.addEventListener('click', async function () {
+      if (!fichier || !sel.value || !sb) return;
+      go.disabled = true; dire('Envoi du fichier…');
+      try {
+        const ur = await sb.auth.getUser();
+        const uid = ur && ur.data && ur.data.user && ur.data.user.id;
+        if (!uid) throw new Error('Session expirée : reconnectez-vous.');
+        const ext = (fichier.name.match(/\.(xlsx|xlsm|csv)$/i) || ['', 'xlsx'])[1].toLowerCase();
+        const chemin = uid + '/' + Date.now() + '-' + Math.random().toString(36).slice(2, 8) + '.' + ext;
+        const up = await sb.storage.from('depot-dms').upload(chemin, fichier, { upsert: false, contentType: fichier.type || 'application/octet-stream' });
+        if (up.error) throw new Error(up.error.message || 'Envoi refusé');
+        const dc = await sb.rpc('depot_dms_declarer', { p_type: sel.value, p_nom: fichier.name, p_chemin: chemin, p_taille: fichier.size });
+        if (dc.error) throw new Error(String(dc.error.message || 'Dépôt refusé').replace(/^.*?: /, ''));
+        dire('Fichier reçu. Le chargement démarre dans la minute : le résultat s\'affiche ci-dessous (vous pouvez fermer cette fenêtre).', 'ok');
+        fichier = null; inp.value = ''; zone.classList.remove('pret');
+        bg.querySelector('[data-fnom]').textContent = 'Choisir le fichier';
+        bg.querySelector('[data-finfo]').textContent = 'ou le glisser ici — Excel (.xlsx) ou CSV, 50 Mo maximum';
+        charger();
+      } catch (e) {
+        dire(e && e.message ? e.message : 'Dépôt impossible', 'ko');
+      }
+      majBouton();
+    });
+  }
+  const DEP_STYLE = `<style id="od-dep-css">
+.od-dep .od-dep-ic{width:40px;height:40px;border-radius:11px;background:rgba(255,255,255,.16);display:flex;align-items:center;justify-content:center;flex:0 0 auto}
+.od-dep .od-dep-ic svg{width:22px;height:22px;color:#fff}
+.od-dep-lab{display:block;font-size:11px;font-weight:800;letter-spacing:.05em;text-transform:uppercase;color:#7a98c5;margin:2px 0 6px}
+.od-dep-sel{width:100%;border:1px solid #cfdcef;border-radius:9px;padding:9px 10px;font:inherit;font-size:14px;color:#1F4A85;background:#fff;margin-bottom:12px}
+.od-dep-sel:focus{outline:none;border-color:#2a5ea9}
+.od-dep-zone{display:flex;flex-direction:column;align-items:center;gap:4px;border:2px dashed #cfdcef;border-radius:12px;padding:20px 14px;text-align:center;cursor:pointer;background:#f7f9fc;transition:.15s}
+.od-dep-zone:hover,.od-dep-zone.survol{border-color:#2a5ea9;background:#eef4fc}
+.od-dep-zone.pret{border-style:solid;border-color:#53bda7;background:#eaf7f4}
+.od-dep-zone b{font-size:14px;color:#2a5ea9;word-break:break-all}
+.od-dep-zone small{font-size:12px;color:#7a98c5}
+.od-dep-go{width:100%;margin-top:12px;padding:11px 14px;font-size:14px}
+.od-dep-go:disabled{opacity:.45;cursor:default}
+.od-dep .od-ac-msg{margin-top:10px}
+.od-dep-row{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;padding:9px 0;border-top:1px solid #eef2f8}
+.od-dep-row:first-child{border-top:none}
+.od-dep-t{display:flex;flex-direction:column;gap:2px;min-width:0;font-size:13.5px}
+.od-dep-t small{font-size:11.5px;color:#7a98c5;word-break:break-word}
+.od-dep-m{font-size:12px;color:#5a72a0}
+.od-dep-st{flex:0 0 auto;border-radius:99px;padding:3px 10px;font-size:11.5px;font-weight:800;white-space:nowrap}
+.od-dep-st.ok{background:#eaf7f4;color:#3a8d7b}
+.od-dep-st.ko{background:#fdeceb;color:#e24b4a}
+.od-dep-st.att{background:#fdf4e3;color:#d2941f}
+.od-dep-st.neutre{background:#eef4fc;color:#5a72a0}
+</style>`;
 
   const ACC_STYLE = `<style id="od-ac-css">
 .od-modal.od-ac{width:520px;max-height:calc(100vh - 36px);display:flex;flex-direction:column;font-family:"Nunito Sans",system-ui,sans-serif;color:#1F4A85}
