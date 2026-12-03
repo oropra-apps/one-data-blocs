@@ -1,4 +1,9 @@
 // ============================================================================
+//  v46 (03/12/2026) : FICHE VO — fenêtre de taille FIXE (elle ne change plus
+//    de hauteur d'un onglet à l'autre : en-tête et onglets fixes, seul le
+//    contenu défile) ; onglet Documents : toute la ligne ouvre le document,
+//    et une icône de fichier reconnaissable par format (PDF, image, Word,
+//    Excel, e-mail Outlook).
 //  v45 (03/12/2026) : FICHE VO — deux onglets Planet VO², à la demande de
 //    Romain Blinet (directeur VO Team Colin) :
 //    * « Activité » : l'historique de l'onglet Activité de Planet VO² (statuts,
@@ -542,7 +547,7 @@ OD.define('vo-liste', {
   ];
   var PVO_COULEURS = { commercial: '#53bda7', prix: '#1F4A85', statut: '#2a5ea9', preparation: '#7a98c5', photo: '#c0cee0', document: '#c0cee0', vehicule: '#9bb3d1' };
   var PVO_CSS = '<style>'
-    + '.vf-tabs{overflow-x:auto;scrollbar-width:thin}.vf-tab{white-space:nowrap}'
+    + '.vf-tabs{overflow-x:auto;overflow-y:hidden;scrollbar-width:none}.vf-tabs::-webkit-scrollbar{display:none}.vf-tab{white-space:nowrap}'
     + '.pa-bar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:14px}'
     + '.pa-chip{border:1.5px solid #d7e2f0;background:#fff;color:#2a5ea9;border-radius:999px;padding:5px 12px;font:inherit;font-size:12px;font-weight:700;cursor:pointer}'
     + '.pa-chip.on{background:#2a5ea9;border-color:#2a5ea9;color:#fff}'
@@ -558,14 +563,15 @@ OD.define('vo-liste', {
     + '.pa-aut{font-size:11.5px;color:#9bb3d1;margin-top:2px}'
     + '.pa-vide{border:1px dashed #cfe0f2;border-radius:12px;padding:20px;background:#f7faff;color:#1c2b45;font-size:13px;line-height:1.55}'
     + '.pd-list{display:flex;flex-direction:column;gap:8px}'
-    + '.pd-doc{display:flex;align-items:center;gap:12px;border:1.5px solid #e8eef7;background:#f7f9fc;border-radius:12px;padding:10px 14px}'
-    + '.pd-ic{width:38px;height:38px;border-radius:9px;background:#e8f0fb;color:#2a5ea9;display:flex;align-items:center;justify-content:center;font-size:10px;font-weight:800;text-transform:uppercase;flex:0 0 auto}'
+    + '.pd-doc{box-sizing:border-box;display:flex;align-items:center;gap:14px;border:1.5px solid #e8eef7;background:#f7f9fc;border-radius:12px;padding:10px 14px;width:100%;text-align:left;font:inherit;color:inherit;transition:border-color .12s,background .12s,box-shadow .12s}'
+    + 'button.pd-doc{cursor:pointer}button.pd-doc:hover{border-color:#2a5ea9;background:#fff;box-shadow:0 4px 14px rgba(42,94,169,.12)}button.pd-doc:hover .pd-btn{background:#1F4A85;border-color:#1F4A85}'
+    + 'button.pd-doc:disabled{cursor:wait;opacity:.7}'
+    + '.pd-ic{width:38px;height:47px;flex:0 0 auto;display:block}'
     + '.pd-txt{flex:1;min-width:0}'
     + '.pd-type{font-size:13px;font-weight:800;color:#1F4A85}'
     + '.pd-nom{font-size:12px;color:#4a6185;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}'
     + '.pd-meta{font-size:11.5px;color:#9bb3d1;margin-top:2px}'
-    + '.pd-btn{border:1.5px solid #2a5ea9;background:#2a5ea9;color:#fff;border-radius:8px;padding:7px 13px;font:inherit;font-size:12.5px;font-weight:700;cursor:pointer;white-space:nowrap}'
-    + '.pd-btn:hover{background:#1F4A85;border-color:#1F4A85}.pd-btn:disabled{cursor:wait;opacity:.7}'
+    + '.pd-btn{border:1.5px solid #2a5ea9;background:#2a5ea9;color:#fff;border-radius:8px;padding:7px 13px;font-size:12.5px;font-weight:700;white-space:nowrap;flex:0 0 auto}'
     + '.pd-att{font-size:11.5px;color:#9bb3d1;font-weight:700;white-space:nowrap}'
     + '.pd-note{font-size:12px;color:#7a8aa3;margin-top:10px}'
     + '.pd-err{font-size:12.5px;color:#b23433;margin-bottom:10px}'
@@ -607,6 +613,28 @@ OD.define('vo-liste', {
     if (!o) return '';
     return o < 1048576 ? Math.max(1, Math.round(o / 1024)) + ' Ko' : (o / 1048576).toFixed(1).replace('.', ',') + ' Mo';
   }
+  // v46 : icône de fichier par format (page cornée + bandeau coloré)
+  var PD_FORMATS = {
+    pdf: ['PDF', '#d93a3a'], png: ['PNG', '#3da08a'], jpg: ['JPG', '#3da08a'], jpeg: ['JPG', '#3da08a'],
+    jpe: ['JPG', '#3da08a'], gif: ['GIF', '#3da08a'], heic: ['HEIC', '#3da08a'],
+    doc: ['DOC', '#2a5ea9'], docx: ['DOC', '#2a5ea9'], xls: ['XLS', '#1f8a5b'], xlsx: ['XLS', '#1f8a5b'],
+    csv: ['CSV', '#1f8a5b'], msg: ['MAIL', '#3b7bd6'], eml: ['MAIL', '#3b7bd6'], txt: ['TXT', '#7a98c5']
+  };
+  function pdIcone(ext) {
+    var e = String(ext || '').toLowerCase(), f = PD_FORMATS[e] || [(e || 'DOC').slice(0, 4).toUpperCase(), '#7a98c5'];
+    var lbl = f[0], c = f[1], fs = lbl.length > 3 ? 8 : 9.5;
+    var motif = '';
+    if (c === '#3da08a') motif = '<circle cx="12" cy="14" r="2.2" fill="' + c + '" opacity=".55"/><path d="M7 24l5-5 3 3 3-4 5 6z" fill="' + c + '" opacity=".55"/>';
+    else if (lbl === 'MAIL') motif = '<rect x="7" y="11" width="16" height="11" rx="1.5" fill="none" stroke="' + c + '" stroke-width="1.6" opacity=".6"/><path d="M7.5 12l7.5 6 7.5-6" fill="none" stroke="' + c + '" stroke-width="1.6" opacity=".6"/>';
+    else motif = '<path d="M8 12h14M8 16h14M8 20h10" stroke="' + c + '" stroke-width="1.6" stroke-linecap="round" opacity=".45"/>';
+    return '<svg class="pd-ic" viewBox="0 0 34 42" aria-hidden="true">'
+      + '<path d="M3 1.5h20l9 9v28a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2v-35a2 2 0 0 1 2-2z" fill="#fff" stroke="#c9d7ea" stroke-width="1.5"/>'
+      + '<path d="M23 1.5v7a2 2 0 0 0 2 2h7" fill="#eef3fa" stroke="#c9d7ea" stroke-width="1.5"/>'
+      + motif
+      + '<rect x="0" y="27" width="28" height="11" rx="2.5" fill="' + c + '"/>'
+      + '<text x="14" y="35.2" text-anchor="middle" font-family="Nunito Sans,system-ui,sans-serif" font-size="' + fs + '" font-weight="800" fill="#fff">' + esc(lbl) + '</text>'
+      + '</svg>';
+  }
   function renderDocumentsTab() {
     if (ficheState.docs === undefined || ficheState.docsLoading) return PVO_CSS + '<div class="pa-vide">Chargement des documents…</div>';
     var d = ficheState.docs;
@@ -617,13 +645,15 @@ OD.define('vo-liste', {
     var err = ficheState.docsErr ? '<div class="pd-err">' + esc(ficheState.docsErr) + '</div>' : '';
     return PVO_CSS + err + '<div class="pd-list">' + docs.map(function (x) {
       var meta = [x.depose_par ? 'Déposé par ' + x.depose_par : null, x.depose_le ? 'le ' + pvoDate(x.depose_le, { day: '2-digit', month: '2-digit', year: 'numeric' }) : null, pvoTaille(x.taille)].filter(Boolean).join(' · ');
-      var act = x.disponible && x.chemin
-        ? '<button type="button" class="pd-btn" data-pd-chemin="' + esc(x.chemin) + '">Ouvrir</button>'
-        : '<span class="pd-att" title="Le document est en cours de copie depuis Planet VO²">Bientôt disponible</span>';
-      return '<div class="pd-doc"><div class="pd-ic">' + esc((x.extension || 'doc').slice(0, 4)) + '</div>'
+      var ouvrable = x.disponible && x.chemin;
+      var contenu = pdIcone(x.extension)
         + '<div class="pd-txt"><div class="pd-type">' + esc(x.type || 'Document') + '</div>'
         + '<div class="pd-nom">' + esc(x.nom || '') + '</div>'
-        + (meta ? '<div class="pd-meta">' + esc(meta) + '</div>' : '') + '</div>' + act + '</div>';
+        + (meta ? '<div class="pd-meta">' + esc(meta) + '</div>' : '') + '</div>';
+      // v46 : toute la ligne ouvre le document
+      return ouvrable
+        ? '<button type="button" class="pd-doc" data-pd-chemin="' + esc(x.chemin) + '" title="Ouvrir le document">' + contenu + '<span class="pd-btn">Ouvrir</span></button>'
+        : '<div class="pd-doc" title="Le document est en cours de copie depuis Planet VO²">' + contenu + '<span class="pd-att">Bientôt disponible</span></div>';
     }).join('') + '</div>' + note;
   }
 
@@ -757,8 +787,12 @@ OD.define('vo-liste', {
 
     // ── CSS popup ──
     var CSS = '<style id="vo-fiche-css">'
-      + '#vo-fiche-overlay{position:fixed;inset:0;z-index:2000;display:flex;align-items:flex-start;justify-content:center;padding:20px;background:rgba(31,74,133,.45);overflow-y:auto}'
-      + '#vo-fiche-modal{background:#fff;border-radius:18px;width:100%;max-width:1080px;box-shadow:0 30px 80px rgba(31,74,133,.35);font-family:"Nunito Sans",system-ui,sans-serif;overflow:hidden;margin:auto}'
+      + '#vo-fiche-overlay{position:fixed;inset:0;z-index:2000;display:flex;align-items:center;justify-content:center;padding:20px;background:rgba(31,74,133,.45);overflow:hidden}'
+      // v46 : taille fixe — en-tête et onglets fixes, seul .vf-body défile
+      + '#vo-fiche-modal{background:#fff;border-radius:18px;width:min(1080px,100%);height:min(860px,calc(100vh - 40px));display:flex;flex-direction:column;box-shadow:0 30px 80px rgba(31,74,133,.35);font-family:"Nunito Sans",system-ui,sans-serif;overflow:hidden;margin:auto}'
+      + '#vo-fiche-modal>.vf-head,#vo-fiche-modal>.vf-tabs{flex:0 0 auto}'
+      + '#vo-fiche-modal>.vf-body{flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain}'
+      + '@media(max-width:600px){#vo-fiche-overlay{padding:8px}#vo-fiche-modal{height:calc(100vh - 16px);border-radius:14px}}'
       + '.vf-head{padding:18px 52px 12px 24px;border-bottom:1px solid #eef2f8;position:relative}'
       + '.vf-head-top{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;flex-wrap:wrap}'
       + '.vf-title{font-size:26px;font-weight:800;color:#1F4A85;line-height:1.1}'
