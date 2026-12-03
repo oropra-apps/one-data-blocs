@@ -1,5 +1,8 @@
 // ============================================================================
-//  TOP NAV — module One Data (OD.define)  v51 — DÉPÔT D'UN EXPORT DMS
+//  TOP NAV — module One Data (OD.define)  v52 — DÉPÔT D'UN EXPORT DMS
+//  v52 (03/12/2026) : croix de fermeture des fenêtres (Mon compte, dépôt)
+//    centrée dans son bouton ; textes des boutons centrés (la feuille de
+//    style de l'hôte alignait les boutons à gauche).
 //  v51 (03/12/2026) : menu de l'avatar, entrée « Déposer un export DMS »
 //    (visible si la base répond oui : RPC depot_dms_acces — administrateurs
 //    et comptes de public.depot_dms_habilitation). La fenêtre téléverse le
@@ -195,7 +198,7 @@ OD.define('topnav', {
   const wwLib = window.wwLib;
   const doc = __anchor.ownerDocument || wwLib.getFrontDocument();
   const ROOT_ID = 'nav-root';
-  const NAV_VER = 51; // <- numéro de version (témoin de chargement)
+  const NAV_VER = 52; // <- numéro de version (témoin de chargement)
 
   // ------------------------------------------------------------- favicon
   // Posée une fois par chargement de l'app ; les balises existantes (icônes
@@ -603,7 +606,7 @@ OD.define('topnav', {
 .od-row .od-k{color:#7a98c5}
 .od-row .od-v{color:#1F4A85;font-weight:600;text-align:right;word-break:break-word}
 .od-modal-foot{padding:0 20px 20px;display:flex;gap:10px}
-.od-modal-foot button{flex:1;padding:11px;border-radius:10px;font:inherit;font-size:14px;font-weight:600;cursor:pointer;border:1px solid #d6e2f2;background:#fff;color:#2a5ea9}
+.od-modal-foot button{flex:1;text-align:center;padding:11px;border-radius:10px;font:inherit;font-size:14px;font-weight:600;cursor:pointer;border:1px solid #d6e2f2;background:#fff;color:#2a5ea9}
 .od-modal-foot button.od-logout{border:none;background:#e24b4a;color:#fff}
 @media (max-width:1024px){
   .od-bar-inner{padding:8px 14px;flex-wrap:nowrap}
@@ -1577,7 +1580,7 @@ OD.define('topnav', {
 .od-dep-zone.pret{border-style:solid;border-color:#53bda7;background:#eaf7f4}
 .od-dep-zone b{font-size:14px;color:#2a5ea9;word-break:break-all}
 .od-dep-zone small{font-size:12px;color:#7a98c5}
-.od-dep-go{width:100%;margin-top:12px;padding:11px 14px;font-size:14px}
+.od-dep-go{width:100%;margin-top:12px;padding:11px 14px;font-size:14px;display:flex;align-items:center;justify-content:center;text-align:center}
 .od-dep-go:disabled{opacity:.45;cursor:default}
 .od-dep .od-ac-msg{margin-top:10px}
 .od-dep-row{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;padding:9px 0;border-top:1px solid #eef2f8}
@@ -1596,7 +1599,7 @@ OD.define('topnav', {
 .od-modal.od-ac{width:520px;max-height:calc(100vh - 36px);display:flex;flex-direction:column;font-family:"Nunito Sans",system-ui,sans-serif;color:#1F4A85}
 .od-ac .od-modal-head{position:relative}
 .od-ac .od-mh-sub{font-size:12.5px;opacity:.85;margin-top:2px}
-.od-ac-x{position:absolute;top:12px;right:12px;width:32px;height:32px;border:none;border-radius:8px;background:rgba(255,255,255,.14);color:#fff;font-size:20px;cursor:pointer}
+.od-ac-x{position:absolute;top:12px;right:12px;width:32px;height:32px;border:none;border-radius:8px;background:rgba(255,255,255,.14);color:#fff;font-size:20px;line-height:1;cursor:pointer;display:flex;align-items:center;justify-content:center;padding:0;margin:0;text-align:center}
 .od-ac-x:hover{background:rgba(255,255,255,.26)}
 .od-ac-body{overflow:auto;padding:4px 20px 12px;flex:1 1 auto}
 .od-ac-load{padding:30px 0;text-align:center;color:#7a98c5;font-size:13px}
