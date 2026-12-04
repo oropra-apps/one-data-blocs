@@ -1,0 +1,774 @@
+// ============================================================================
+//  LEADS — module One Data (OD.define 'leads') · v1 (04/12/2026)
+//  Refonte du lead management sur le design system « One Data · Leads »,
+//  demandée par le groupe de travail Team Colin (UX proche d'UpYourLeads,
+//  aux couleurs One Data). NE REMPLACE PAS lead-mgmt : module à part, ouvert
+//  seulement depuis l'aperçu caché tant qu'Antoine n'a pas décidé la mise en
+//  production.
+//
+//  Écran vendeur : files à prendre à gauche (Pool, Campagnes, Congélateur),
+//  la liste à droite (six statuts, pastille de délai, trace des contacts),
+//  la fiche en pleine page (demande, coordonnées, proposition BACS, Delco,
+//  ce que le groupe sait du client, journal) et trois gestes : Appeler (3CX),
+//  Rappel, Rendez-vous. Le chef des ventes voit la même liste pour chaque
+//  vendeur de son site et attribue le Pool.
+//
+//  Données : leads_v2_file (liste), poste_lead_contexte (fiche),
+//  poste_site_leads (Pool), campagne_libres, poste_congelateur.
+//  Gestes : poste_resultat (avant le premier contact), leads_v2_rappel (après),
+//  lead_rdv_creer, poste_rendre, poste_clore, passer_main, poste_prendre,
+//  poste_attribuer, campagne_prendre, poste_congelateur_prendre.
+// ============================================================================
+(function () {
+  'use strict';
+  var CSS = ".odl{--fond:#fafbfd;--surface:#ffffff;--surface-creuse:#f5f8fc;--trait:#eaf0f9;--trait-fort:#d6e2f2;--bord-champ:#6b8bb3;--encre:#1F4A85;--encre-2:#4a6a8a;--encre-3:#7a9cc4;--bleu:#2a5ea9;--bleu-fonce:#1F4A85;--bleu-clair:#acc5e4;--bleu-pale:#e8eff9;--vert:#53bda7;--vert-fonce:#085041;--vert-encre:#0a3d33;--vert-pale:#e3f5f0;--orange:#fac055;--orange-encre:#6b4500;--orange-pale:#fef3dc;--rouge:#c0524f;--rouge-pale:#fbeceb;--rouge-encre:#a63f3f;--statut-a-prendre:var(--vert);--statut-a-traiter:var(--bleu);--statut-a-rappeler:var(--bleu-clair);--statut-rdv:var(--bleu-fonce);--statut-gagne:var(--vert-fonce);--statut-perdu:var(--rouge);--focus:#2a5ea9;--espace-1:4px;--espace-2:8px;--espace-3:12px;--espace-4:16px;--espace-6:24px;--espace-8:32px;--rayon-champ:6px;--rayon-tuile:8px;--rayon-carte:10px;--rayon-rond:999px;--ombre-menu:0 10px 28px rgba(31, 74, 133, 0.18);--ombre-barre:0 -6px 18px rgba(31, 74, 133, 0.10);--font-sans:\"Nunito Sans\", system-ui, -apple-system, \"Segoe UI\", sans-serif}.odl .od-ico{width:18px;height:18px;flex:0 0 auto;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}.odl :where(button,.odl a,.odl input,.odl select,.odl [tabindex]):focus-visible{outline:2px solid var(--focus);outline-offset:2px}.odl .od-btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:36px;padding:0 14px;border-radius:var(--rayon-champ);border:1.5px solid transparent;font:700 13.5px/18px var(--font-sans);cursor:pointer;white-space:nowrap;text-decoration:none}.odl .od-btn--principal{background:var(--bleu);color:#fff}.odl .od-btn--principal:hover{background:var(--bleu-fonce)}.odl .od-btn--appel{background:var(--vert);color:var(--vert-encre)}.odl .od-btn--appel:hover{background:#47ad98}.odl .od-btn--second{background:var(--surface);color:var(--bleu);border-color:var(--bleu)}.odl .od-btn--second:hover{background:var(--bleu-pale)}.odl .od-btn--discret{background:transparent;color:var(--bleu)}.odl .od-btn--discret:hover{background:var(--bleu-pale)}.odl .od-btn--icone{width:36px;padding:0}.odl .od-btn--grand{min-height:44px;padding:0 18px;font-size:15px}.odl .od-btn[disabled]{opacity:.45;cursor:not-allowed}.odl .od-statut{display:inline-flex;align-items:center;gap:5px;padding:4px 9px;border-radius:var(--rayon-tuile);font:700 12px/16px var(--font-sans);white-space:nowrap;border:1.5px solid transparent}.odl .od-statut::before{content:\"\";width:6px;height:6px;border-radius:50%;background:currentColor;opacity:.85}.odl .od-statut--a-prendre{background:var(--statut-a-prendre);color:var(--vert-encre)}.odl .od-statut--a-traiter{background:var(--statut-a-traiter);color:#fff}.odl .od-statut--a-rappeler{background:var(--statut-a-rappeler);color:var(--bleu-fonce)}.odl .od-statut--rdv{background:var(--statut-rdv);color:#fff}.odl .od-statut--gagne{background:var(--statut-gagne);color:#fff}.odl .od-statut--perdu{background:var(--statut-perdu);color:#fff}.odl .od-delai{display:inline-flex;align-items:center;gap:5px;padding:4px 8px;border-radius:var(--rayon-tuile);font:700 12px/16px var(--font-sans);white-space:nowrap;font-variant-numeric:tabular-nums}.odl .od-delai .od-ico{width:14px;height:14px}.odl .od-delai--ok{background:var(--vert-pale);color:var(--vert-fonce)}.odl .od-delai--bientot{background:var(--orange);color:var(--orange-encre)}.odl .od-delai--retard{background:var(--rouge);color:#fff}.odl .od-delai--aucun{color:var(--encre-2);padding-inline:0;font-weight:600}.odl .od-canal{width:32px;height:32px;border-radius:var(--rayon-champ);background:var(--bleu-fonce);color:#fff;display:inline-flex;align-items:center;justify-content:center;flex:0 0 auto}.odl .od-canal .od-ico{width:17px;height:17px}.odl .od-liste{background:var(--surface);border:1px solid var(--trait);border-radius:var(--rayon-carte);overflow:hidden}.odl .od-liste-tete,.odl .od-ligne{display:grid;grid-template-columns:44px minmax(0,1.6fr) minmax(0,1fr) 92px 118px 170px 40px;align-items:center;gap:var(--espace-3);padding:10px var(--espace-4)}.odl .od-liste-tete{background:var(--surface-creuse);font:700 12px/16px var(--font-sans);color:var(--encre-2)}.odl .od-ligne{border-top:1px solid var(--trait);cursor:pointer}.odl .od-ligne:hover{background:var(--bleu-pale)}.odl .od-ligne__nom{font:800 14px/18px var(--font-sans);color:var(--encre);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.odl .od-ligne__sous{display:block;font:600 12px/16px var(--font-sans);color:var(--encre-2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.odl .od-ligne__cell{font:600 13px/18px var(--font-sans);color:var(--encre-2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.odl .od-ligne--close{opacity:.7}.odl .od-carte-lead{display:grid;grid-template-columns:32px minmax(0,1fr) auto;gap:4px 10px;align-items:center;padding:12px var(--espace-4);background:var(--surface);border-top:1px solid var(--trait)}.odl .od-carte-lead__nom{font:800 15px/19px var(--font-sans);color:var(--encre);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.odl .od-carte-lead__quand{font:600 12.5px/16px var(--font-sans);color:var(--encre-2)}.odl .od-carte-lead__pied{grid-column:2/4;display:flex;flex-wrap:wrap;gap:6px;align-items:center}.odl .od-carte-lead__actions{display:flex;gap:6px}.odl .od-fiche-tete{background:var(--surface);border:1px solid var(--trait);border-radius:var(--rayon-carte);padding:var(--espace-4)}.odl .od-fiche-tete__ligne{display:flex;flex-wrap:wrap;align-items:center;gap:10px}.odl .od-fiche-tete__nom{font:800 20px/26px var(--font-sans);color:var(--encre);margin:0}.odl .od-fiche-tete__id{font:700 14px/20px var(--font-sans);color:var(--encre-2)}.odl .od-fiche-tete__meta{margin:6px 0 0 46px;font:600 12.5px/18px var(--font-sans);color:var(--encre-2)}.odl .od-fiche-tete__meta b{color:var(--encre);font-weight:700}.odl .od-fiche-tete__actions{display:flex;flex-wrap:wrap;gap:var(--espace-2);margin-left:auto}.odl .od-bandeau{display:flex;align-items:center;gap:8px;margin:-16px -16px 14px;padding:8px 16px;border-radius:10px 10px 0 0;font:800 12px/16px var(--font-sans);letter-spacing:.06em}.odl .od-bandeau--retard{background:var(--rouge);color:#fff}.odl .od-bandeau--bientot{background:var(--orange);color:var(--orange-encre)}.odl .od-menu{min-width:250px;background:var(--surface);border:1px solid var(--trait-fort);border-radius:var(--rayon-carte);box-shadow:var(--ombre-menu);padding:6px;display:flex;flex-direction:column}.odl .od-menu__item{display:flex;align-items:center;gap:10px;padding:9px 10px;border-radius:var(--rayon-champ);font:700 13.5px/18px var(--font-sans);color:var(--encre);background:none;border:0;text-align:left;cursor:pointer}.odl .od-menu__item:hover{background:var(--bleu-pale)}.odl .od-menu__item .od-ico{color:var(--bleu)}.odl .od-menu__sep{height:1px;background:var(--trait);margin:4px 6px}.odl .od-menu__item--fin{color:var(--vert-fonce)}.odl .od-menu__item--fin .od-ico{color:var(--vert-fonce)}.odl .od-menu__item--perte{color:var(--rouge-encre)}.odl .od-menu__item--perte .od-ico{color:var(--rouge-encre)}.odl .od-mobile{width:375px;max-width:100%;background:var(--fond);border:1px solid var(--trait-fort);border-radius:18px;overflow:hidden;position:relative}.odl .od-mobile-hero{background:var(--bleu);color:#fff;padding:18px 16px 0;border-radius:0 0 22px 22px}.odl .od-mobile-hero__haut{display:flex;align-items:center;gap:12px}.odl .od-mobile-hero__nom{font:800 19px/24px var(--font-sans);margin:0}.odl .od-mobile-hero__id{font:600 12.5px/16px var(--font-sans);color:#d9e5f5}.odl .od-mobile-hero__info{display:grid;grid-template-columns:auto minmax(0,1fr);gap:8px 12px;align-items:center;margin:14px 0 0;font:700 12.5px/16px var(--font-sans)}.odl .od-mobile-hero__info dt{color:#d9e5f5}.odl .od-mobile-hero__info dd{margin:0}.odl .od-onglets-hero{display:flex;gap:4px;margin:16px -4px 0;padding-bottom:14px}.odl .od-onglets-hero button{flex:1;border:0;background:transparent;color:#fff;font:800 14px/18px var(--font-sans);padding:9px 6px;border-radius:var(--rayon-rond);cursor:pointer}.odl .od-onglets-hero button[aria-selected=\"true\"]{background:#fff;color:var(--bleu)}.odl .od-mobile__corps{padding:16px 16px 84px;display:flex;flex-direction:column;gap:12px}.odl .od-barre-bas{position:absolute;left:0;right:0;bottom:0;display:grid;grid-template-columns:repeat(3,1fr);background:var(--surface);box-shadow:var(--ombre-barre);padding:6px 6px calc(6px + env(safe-area-inset-bottom,0px))}.odl .od-barre-bas button{display:flex;flex-direction:column;align-items:center;gap:3px;border:0;background:none;padding:6px 4px;border-radius:var(--rayon-champ);font:700 12px/15px var(--font-sans);color:var(--bleu);cursor:pointer}.odl .od-barre-bas button .od-ico{width:22px;height:22px}.odl .od-barre-bas .od-barre-bas__appel{background:var(--vert);color:var(--vert-encre)}.odl .od-carte{background:var(--surface);border:1px solid var(--trait);border-radius:var(--rayon-carte);padding:var(--espace-4)}.odl .od-carte__titre{margin:0 0 12px;font:800 12.5px/16px var(--font-sans);letter-spacing:.06em;text-transform:uppercase;color:var(--encre)}.odl .od-def{display:grid;grid-template-columns:110px minmax(0,1fr);gap:6px 12px;margin:0;font:600 13.5px/19px var(--font-sans)}.odl .od-def dt{color:var(--encre-2)}.odl .od-def dd{margin:0;color:var(--encre);overflow-wrap:anywhere}.odl .od-journal{list-style:none;margin:0;padding:0;display:flex;flex-direction:column}.odl .od-journal__evt{display:grid;grid-template-columns:14px minmax(0,1fr);gap:0 12px;position:relative;padding-bottom:16px}.odl .od-journal__evt::before{content:\"\";position:absolute;left:6px;top:14px;bottom:0;width:2px;background:var(--trait-fort)}.odl .od-journal__evt:last-child::before{display:none}.odl .od-journal__point{width:14px;height:14px;border-radius:50%;background:var(--surface);border:3px solid var(--bleu);margin-top:3px}.odl .od-journal__evt--fin .od-journal__point{border-color:var(--vert-fonce);background:var(--vert-fonce)}.odl .od-journal__evt--auto .od-journal__point{border-color:var(--encre-3)}.odl .od-journal__evt--alerte .od-journal__point{border-color:var(--rouge)}.odl .od-journal__haut{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px}.odl .od-journal__type{font:800 12px/16px var(--font-sans);letter-spacing:.05em;text-transform:uppercase;color:var(--encre)}.odl .od-journal__quand{font:600 12px/16px var(--font-sans);color:var(--encre-2)}.odl .od-journal__note{margin:6px 0 0;padding:8px 10px;background:var(--surface-creuse);border-radius:var(--rayon-champ);font:400 13.5px/19px var(--font-sans);color:var(--encre)}.odl .od-journal__evt--alerte .od-journal__note{background:var(--rouge-pale);color:var(--rouge-encre)}.odl .od-journal__prochain{display:flex;align-items:center;gap:8px;margin-bottom:14px;padding:10px 12px;border:1.5px dashed var(--bleu-clair);border-radius:var(--rayon-champ);font:700 13px/18px var(--font-sans);color:var(--bleu-fonce)}.odl .od-files{width:240px;background:var(--surface);border:1px solid var(--trait);border-radius:var(--rayon-carte);padding:14px;display:flex;flex-direction:column;gap:10px}.odl .od-files__tete{display:flex;justify-content:space-between;align-items:center;font:800 12px/16px var(--font-sans);letter-spacing:.06em;text-transform:uppercase;color:var(--encre)}.odl .od-direct{display:inline-flex;align-items:center;gap:6px;font:700 11.5px/14px var(--font-sans);letter-spacing:0;text-transform:none;color:var(--vert-fonce)}.odl .od-direct::before{content:\"\";width:8px;height:8px;border-radius:50%;background:var(--vert);box-shadow:0 0 0 3px var(--vert-pale)}.odl .od-file{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:2px 8px;border:0;background:var(--surface-creuse);border-radius:var(--rayon-tuile);padding:12px;text-align:left;cursor:pointer;color:inherit}.odl .od-file:hover{background:var(--bleu-pale)}.odl .od-file__nom{font:800 14px/18px var(--font-sans);color:var(--encre)}.odl .od-file__sous{grid-column:1/3;font:600 12px/16px var(--font-sans);color:var(--encre-2)}.odl .od-file__n{font:800 26px/28px var(--font-sans);color:var(--encre);font-variant-numeric:tabular-nums}.odl .od-file--chaud{background:var(--vert);}.odl .od-file--chaud .od-file__nom,.odl .od-file--chaud .od-file__n,.odl .od-file--chaud .od-file__sous{color:var(--vert-encre)}.odl .od-file--chaud:hover{background:#47ad98}.odl .od-puces{display:flex;flex-wrap:wrap;gap:8px}.odl .od-puce{display:inline-flex;align-items:center;gap:8px;padding:6px 6px 6px 12px;border:1.5px solid var(--bord-champ);border-radius:var(--rayon-rond);background:var(--surface);font:700 13px/18px var(--font-sans);color:var(--encre);cursor:pointer}.odl .od-puce__n{min-width:24px;padding:1px 7px;border-radius:var(--rayon-rond);background:var(--surface-creuse);font:800 12px/16px var(--font-sans);text-align:center;font-variant-numeric:tabular-nums}.odl .od-puce[aria-pressed=\"true\"]{background:var(--bleu);border-color:var(--bleu);color:#fff}.odl .od-puce[aria-pressed=\"true\"] .od-puce__n{background:#fff;color:var(--bleu)}.odl .od-puce--alerte .od-puce__n{background:var(--rouge);color:#fff}.odl .od-kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));background:var(--bleu);border-radius:var(--rayon-carte);color:#fff;padding:6px}.odl .od-kpi{padding:12px 14px}.odl .od-kpi+.od-kpi{border-left:1px solid rgba(255,255,255,.22)}.odl .od-kpi__n{display:block;font:800 28px/32px var(--font-sans);font-variant-numeric:tabular-nums}.odl .od-kpi__l{display:block;font:600 12.5px/16px var(--font-sans);color:#e3ecf7}.odl .od-kpi--alerte .od-kpi__n{color:var(--orange)}.odl .od-onglets{display:inline-flex;gap:2px;padding:4px;background:var(--surface);border:1px solid var(--trait-fort);border-radius:var(--rayon-rond)}.odl .od-onglets button{border:0;background:transparent;padding:7px 14px;border-radius:var(--rayon-rond);font:700 13.5px/18px var(--font-sans);color:var(--encre-2);cursor:pointer;display:inline-flex;align-items:center;gap:6px}.odl .od-onglets button[aria-selected=\"true\"]{background:var(--bleu);color:#fff}.odl .od-onglets__n{padding:0 7px;border-radius:var(--rayon-rond);background:var(--surface-creuse);color:var(--encre);font:800 11.5px/18px var(--font-sans)}.odl .od-onglets button[aria-selected=\"true\"] .od-onglets__n{background:#fff;color:var(--bleu)}.odl .od-champs{display:grid;grid-template-columns:150px minmax(0,1fr);gap:10px 16px;align-items:center}.odl .od-champs label,.odl .od-champs .od-champs__l{font:700 13px/18px var(--font-sans);color:var(--encre-2)}.odl .od-input{width:100%;min-height:38px;padding:8px 12px;border:1.5px solid var(--bord-champ);border-radius:var(--rayon-champ);background:var(--surface);font:600 14px/20px var(--font-sans);color:var(--encre);box-sizing:border-box}.odl .od-choix{display:inline-flex;border:1.5px solid var(--bord-champ);border-radius:var(--rayon-champ);overflow:hidden}.odl .od-choix button{border:0;background:var(--surface);padding:7px 14px;font:700 13px/18px var(--font-sans);color:var(--encre-2);cursor:pointer;display:inline-flex;align-items:center;gap:6px}.odl .od-choix button+button{border-left:1.5px solid var(--bord-champ)}.odl .od-choix button[aria-pressed=\"true\"]{background:var(--bleu);color:#fff}.odl .od-choix--temp button[aria-pressed=\"true\"][data-t=\"chaud\"]{background:var(--orange);color:var(--orange-encre)}.odl .od-choix--temp button[aria-pressed=\"true\"][data-t=\"froid\"]{background:var(--bleu-clair);color:var(--bleu-fonce)}@media (max-width:520px){.odl .od-champs{grid-template-columns:minmax(0,1fr)}}.odl,.odl *{box-sizing:border-box;min-width:0}.odl html,.odl{margin:0}.odl{font-family:var(--font-sans);color:var(--encre);background:var(--fond);font-size:14px;line-height:20px;-webkit-font-smoothing:antialiased;overflow-x:clip}.odl button{font-family:inherit}.odl .shell{max-width:1440px;margin:0 auto;padding-block:20px 56px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));display:grid;grid-template-columns:240px minmax(0,1fr);gap:20px;align-items:start}.odl .shell--plein{grid-template-columns:minmax(0,1fr)}.odl .colg{position:sticky;top:12px;display:flex;flex-direction:column;gap:12px}.odl .colg .od-files{width:auto}.odl .page{display:flex;flex-direction:column;gap:16px}.odl .tete{display:flex;flex-wrap:wrap;align-items:center;gap:10px 16px;justify-content:space-between}.odl .tete h1{margin:0;font:800 22px/28px var(--font-sans);letter-spacing:-.01em;color:var(--encre)}.odl .tete p{margin:2px 0 0;font:600 13px/18px var(--font-sans);color:var(--encre-2)}.odl .resume{margin:0;font:600 14px/20px var(--font-sans);color:var(--encre-2)}.odl .resume b{color:var(--encre);font-weight:800}.odl .barre-liste{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between}.odl .recherche{flex:1 1 260px;max-width:360px;position:relative}.odl .recherche .od-input{padding-left:36px}.odl .recherche .od-ico{position:absolute;left:11px;top:50%;transform:translateY(-50%);color:var(--encre-2)}.odl .liste-vide{padding:28px 16px;text-align:center;font:600 14px/20px var(--font-sans);color:var(--encre-2);border-top:1px solid var(--trait)}.odl .jour{padding:10px 16px;background:var(--surface-creuse);border-top:1px solid var(--trait);font:800 12px/16px var(--font-sans);letter-spacing:.06em;text-transform:uppercase;color:var(--encre)}.odl .liste-mobile{display:none}.odl .fiche-grille{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.25fr);gap:16px;align-items:start}.odl .fiche-col{display:flex;flex-direction:column;gap:16px}.odl .od-fiche-tete__actions{position:relative}.odl .menu-flottant{position:absolute;right:0;top:calc(100% + 6px);z-index:30}.odl .voile{position:fixed;inset:0;background:rgba(31,74,133,.16);z-index:40}.odl .od-panneau{position:fixed;z-index:41;top:12px;bottom:12px;left:max(16px,calc((100vw - 1440px) / 2 + 16px));width:min(760px,calc(100vw - 32px));background:var(--surface);border:1px solid var(--trait-fort);border-radius:var(--rayon-carte);box-shadow:var(--ombre-menu);display:flex;flex-direction:column;overflow:hidden}.odl .pan-h{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:14px 16px;border-bottom:1px solid var(--trait)}.odl .pan-h h2{margin:0;font:800 18px/24px var(--font-sans);color:var(--encre)}.odl .pan-h p{margin:2px 0 0;font:600 12.5px/17px var(--font-sans);color:var(--encre-2)}.odl .pan-ong{display:flex;gap:8px;padding:12px 16px 0;flex-wrap:wrap}.odl .pan-b{flex:1;overflow:auto;padding:12px 16px 16px}.odl .pan-info{margin:0 0 10px;padding:10px 12px;border-radius:var(--rayon-champ);background:var(--bleu-pale);font:600 13px/18px var(--font-sans);color:var(--bleu-fonce)}.odl .ligne-file{display:grid;grid-template-columns:32px minmax(0,1fr) auto;gap:4px 12px;align-items:center;padding:12px 4px;border-top:1px solid var(--trait)}.odl .ligne-file:first-child{border-top:0}.odl .ligne-file__pied{grid-column:2/4;display:flex;flex-wrap:wrap;gap:6px}.odl .od-modale{position:fixed;z-index:51;left:50%;top:50%;transform:translate(-50%,-50%);width:min(460px,calc(100vw - 32px));max-height:calc(100vh - 32px);overflow:auto;background:var(--surface);border:1px solid var(--trait-fort);border-radius:var(--rayon-carte);box-shadow:var(--ombre-menu);padding:18px}.odl .od-modale h2{margin:0 0 4px;font:800 18px/24px var(--font-sans);color:var(--encre)}.odl .od-modale p{margin:0 0 14px;font:600 13.5px/19px var(--font-sans);color:var(--encre-2)}.odl .od-modale .choix{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-bottom:14px}.odl .od-modale .choix button{border:1.5px solid var(--bord-champ);background:var(--surface);border-radius:var(--rayon-champ);padding:10px;font:700 13.5px/18px var(--font-sans);color:var(--encre);cursor:pointer;text-align:left}.odl .od-modale .choix button[aria-pressed=\"true\"]{border-color:var(--bleu);background:var(--bleu-pale);color:var(--bleu-fonce)}.odl .od-modale textarea.od-input{min-height:74px;resize:vertical;margin-bottom:14px}.odl .od-modale .pied{display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap}.odl .voile-m{position:fixed;inset:0;background:rgba(31,74,133,.24);z-index:50}.odl .appel{display:flex;align-items:center;gap:14px;margin:4px 0 16px}.odl .appel .pulse{width:48px;height:48px;border-radius:50%;background:var(--vert);color:var(--vert-encre);display:flex;align-items:center;justify-content:center;flex:0 0 auto}@media (prefers-reduced-motion:no-preference){.odl .appel .pulse{animation:sonne 1.2s ease-in-out infinite}@keyframes sonne{50%{box-shadow:0 0 0 10px rgba(83,189,167,.22)}}}.odl .appel b{display:block;font:800 16px/22px var(--font-sans);color:var(--encre)}.odl .appel span{font:600 13px/18px var(--font-sans);color:var(--encre-2)}.odl .toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(20px + env(safe-area-inset-bottom,0px));background:var(--bleu-fonce);color:#fff;padding:10px 16px;border-radius:var(--rayon-champ);font:700 13px/18px var(--font-sans);z-index:90;max-width:calc(100% - 32px)}.odl .tw{overflow-x:auto}.odl table.tab{width:100%;border-collapse:collapse;background:var(--surface)}.odl .tab th{text-align:left;padding:10px 12px;background:var(--surface-creuse);font:700 12px/16px var(--font-sans);color:var(--encre-2);white-space:nowrap}.odl .tab td{padding:10px 12px;border-top:1px solid var(--trait);font:600 13.5px/18px var(--font-sans);color:var(--encre);white-space:nowrap}.odl .tab td.n,.odl .tab th.n{text-align:right;font-variant-numeric:tabular-nums}.odl .tab tr.clic{cursor:pointer}.odl .tab tr.clic:hover td{background:var(--bleu-pale)}.odl .tab .nom{font-weight:800}.odl .tab .role{display:block;font:600 12px/16px var(--font-sans);color:var(--encre-2)}.odl .chiffre-alerte{display:inline-block;min-width:26px;padding:1px 8px;border-radius:var(--rayon-rond);text-align:center;font-weight:800}.odl .chiffre-alerte.r{background:var(--rouge);color:#fff}.odl .chiffre-alerte.o{background:var(--orange);color:var(--orange-encre)}.odl .chiffre-alerte.z{color:var(--encre-2)}@media (max-width:860px){.odl .shell{grid-template-columns:minmax(0,1fr);padding-top:12px}.odl .colg{position:static}.odl .colg .od-files{flex-direction:row;flex-wrap:wrap;padding:10px}.odl .colg .od-files__tete{flex-basis:100%}.odl .colg .od-file{flex:1 1 0;padding:10px}.odl .colg .od-file__sous{display:none}.odl .colg .od-file__n{font-size:22px}.odl .fiche-grille{grid-template-columns:minmax(0,1fr)}}@media (max-width:720px){.odl .od-liste{display:none}.odl .liste-mobile{display:block;border:1px solid var(--trait);border-radius:var(--rayon-carte);overflow:hidden;background:var(--surface)}.odl .liste-mobile .od-carte-lead:first-child{border-top:0}.odl .od-panneau{top:8px;bottom:8px;left:8px;width:calc(100vw - 16px)}.odl .tete h1{font-size:20px}.odl .barre-liste .od-puces{flex-wrap:nowrap;overflow-x:auto;padding-bottom:4px;width:100%}.odl .od-puce{flex:0 0 auto}}.odl .mfiche{min-height:100vh;background:var(--fond);padding-bottom:84px}.odl .mfiche .od-mobile-hero{border-radius:0 0 22px 22px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}.odl .mfiche .od-barre-bas{position:fixed;z-index:20}.odl .mfiche .od-mobile__corps{padding-bottom:16px}.odl .feuille{position:fixed;left:0;right:0;bottom:0;z-index:51;background:var(--surface);border-radius:16px 16px 0 0;box-shadow:var(--ombre-menu);padding:8px 8px calc(12px + env(safe-area-inset-bottom,0px))}.odl .feuille .od-menu{border:0;box-shadow:none;min-width:0}.odl{--vert-trait:#36907d}.odl .od-btn--appel-contour{background:var(--surface);color:var(--vert-fonce);border-color:var(--vert-trait)}.odl .od-btn--appel-contour:hover{background:var(--vert-pale)}.odl .od-liste-tete,.odl .od-ligne{grid-template-columns:44px minmax(0,1.6fr) minmax(0,.9fr) 140px 150px 130px 40px}.odl .od-choix{flex-wrap:wrap}.odl .od-choix button{white-space:nowrap;padding:6px 11px}.odl .od-files__tete{flex-wrap:wrap;gap:4px 8px}.odl .od-onglets button{white-space:nowrap}.odl .fiche-grille{grid-template-columns:minmax(0,1.1fr) minmax(0,1fr)}@media (max-width:860px){.odl .colg .od-file{display:flex;flex-direction:column;align-items:flex-start;gap:2px}.odl .colg .od-file__n{order:2}}@media (max-width:720px){.odl .tete .od-onglets{width:100%}.odl .tete .od-onglets button{flex:1;justify-content:center;padding:7px 8px;font-size:13px}.odl .od-def{grid-template-columns:minmax(0,1fr);gap:2px 0}.odl .od-def dd{margin-bottom:8px}}.odl .fiche-grille3{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) minmax(0,1.15fr);gap:16px;align-items:start}@media (max-width:1180px){.odl .fiche-grille3{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.odl .fiche-grille3>.fiche-col:last-child{grid-column:1/3}}@media (max-width:860px){.odl .fiche-grille3{grid-template-columns:minmax(0,1fr)}.odl .fiche-grille3>.fiche-col:last-child{grid-column:auto}}.odl .dmd{border-left:3px solid var(--orange);background:var(--surface-creuse);border-radius:0 var(--rayon-champ) var(--rayon-champ) 0;padding:10px 12px;margin-bottom:12px}.odl .dmd-h{display:flex;align-items:center;gap:8px;font:800 11.5px/16px var(--font-sans);letter-spacing:.05em;text-transform:uppercase;color:var(--encre)}.odl .dmd-u{padding:0 6px;border:1.5px solid var(--orange);border-radius:4px;color:var(--orange-encre);letter-spacing:0}.odl .dmd-q{margin-left:auto;font-weight:600;color:var(--encre-2);letter-spacing:0;text-transform:none}.odl .dmd-veh{margin:6px 0 4px;font:800 14.5px/20px var(--font-sans);color:var(--encre)}.odl .dmd-msg{margin:0;font:400 13.5px/19px var(--font-sans);color:var(--encre)}.odl .coord-tel{margin:0;font:800 18px/24px var(--font-sans);color:var(--encre);font-variant-numeric:tabular-nums}.odl .coord-mail{margin:2px 0 12px;font:600 13px/18px var(--font-sans);color:var(--encre-2);overflow-wrap:anywhere}.odl .coord-act{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:10px}.odl .coord-act .od-btn{min-height:34px;padding:0 12px}.odl .lien{border:0;background:none;padding:0;font:700 13px/18px var(--font-sans);color:var(--bleu);text-decoration:underline;cursor:pointer}.odl .bacs-l{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:12px;align-items:center}.odl .bacs-l b{display:block;font:800 13.5px/18px var(--font-sans);color:var(--encre)}.odl .bacs-l span{font:600 12.5px/17px var(--font-sans);color:var(--encre-2)}.odl .bacs-l .od-statut{color:inherit}.odl .bacs-l .od-statut--gagne{color:#fff}.odl .bacs-l .od-statut--a-rappeler{color:var(--bleu-fonce)}.odl .od-bacs{width:34px;height:34px;border-radius:var(--rayon-champ);border:1.5px solid var(--bleu-fonce);background:var(--surface);color:var(--bleu-fonce);font:800 16px/1 var(--font-sans);cursor:pointer;display:flex;align-items:center;justify-content:center}.odl .od-bacs:hover{background:var(--bleu-pale)}.odl .delco-t{display:flex;align-items:center;gap:8px;text-transform:none;letter-spacing:0;font-size:14px}.odl .delco-d{width:22px;height:22px;border-radius:6px;background:var(--bleu-fonce);color:#fff;display:inline-flex;align-items:center;justify-content:center;font:800 12px/1 var(--font-sans)}.odl .delco-b{background:var(--orange-pale);border-radius:var(--rayon-champ);padding:10px 12px;font:400 13.5px/19px var(--font-sans);color:var(--encre)}.odl .delco-b b{display:block;font-weight:800;color:var(--orange-encre);margin-bottom:2px}.odl .grp{display:grid;grid-template-columns:repeat(auto-fit,minmax(128px,1fr));gap:8px}.odl .grp-t{background:var(--surface-creuse);border-radius:var(--rayon-tuile);padding:10px}.odl .grp-l{display:block;font:800 11px/14px var(--font-sans);letter-spacing:.06em;text-transform:uppercase;color:var(--encre-2)}.odl .grp-t b{display:block;margin:6px 0 2px;font:800 14px/18px var(--font-sans);color:var(--encre)}.odl .grp-t span:last-child{font:600 12px/16px var(--font-sans);color:var(--encre-2)}@media (max-width:520px){.odl .grp{grid-template-columns:minmax(0,1fr)}}.odl .od-modale{width:min(520px,calc(100vw - 32px))}.odl .m-lab{display:block;margin:4px 0 6px;font:800 11.5px/16px var(--font-sans);letter-spacing:.06em;text-transform:uppercase;color:var(--encre-2)}.odl .m-puces{margin-bottom:12px}.odl .m-puces .od-puce{padding:6px 12px}.odl .m-ligne{display:flex;gap:8px;margin-bottom:12px}.odl .m-ligne input{flex:1}.odl .m-ligne select{width:110px}.odl .m-case{display:flex;align-items:center;gap:8px;margin:0 0 12px;font:700 13.5px/18px var(--font-sans);color:var(--encre)}.odl .m-case input{width:18px;height:18px;accent-color:var(--bleu)}.odl .ct{display:inline-flex;align-items:center;gap:4px;white-space:nowrap}.odl .ct-d{width:11px;height:11px;border-radius:50%;border:2px solid var(--bleu);box-sizing:border-box;flex:0 0 auto}.odl .ct-j{background:var(--bleu)}.odl .ct-n{background:var(--surface)}.odl .ct-m{border-radius:3px;border-color:var(--vert-trait);background:var(--vert-pale)}.odl .ct small{margin-left:4px;font:700 12px/16px var(--font-sans);color:var(--encre-2);font-variant-numeric:tabular-nums}.odl .ct-nouveau{display:inline-flex;align-items:center;padding:3px 9px;border-radius:var(--rayon-rond);background:var(--vert-pale);color:var(--vert-fonce);font:800 11.5px/15px var(--font-sans);letter-spacing:.05em;text-transform:uppercase}.odl .legende-ct{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;font:600 12px/16px var(--font-sans);color:var(--encre-2)}.odl .legende-ct span{display:inline-flex;align-items:center;gap:5px}.odl .toast{position:fixed}.odl .chargement{padding:48px 16px;text-align:center;color:var(--encre-2);font:700 14px/20px var(--font-sans)}.odl .erreur-bandeau{background:var(--rouge-pale);color:var(--rouge-encre);border:1px solid #efc9c8;border-radius:var(--rayon-carte);padding:10px 14px;font:700 13px/18px var(--font-sans)}.odl .apercu-bandeau{background:var(--orange-pale);color:var(--orange-encre);border:1px dashed var(--orange);border-radius:var(--rayon-carte);padding:8px 14px;font:700 12.5px/18px var(--font-sans);display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap}.odl .choix-vendeur{display:flex;gap:8px;align-items:center;font:700 12.5px/16px var(--font-sans);color:var(--encre-2)}.odl .choix-vendeur select{min-height:32px;width:auto}.odl .fil-k{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:6px;vertical-align:1px}.odl .m-aide{font:600 12.5px/18px var(--font-sans);color:var(--encre-2);margin:6px 0 0}.odl .m-err{font:700 12.5px/18px var(--font-sans);color:var(--rouge-encre);margin:8px 0 0}.odl .pm-liste{display:flex;flex-direction:column;border:1px solid var(--trait-fort);border-radius:var(--rayon-champ);max-height:220px;overflow:auto;margin-bottom:8px}.odl .pm-p{display:flex;justify-content:space-between;gap:10px;align-items:center;border:0;border-bottom:1px solid var(--trait);background:var(--surface);padding:8px 12px;font:700 13px/18px var(--font-sans);color:var(--encre);text-align:left;cursor:pointer}.odl .pm-p:last-child{border-bottom:0}.odl .pm-p small{font-weight:600;color:var(--encre-3)}.odl .pm-p[aria-checked=\"true\"]{background:var(--bleu-pale)}.odl .coord-tel a{color:inherit;text-decoration:none}.odl button[disabled]{opacity:.45;cursor:not-allowed}";
+  var FW = (function () { try { return (window.wwLib && wwLib.getFrontWindow && wwLib.getFrontWindow()) || window; } catch (e) { return window; } })();
+  var URL_BACS = 'https://toyota-france.my.site.com/bacs2/s/';
+
+  // ── Icônes du design system (trait, currentColor) ─────────────────────────
+  var I = {
+    web: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.7 3.8 5.7 3.8 9s-1.3 6.3-3.8 9c-2.5-2.7-3.8-5.7-3.8-9S9.5 5.7 12 3z"/>',
+    mail: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3.5 6.5 12 13l8.5-6.5"/>',
+    tel: '<path d="M5 3.5h3.2l1.6 4.2-2.1 1.3a11 11 0 0 0 7.3 7.3l1.3-2.1 4.2 1.6V19a1.6 1.6 0 0 1-1.7 1.6C10.6 20 4 13.4 3.4 5.2A1.6 1.6 0 0 1 5 3.5z"/>',
+    annonce: '<path d="M4 15l1.6-4.6A2 2 0 0 1 7.5 9h9a2 2 0 0 1 1.9 1.4L20 15v3h-2.5M4 15v3h2.5M4 15h16"/><circle cx="7.5" cy="18" r="1.6"/><circle cx="16.5" cy="18" r="1.6"/>',
+    site: '<path d="M4 20V9l8-5 8 5v11M9 20v-6h6v6"/>',
+    horloge: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>',
+    note: '<path d="M5 4h10l4 4v12H5z"/><path d="M8.5 11h7M8.5 15h5"/>',
+    rappel: '<path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15z"/><path d="M10 20.5a2 2 0 0 0 4 0"/>',
+    rdv: '<rect x="3.5" y="5" width="17" height="15" rx="2"/><path d="M3.5 10h17M8 3v4M16 3v4M8.5 14.5l2 2 4-4"/>',
+    plus: '<circle cx="6" cy="12" r="1.4"/><circle cx="12" cy="12" r="1.4"/><circle cx="18" cy="12" r="1.4"/>',
+    fleche: '<path d="M15 5l-7 7 7 7"/>',
+    chevron: '<path d="M9 6l6 6-6 6"/>',
+    bas: '<path d="M6 9l6 6 6-6"/>',
+    transfert: '<path d="M4 8h13l-3.5-3.5M20 16H7l3.5 3.5"/>',
+    perdu: '<circle cx="12" cy="12" r="8.5"/><path d="M8.5 15.5l7-7"/>',
+    sms: '<path d="M4 5h16v11H9l-5 4z"/><path d="M8 9.5h8M8 12.5h5"/>',
+    wa: '<path d="M4.5 19.5l1.2-3.6A8 8 0 1 1 8.4 18.6z"/><path d="M9.2 8.8c.2 2.8 2.4 5 5.2 5.4l1.1-1.4-1.8-.9-.8.8c-1-.4-1.9-1.3-2.3-2.3l.8-.8-.9-1.8z"/>',
+    pool: '<path d="M4 14c2 0 2-1.5 4-1.5s2 1.5 4 1.5 2-1.5 4-1.5 2 1.5 4 1.5M4 18c2 0 2-1.5 4-1.5s2 1.5 4 1.5 2-1.5 4-1.5 2 1.5 4 1.5M9 11V5.5a1.5 1.5 0 0 1 3 0M15 11V5.5a1.5 1.5 0 0 1 3 0"/>',
+    loupe: '<circle cx="11" cy="11" r="6.5"/><path d="M16 16l4 4"/>',
+    maj: '<path d="M19 8a7.5 7.5 0 1 0 1 5.5M19 3.5V8h-4.5"/>'
+  };
+  function ico(n) { return '<svg class="od-ico" viewBox="0 0 24 24" aria-hidden="true">' + I[n] + '</svg>'; }
+
+  // ── Outils ─────────────────────────────────────────────────────────────────
+  function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+  function fmt(n) { return Number(n || 0).toLocaleString('fr-FR'); }
+  function d2(n) { return (n < 10 ? '0' : '') + n; }
+  function hm(d) { return d2(d.getHours()) + ':' + d2(d.getMinutes()); }
+  function jm(d) { return d2(d.getDate()) + '/' + d2(d.getMonth() + 1); }
+  function dt(s) { if (!s) return null; var d = new Date(/^\d{4}-\d{2}-\d{2}$/.test(s) ? s + 'T00:00:00' : s); return isNaN(d) ? null : d; }
+  function maintenant() { return new Date(); }
+  function memeJour(a, b) { return a.toDateString() === b.toDateString(); }
+  function court(d) { return d ? (memeJour(d, maintenant()) ? hm(d) : jm(d)) : ''; }
+  function quand(d) {
+    var n = maintenant(), dem = new Date(n), hier = new Date(n);
+    dem.setDate(dem.getDate() + 1); hier.setDate(hier.getDate() - 1);
+    if (memeJour(d, n)) return "aujourd'hui " + hm(d);
+    if (memeJour(d, dem)) return 'demain ' + hm(d);
+    if (memeJour(d, hier)) return 'hier ' + hm(d);
+    return d.toLocaleDateString('fr-FR', { weekday: 'short' }).replace('.', '') + ' ' + jm(d) + ' ' + hm(d);
+  }
+  function duree(min) {
+    min = Math.max(0, Math.round(min));
+    if (min < 60) return min + ' min';
+    if (min < 1440) { var h = Math.floor(min / 60), m = min % 60; return h + ' h' + (m ? ' ' + d2(m) : ''); }
+    var j = Math.floor(min / 1440), hh = Math.floor((min % 1440) / 60); return j + ' j' + (hh && j < 10 ? ' ' + hh + ' h' : '');
+  }
+  function propre(s) {
+    s = String(s || '').replace(/\s+/g, ' ').trim();
+    if (!s || s !== s.toUpperCase()) return s;
+    return s.toLowerCase().replace(/(^|[\s\-'’])([a-zà-ÿ])/g, function (m, a, b) { return a + b.toUpperCase(); });
+  }
+  function siteNom(s) { return propre(String(s || '').replace(/\s+TT\d+$/i, '')); }
+  function modeleAff(s) {
+    s = String(s || '').replace(/\s+/g, ' ').trim();
+    if (!s || s !== s.toUpperCase()) return s;
+    return s.split(' ').map(function (w) { return /\d|-/.test(w) || w.length <= 3 ? w : w.charAt(0) + w.slice(1).toLowerCase(); }).join(' ');
+  }
+  function telAff(t) {
+    var d = String(t || '').replace(/[^0-9+]/g, '');
+    if (/^\+33\d{9}$/.test(d)) d = '0' + d.slice(3);
+    return /^0\d{9}$/.test(d) ? d.replace(/(\d{2})(?=\d)/g, '$1 ') : (t || '');
+  }
+  function normTel(n) {
+    var t = String(n || '').replace(/[^0-9+]/g, '');
+    if (!t) return ''; if (t[0] === '+') return t; if (t[0] === '0') return '+33' + t.slice(1); return t;
+  }
+  function plural(n, s, p) { return n + ' ' + (n > 1 ? (p || s + 's') : s); }
+  function sansAccent(s) { return String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, ''); }
+  function isoLocal(d) { return d.getFullYear() + '-' + d2(d.getMonth() + 1) + '-' + d2(d.getDate()) + 'T' + hm(d); }
+  // Heure locale sans fuseau, comme RDV_CLIENT.StartDate et dt_activation.
+  function sqlLocal(d) { return isoLocal(d) + ':00'; }
+  function messageErreur(e) {
+    var m = (e && (e.message || e.details || e.hint)) || String(e || 'Erreur inconnue');
+    m = m.replace(/^.*?ERROR:\s*/i, '');
+    if (/rattach/i.test(m)) return 'Ce lead n\'est rattaché à aucune fiche client : ouvrez la fiche client pour le rattacher, puis recommencez.';
+    if (/permission|42501|périmètre|perimetre/i.test(m)) return 'Ce geste n\'est pas permis sur ce lead.';
+    return m;
+  }
+  function canal(t) { t = String(t || ''); if (/centrale|leboncoin|annonce|autoscout|paruvendu/i.test(t)) return 'annonce'; if (/appel|t[ée]l[ée]phon|initiative/i.test(t)) return 'tel'; if (/mail/i.test(t)) return 'mail'; if (/showroom|atelier|passage/i.test(t)) return 'site'; return 'web'; }
+
+  // ── Montage ────────────────────────────────────────────────────────────────
+  function monter(el, ctx) {
+    var sb = ctx.supabase;
+    var root = document.createElement('div');
+    root.className = 'odl';
+    el.innerHTML = '';
+    if (!document.getElementById('odl-css')) {
+      var st = document.createElement('style'); st.id = 'odl-css'; st.textContent = CSS; document.head.appendChild(st);
+    }
+    el.appendChild(root);
+
+    var S = { tab: 'leads', filtre: 'tous', fiche: null, ouvert: null, mtab: 'lead', menu: false, modale: null, q: '', tout: false, vu: null, charge: true, erreur: null };
+    var M = { moi: null, nom: '', role: null, sites: [], chef: false, equipe: [], L: [], pool: [], camp: [], cong: [], cx: {} };
+
+    function rpc(nom, args) {
+      return sb.rpc(nom, args || {}).then(function (r) { if (r.error) throw r.error; return r.data; });
+    }
+    function toast(t, err) {
+      var n = document.createElement('div'); n.className = 'toast'; n.setAttribute('role', 'status');
+      if (err) n.style.background = 'var(--rouge-encre)';
+      n.textContent = t; root.appendChild(n); setTimeout(function () { n.remove(); }, err ? 6000 : 3400);
+    }
+    function mobile() { return window.matchMedia('(max-width: 720px)').matches; }
+
+    // ── Chargement ───────────────────────────────────────────────────────────
+    function versLead(r) {
+      var ct = (r.contacts || []).map(function (c) { return { k: c.k, q: dt(c.q) }; }).filter(function (c) { return c.q; });
+      return {
+        id: String(r.id_lead), client: propre(r.nom) || 'Client sans nom', origine: r.source_libelle || r.source || 'Origine inconnue', source: r.source || '',
+        vehicule: modeleAff(r.vehicule || ''), st: r.statut, ech: dt(r.echeance), cree: dt(r.arrive_le) || dt(r.recu_le), recu: dt(r.recu_le),
+        ct: ct, contacte: !!r.contacte, statutLead: r.statut_lead, tel: r.telephone, mail: r.email, idClient: r.id_client, idSite: r.id_site,
+        site: siteNom(r.site), univers: r.univers || 'VN', message: r.message, sf: r.sf_lead_id, prop: r.proposition, rdvPasse: !!r.rdv_passe, closLe: dt(r.clos_le)
+      };
+    }
+    function chargerFile() {
+      return rpc('leads_v2_file', { p_id_user: S.vu ? Number(S.vu) : null }).then(function (rows) {
+        M.L = (rows || []).map(versLead);
+      });
+    }
+    function chargerFiles() {
+      var auj = new Date(), dep = new Date(); dep.setDate(dep.getDate() - 7);
+      var jour = function (d) { return d.getFullYear() + '-' + d2(d.getMonth() + 1) + '-' + d2(d.getDate()); };
+      return Promise.all([
+        rpc('poste_site_leads', { p_sites: M.sites, p_du: jour(dep), p_au: jour(auj) }).then(function (r) {
+          M.pool = (r || []).filter(function (x) { return !x.id_user_attribue && (x.statut === 'recu' || x.statut === 'resolu'); });
+        }).catch(function () { M.pool = []; }),
+        rpc('campagne_libres', { p_viewer_id_user: M.moi, p_site_ids: M.sites }).then(function (r) { M.camp = r || []; }).catch(function () { M.camp = []; }),
+        rpc('poste_congelateur', { p_sites: M.sites, p_depuis: null }).then(function (r) { M.cong = Array.isArray(r) ? r : ((r && r.leads) || []); }).catch(function () { M.cong = []; })
+      ]);
+    }
+    function chargerEquipe() {
+      // Collègues des sites de l'utilisateur, par la même lecture que « Passer la main ».
+      return rpc('passer_main_contexte', { p_id_client: null, p_id_lead: null, p_id_rapport: null }).then(function (c) {
+        c = c || {};
+        var sites = M.sites.map(Number);
+        M.equipe = (c.collegues || []).filter(function (p) { return (p.sites || []).some(function (s) { return sites.indexOf(Number(s.id)) !== -1; }); })
+          .map(function (p) { return { id: p.id_user, nom: propre(p.nom), role: p.role }; })
+          .sort(function (a, b) { return a.nom.localeCompare(b.nom); });
+      }).catch(function () { M.equipe = []; }).then(function () {
+        // Chef des ventes = peut attribuer sur l'un de ses sites (même règle que la base).
+        return Promise.all(M.sites.map(function (s) { return rpc('lead_peut_attribuer', { p_id_site: s }).catch(function () { return false; }); }))
+          .then(function (r) { M.chef = r.some(function (x) { return x === true; }); });
+      });
+    }
+    function tout() {
+      S.charge = true; render();
+      return chargerFile().then(function () { return chargerFiles(); })
+        .then(function () { S.charge = false; S.erreur = null; render(); })
+        .catch(function (e) { S.charge = false; S.erreur = messageErreur(e); render(); });
+    }
+    function rafraichir() {
+      return Promise.all([chargerFile(), chargerFiles()]).then(function () { render(); }).catch(function (e) { toast(messageErreur(e), true); });
+    }
+    function demarrer() {
+      var u = ctx.user || (window.OD && OD.getUser && OD.getUser()) || {};
+      if (Array.isArray(u)) u = u[0] || {};
+      M.nom = propre(u.nomComplet || [u.prenom, u.nom].filter(Boolean).join(' '));
+      M.role = Number(u.ID_Role) || null;
+      Promise.all([rpc('lead_moi'), rpc('lead_mes_sites')]).then(function (r) {
+        M.moi = Number(r[0]); M.sites = (r[1] || []).map(Number);
+        return chargerEquipe();
+      }).then(tout).catch(function (e) { S.charge = false; S.erreur = messageErreur(e); render(); });
+    }
+
+    // ── Règles de lecture ────────────────────────────────────────────────────
+    function L() { return M.L; }
+    function ouvert(l) { return l.st !== 'gagne' && l.st !== 'perdu'; }
+    function nouveau(l) { return ouvert(l) && !l.contacte && !l.ct.length; }
+    function relance(l) { return l.st === 'a-traiter' && (l.contacte || l.ct.length > 0); }
+    function retard(l) { return ouvert(l) && l.ech && l.ech < maintenant(); }
+    function preContact(l) { return ['recu', 'resolu', 'attribue'].indexOf(l.statutLead) !== -1; }
+    function trier(a, b) {
+      var ra = retard(a), rb = retard(b);
+      if (ra !== rb) return ra ? -1 : 1;
+      if (a.ech && b.ech) return a.ech - b.ech;
+      if (a.ech || b.ech) return a.ech ? -1 : 1;
+      return (b.cree || 0) - (a.cree || 0);
+    }
+    var FILTRES = [
+      ['tous', 'Tous', ouvert],
+      ['nouveaux', 'Nouveaux', nouveau],
+      ['relancer', 'À relancer', relance],
+      ['a-rappeler', 'À rappeler', function (l) { return l.st === 'a-rappeler'; }],
+      ['retard', 'En retard', retard],
+      ['rdv', 'Rendez-vous', function (l) { return l.st === 'rdv'; }],
+      ['clos', 'Clos', function (l) { return !ouvert(l); }]
+    ];
+    function filtre(k) { return FILTRES.filter(function (f) { return f[0] === k; })[0] || FILTRES[0]; }
+    function trouve(id) { return L().filter(function (l) { return l.id === String(id); })[0]; }
+    function nomVu() { if (!S.vu) return M.nom; var p = M.equipe.filter(function (x) { return String(x.id) === String(S.vu); })[0]; return p ? p.nom : 'Vendeur'; }
+    function apercu() { return !!S.vu && String(S.vu) !== String(M.moi); }
+
+    // ── Composants ───────────────────────────────────────────────────────────
+    var LIB = { 'a-prendre': 'À prendre', 'a-traiter': 'À traiter', 'a-rappeler': 'À rappeler', rdv: 'Rendez-vous', gagne: 'Gagné', perdu: 'Perdu' };
+    function statut(st) { return '<span class="od-statut od-statut--' + st + '">' + LIB[st] + '</span>'; }
+    function delai(l, ref) {
+      ref = ref || maintenant();
+      if (!l.ech || !ouvert(l)) return '<span class="od-delai od-delai--aucun">—</span>';
+      var min = (l.ech - ref) / 60000;
+      if (min < 0) return '<span class="od-delai od-delai--retard">' + ico('horloge') + 'En retard · ' + duree(-min) + '</span>';
+      return '<span class="od-delai od-delai--' + (min < 120 ? 'bientot' : 'ok') + '">' + ico('horloge') + duree(min) + '</span>';
+    }
+    function tuile(t) { return '<span class="od-canal" title="' + esc(t) + '">' + ico(canal(t)) + '</span>'; }
+    function contacts(l) {
+      if (!l.ct.length) return nouveau(l) ? '<span class="ct-nouveau">Nouveau</span>' : '<span class="ct" title="Contact noté dans BACS ou hors One Data : aucun appel ni message tracé"><small>' + (l.contacte ? 'contacté, sans trace' : 'aucun contact') + '</small></span>';
+      var lib = { j: 'joint', n: 'pas joint', m: 'message' }, der = l.ct[l.ct.length - 1];
+      return '<span class="ct" title="' + esc(l.ct.map(function (c) { return jm(c.q) + ' ' + lib[c.k]; }).join(' · ')) + '">' + l.ct.slice(-5).map(function (c) { return '<i class="ct-d ct-' + c.k + '"></i>'; }).join('')
+        + '<small>' + l.ct.length + ' · ' + court(der.q) + '</small></span>';
+    }
+    function sous(l) {
+      var bits = [l.univers, l.origine];
+      if (l.vehicule) bits.push(l.vehicule);
+      if (l.st === 'a-traiter' && relance(l)) bits.push(l.ct.length ? 'dernier contact ' + court(l.ct[l.ct.length - 1].q) + ', suite à décider' : 'contacté, suite à décider');
+      else if (l.st === 'rdv' && l.rdvPasse) bits.push('rendez-vous passé, compte rendu à faire');
+      else bits.push('reçu ' + court(l.cree));
+      return bits.join(' · ');
+    }
+    function ligne(l) {
+      return '<div class="od-ligne' + (ouvert(l) ? '' : ' od-ligne--close') + '" data-a="fiche" data-v="' + l.id + '" role="button" tabindex="0">' + tuile(l.source + ' ' + l.origine)
+        + '<span><span class="od-ligne__nom">' + esc(l.client) + '</span><span class="od-ligne__sous">' + esc(sous(l)) + '</span></span>'
+        + '<span class="od-ligne__cell">' + esc(nomVu()) + '</span><span>' + contacts(l) + '</span>'
+        + '<span>' + delai(l) + '</span><span>' + statut(l.st) + '</span><span class="od-btn od-btn--discret od-btn--icone" aria-hidden="true">' + ico('chevron') + '</span></div>';
+    }
+    function carte(l) {
+      var appel = ouvert(l) && l.tel && !apercu();
+      return '<div class="od-carte-lead" data-a="fiche" data-v="' + l.id + '" role="button" tabindex="0">' + tuile(l.source + ' ' + l.origine)
+        + '<span><span class="od-carte-lead__nom" style="display:block">' + esc(l.client) + '</span><span class="od-carte-lead__quand">' + esc(court(l.cree) + ' · ' + l.origine) + '</span></span>'
+        + '<span class="od-carte-lead__actions">' + (appel ? '<button type="button" class="od-btn od-btn--appel-contour od-btn--icone" data-a="appeler" data-v="' + l.id + '" aria-label="Appeler par 3CX">' + ico('tel') + '</button>' : '')
+        + '<span class="od-btn od-btn--discret od-btn--icone" aria-hidden="true">' + ico('chevron') + '</span></span>'
+        + '<span class="od-carte-lead__pied">' + statut(l.st) + delai(l) + contacts(l) + '</span></div>';
+    }
+    function liste(arr, vide) {
+      if (!arr.length) return '<div class="od-liste"><div class="liste-vide">' + esc(vide) + '</div></div><div class="liste-mobile"><div class="liste-vide" style="border:0">' + esc(vide) + '</div></div>';
+      return '<div class="od-liste"><div class="od-liste-tete"><span></span><span>Client</span><span>Vendeur</span><span>Contacts</span><span>Délai</span><span>Statut</span><span></span></div>' + arr.map(ligne).join('') + '</div>'
+        + '<div class="liste-mobile">' + arr.map(carte).join('') + '</div>';
+    }
+    function puces() {
+      return '<div class="od-puces" role="group" aria-label="Filtrer">' + FILTRES.map(function (f) {
+        var n = L().filter(f[2]).length;
+        if (f[0] === 'retard' && !n) return '';
+        return '<button type="button" class="od-puce' + (f[0] === 'retard' ? ' od-puce--alerte' : '') + '" data-a="filtre" data-v="' + f[0] + '" aria-pressed="' + (S.filtre === f[0]) + '">' + f[1] + ' <span class="od-puce__n">' + n + '</span></button>';
+      }).join('') + '</div>';
+    }
+    function onglets() {
+      var T = [['leads', apercu() ? 'Ses leads' : 'Mes leads', L().filter(ouvert).length], ['rdv', 'Rendez-vous', L().filter(function (l) { return l.st === 'rdv'; }).length], ['rechercher', 'Rechercher', '']];
+      return '<div class="od-onglets" role="tablist">' + T.map(function (t) {
+        return '<button type="button" role="tab" data-a="tab" data-v="' + t[0] + '" aria-selected="' + (S.tab === t[0]) + '">' + t[1] + (t[2] !== '' ? ' <span class="od-onglets__n">' + t[2] + '</span>' : '') + '</button>';
+      }).join('') + '</div>';
+    }
+    var FILES = {
+      pool: { nom: 'Pool', n: function () { return M.pool.length; }, sous: 'Leads entrants sans vendeur' },
+      camp: { nom: 'Campagnes', n: function () { return M.camp.length; }, sous: 'Clients de campagne à relancer' },
+      cong: { nom: 'Congélateur', n: function () { return M.cong.length; }, sous: 'Abandonnés par la Vroom Team' }
+    };
+    function nomSites() { var s = {}; M.L.concat(M.pool).forEach(function (x) { if (x.site) s[siteNom(x.site)] = 1; }); return Object.keys(s).join(', ') || 'vos sites'; }
+    function files() {
+      return '<aside class="od-files" aria-label="À prendre"><div class="od-files__tete">' + (M.chef ? 'À attribuer' : 'À prendre') + ' · ' + esc(nomSites()) + '<span class="od-direct">en direct</span></div>'
+        + ['pool', 'camp', 'cong'].map(function (k) { var f = FILES[k], n = f.n();
+          return '<button type="button" class="od-file' + (k === 'pool' && n ? ' od-file--chaud' : '') + '" data-a="file" data-v="' + k + '" aria-expanded="' + (S.ouvert === k) + '"><span class="od-file__nom">' + f.nom + '</span><span class="od-file__n">' + fmt(n) + '</span><span class="od-file__sous">' + esc(n ? f.sous : 'Rien à prendre') + '</span></button>'; }).join('')
+        + '</aside>';
+    }
+
+    // ── Panneau de file ──────────────────────────────────────────────────────
+    function panneau() {
+      if (!S.ouvert) return '';
+      var k = S.ouvert, vide = FILES[k].n() === 0, corps = '', info = '';
+      var bt = function (lib, a, v) { return apercu() ? '' : '<button type="button" class="od-btn od-btn--second" data-a="' + a + '" data-v="' + esc(v) + '">' + lib + '</button>'; };
+      if (vide) corps = '<div class="liste-vide" style="border:0">Rien à prendre dans cette file.</div>';
+      else if (k === 'pool') {
+        info = 'Leads arrivés sans vendeur. Le premier qui clique « Je le prends » l\'a à son nom.';
+        corps = M.pool.map(function (o) {
+          var arr = dt(o.arrive_le || o.recu_le), l = { st: 'a-prendre', ech: arr ? new Date(arr.getTime() + (o.sla_min || 15) * 60000) : null };
+          return '<div class="ligne-file">' + tuile((o.source || '') + ' ' + (o.source_libelle || '')) + '<span><span class="od-ligne__nom">' + esc(propre(o.nom) || 'Client sans nom') + '</span><span class="od-ligne__sous">' + esc([o.source_libelle, modeleAff(o.vehicule), siteNom(o.site), arr ? 'arrivé ' + quand(arr) : ''].filter(Boolean).join(' · ')) + '</span></span>'
+            + (M.chef ? bt('Attribuer…', 'attribuer', o.id_lead) + bt('Je le prends', 'prendre', 'pool:' + o.id_lead) : bt('Je le prends', 'prendre', 'pool:' + o.id_lead))
+            + '<span class="ligne-file__pied">' + statut('a-prendre') + delai({ st: 'a-prendre', ech: l.ech }) + '</span></div>'; }).join('');
+      } else if (k === 'cong') {
+        info = 'Leads abandonnés par la Vroom Team dans BACS. Les reprendre les rouvre à votre nom.';
+        corps = M.cong.slice(0, 80).map(function (o) {
+          return '<div class="ligne-file">' + tuile(o.source_bacs || '') + '<span><span class="od-ligne__nom">' + esc(propre(o.nom) || 'Client sans nom') + '</span><span class="od-ligne__sous">' + esc([o.source_bacs, modeleAff(o.modele), o.motif, o.recu_le ? 'reçu le ' + jm(dt(o.recu_le)) : ''].filter(Boolean).join(' · ')) + '</span></span>'
+            + (o.verrou_nom ? '<span class="od-delai od-delai--aucun">pris par ' + esc(propre(o.verrou_nom)) + '</span>' : bt('Reprendre', 'prendre', 'cong:' + o.sf))
+            + '<span class="ligne-file__pied">' + statut('a-prendre') + '</span></div>'; }).join('');
+      } else {
+        var noms = {}; M.camp.forEach(function (o) { noms[o.campagne] = (noms[o.campagne] || 0) + 1; });
+        info = Object.keys(noms).map(function (c) { return '« ' + c + ' » : ' + plural(noms[c], 'client'); }).join(' · ') + '. Un client pris se traite dans l\'heure ; il apparaît dans vos relances de campagne.';
+        corps = M.camp.slice(0, 80).map(function (o) {
+          return '<div class="ligne-file">' + tuile('web') + '<span><span class="od-ligne__nom">' + esc(propre(o.client_nom) + (o.ville ? ' · ' + propre(o.ville) : '')) + '</span><span class="od-ligne__sous">' + esc([o.campagne, siteNom(o.nom_site), o.anciennete_j != null ? 'en file depuis ' + plural(o.anciennete_j, 'jour') : ''].filter(Boolean).join(' · ')) + '</span></span>'
+            + bt('Je prends', 'prendre', 'camp:' + o.id_rapport) + '<span class="ligne-file__pied">' + statut('a-prendre') + '</span></div>'; }).join('');
+        if (M.camp.length > 80) corps += '<p class="pan-info">Les 80 premiers sur ' + fmt(M.camp.length) + '.</p>';
+      }
+      return '<div class="voile" data-a="fermer-file"></div><section class="od-panneau" role="dialog" aria-label="' + FILES[k].nom + '">'
+        + '<div class="pan-h"><div><h2>' + FILES[k].nom + ' · ' + fmt(FILES[k].n()) + '</h2><p>' + esc(FILES[k].sous) + '</p></div><button type="button" class="od-btn od-btn--second od-btn--icone" data-a="fermer-file" aria-label="Fermer">×</button></div>'
+        + '<div class="pan-ong od-puces">' + ['pool', 'camp', 'cong'].map(function (x) { return '<button type="button" class="od-puce" data-a="file" data-v="' + x + '" aria-pressed="' + (x === k) + '">' + FILES[x].nom + ' <span class="od-puce__n">' + fmt(FILES[x].n()) + '</span></button>'; }).join('') + '</div>'
+        + '<div class="pan-b">' + (info && !vide ? '<p class="pan-info">' + esc(info) + '</p>' : '') + corps + '</div></section>';
+    }
+
+    // ── Vues ─────────────────────────────────────────────────────────────────
+    function choixVendeur() {
+      if (!M.chef || !M.equipe.length) return '';
+      return '<label class="choix-vendeur">Voir la liste de <select id="vu" class="od-input"><option value="">Moi</option>' + M.equipe.map(function (p) {
+        return '<option value="' + p.id + '"' + (String(S.vu) === String(p.id) ? ' selected' : '') + '>' + esc(p.nom) + '</option>'; }).join('') + '</select></label>';
+    }
+    function entete(titre, sousTitre) {
+      return (apercu() ? '<div class="apercu-bandeau"><span>Vous voyez la liste de ' + esc(nomVu()) + ' : lecture seule.</span><button type="button" class="od-btn od-btn--second" data-a="vu-moi">Revenir à ma liste</button></div>' : '')
+        + '<div class="tete"><div><h1>' + esc(titre) + '</h1><p>' + esc(sousTitre) + '</p></div>' + onglets() + '</div>';
+    }
+    function vueLeads() {
+      var f = filtre(S.filtre), arr = L().filter(f[2]).sort(trier);
+      var r = L().filter(retard).length, t = L().filter(nouveau).length, rl = L().filter(relance).length, rv = L().filter(function (l) { return l.st === 'rdv'; }).length;
+      return entete(apercu() ? 'Leads de ' + nomVu() : 'Mes leads', nomVu() + ' · ' + nomSites() + ' · 60 derniers jours')
+        + '<p class="resume">Maintenant : <b>' + plural(t, 'nouveau lead', 'nouveaux leads') + '</b> à appeler, <b>' + plural(rl, 'relance') + '</b> à décider, <b>' + r + ' en retard</b>, <b>' + plural(rv, 'rendez-vous', 'rendez-vous') + '</b>.</p>'
+        + '<div class="barre-liste">' + puces() + choixVendeur() + '<div class="legende-ct"><span><span class="ct-nouveau">Nouveau</span> jamais contacté</span><span><i class="ct-d ct-j"></i>joint</span><span><i class="ct-d ct-n"></i>pas joint</span><span><i class="ct-d ct-m"></i>message</span></div></div>'
+        + liste(arr, 'Aucun lead dans ce filtre.');
+    }
+    function vueRdv() {
+      var arr = L().filter(function (l) { return l.st === 'rdv' && l.ech; }).sort(function (a, b) { return a.ech - b.ech; });
+      var h = '', jour = '';
+      arr.forEach(function (l) { var j = l.ech.toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' }); if (j !== jour) { jour = j; h += '<div class="jour">' + esc(j) + '</div>'; } h += ligne(l); });
+      return entete('Rendez-vous', 'Rendez-vous à venir, et passés sans compte rendu')
+        + (arr.length ? '<div class="od-liste"><div class="od-liste-tete"><span></span><span>Client</span><span>Vendeur</span><span>Contacts</span><span>Dans</span><span>Statut</span><span></span></div>' + h + '</div><div class="liste-mobile">' + arr.map(carte).join('') + '</div>' : liste([], 'Aucun rendez-vous prévu.'));
+    }
+    function vueRecherche() {
+      var q = sansAccent(S.q.toLowerCase().trim()), qt = q.replace(/[^0-9]/g, '');
+      var arr = q ? L().filter(function (l) { return sansAccent((l.client + ' ' + l.vehicule + ' ' + l.origine + ' ' + (l.mail || '')).toLowerCase()).indexOf(q) !== -1 || (qt.length >= 4 && String(l.tel || '').replace(/[^0-9]/g, '').indexOf(qt) !== -1); }).sort(trier) : [];
+      return entete('Rechercher', 'Nom, téléphone, véhicule ou source, dans les leads des 60 derniers jours, clos compris')
+        + '<div class="barre-liste"><label class="recherche">' + ico('loupe') + '<input id="q" class="od-input" type="search" placeholder="Rechercher un client…" value="' + esc(S.q) + '" aria-label="Rechercher"></label></div>'
+        + (q ? liste(arr, 'Aucun lead ne correspond.') : '');
+    }
+
+    // ── Fiche ────────────────────────────────────────────────────────────────
+    var FIL_K = { bacs: '#acc5e4', vroom: '#2a5ea9', od: '#7a9cc4', appel: '#53bda7', msg: '#fac055', rdv: '#1F4A85', atelier: '#fac055', affaire: '#085041' };
+    var FIL_T = { bacs: 'BACS', vroom: 'Vroom Team', od: 'One Data', appel: 'Appel', msg: 'Message', rdv: 'Rendez-vous', atelier: 'Atelier', affaire: 'Affaire' };
+    var ODLIB = { attribue: 'attribué', contacte: 'contacté', perdu: 'perdu', converti: 'converti en client', rejete: 'écarté' };
+    function filClient(cx) {
+      return (cx.fil || []).filter(function (e) {
+        if (e.k !== 'od') return true;
+        var m = /One Data : (\S+) → (\S+)(?: · (.*))?$/.exec(e.quoi || ''); if (!m) return true;
+        if (m[1] === m[2] || !ODLIB[m[2]] || m[3] === 'bacs' || m[3] === 'hors_perimetre' || m[3] === 'plateau') return false;
+        e.quoi = 'Lead ' + ODLIB[m[2]] + (m[3] && !/^(joint|prise)$/.test(m[3]) ? ' · ' + m[3].replace(/_/g, ' ') : '');
+        return true;
+      });
+    }
+    function prochain(l) {
+      if (!ouvert(l)) return 'Lead clos' + (l.closLe ? ' le ' + jm(l.closLe) : '');
+      if (!l.ech) return 'Aucune étape prévue';
+      if (l.st === 'rdv') return l.rdvPasse ? 'Rendez-vous passé le ' + quand(l.ech) + ' : compte rendu à faire dans l\'agenda' : 'Prochaine étape : rendez-vous ' + quand(l.ech);
+      if (l.st === 'a-rappeler') return 'Prochaine étape : rappel promis ' + quand(l.ech);
+      if (relance(l)) return 'Client contacté : décidez la suite avant ' + quand(l.ech);
+      return 'Prochaine étape : premier appel avant ' + quand(l.ech);
+    }
+    function journal(l) {
+      var cx = M.cx[l.id];
+      var evs = cx ? filClient(cx) : [], vis = S.tout ? evs : evs.slice(0, 8);
+      return '<div class="od-carte"><h2 class="od-carte__titre">Journal du lead</h2>'
+        + '<div class="od-journal__prochain">' + ico(l.st === 'rdv' ? 'rdv' : 'rappel') + esc(prochain(l)) + '</div>'
+        + (!cx ? '<p class="m-aide">Lecture du dossier…</p>' : !evs.length ? '<p class="m-aide">Rien d\'autre que cette demande.</p>'
+          : '<ol class="od-journal">' + vis.map(function (e) {
+            var q = dt(e.le), quoi = String(e.quoi || '').replace(/^(BACS|One Data) : /, '');
+            return '<li class="od-journal__evt' + (e.k === 'od' || e.k === 'bacs' ? ' od-journal__evt--auto' : '') + '"><span class="od-journal__point" style="background:' + (FIL_K[e.k] || '#acc5e4') + '"></span><div><div class="od-journal__haut"><span class="od-journal__type">' + esc(FIL_T[e.k] || 'Événement') + '</span><span class="od-journal__quand">' + esc((q ? jm(q) + ' · ' + hm(q) : '') + (e.par ? ' · ' + propre(e.par) : '')) + '</span></div><p class="od-journal__note">' + esc(quoi) + '</p></div></li>';
+          }).join('') + '</ol>' + (evs.length > 8 ? '<button type="button" class="od-btn od-btn--discret" data-a="tout">' + (S.tout ? 'Réduire' : 'Voir tout l\'historique (' + evs.length + ')') + '</button>' : ''))
+        + '</div>';
+    }
+    function carteDemande(l) {
+      var msg = l.message ? '« ' + l.message.replace(/\s+/g, ' ').trim() + ' »' : 'Pas de message du client.';
+      return '<div class="od-carte"><h2 class="od-carte__titre">La demande</h2><div class="dmd"><div class="dmd-h"><span>' + esc(/initiative|showroom/i.test(l.source) ? 'Initiative du vendeur' : 'Demande du client') + '</span><span class="dmd-u">' + esc(l.univers) + '</span><span class="dmd-q">' + court(l.recu) + '</span></div>'
+        + (l.vehicule ? '<p class="dmd-veh">' + esc(l.vehicule) + '</p>' : '') + '<p class="dmd-msg">' + esc(msg) + '</p></div>'
+        + '<dl class="od-def"><dt>Source</dt><dd>' + esc(l.origine) + '</dd><dt>Reçu le</dt><dd>' + (l.recu ? jm(l.recu) + ' à ' + hm(l.recu) : '—') + '</dd><dt>Site</dt><dd>' + esc(l.site || '—') + '</dd></dl></div>';
+    }
+    function carteCoord(l) {
+      var ro = apercu();
+      return '<div class="od-carte"><h2 class="od-carte__titre">Coordonnées</h2><p class="coord-tel">' + (l.tel ? esc(telAff(l.tel)) : '<small>Numéro absent</small>') + '</p><p class="coord-mail">' + esc(l.mail || 'E-mail absent') + '</p>'
+        + (ro ? '' : '<div class="coord-act"><button type="button" class="od-btn od-btn--second" data-a="canal" data-v="sms"' + (l.tel ? '' : ' disabled') + '>' + ico('sms') + 'SMS</button><button type="button" class="od-btn od-btn--second" data-a="canal" data-v="wa"' + (l.tel ? '' : ' disabled') + '>' + ico('wa') + 'WhatsApp</button><button type="button" class="od-btn od-btn--second" data-a="canal" data-v="mail"' + (l.mail ? '' : ' disabled') + '>' + ico('mail') + 'E-mail</button></div>')
+        + (l.idClient ? '<button type="button" class="lien" data-a="fiche-client">Ouvrir la fiche client ›</button>' : '<p class="m-aide">Pas encore rattaché à une fiche client.</p>') + '</div>';
+    }
+    function urlBacs(p) { return p && p.sf ? URL_BACS + String(p.objet || 'order').toLowerCase() + '/' + p.sf + '/detail' : null; }
+    function carteBacs(l) {
+      var p = l.prop; if (!p) return '';
+      var signe = p.statut === 'bdc' || p.statut === 'win', le = dt(p.le);
+      return '<div class="od-carte"><h2 class="od-carte__titre">Proposition BACS</h2><div class="bacs-l">'
+        + (p.sf ? '<button type="button" class="od-bacs" data-a="bacs" aria-label="Ouvrir dans BACS" title="Ouvrir dans BACS">B</button>' : '<span class="od-bacs" aria-hidden="true">B</span>')
+        + '<div><b>' + esc([p.vn_vo, p.libelle].filter(Boolean).join(' · ') || 'Proposition') + '</b><span>' + esc([p.montant ? fmt(p.montant) + ' €' : '', le ? jm(le) : '', p.statut_bacs].filter(Boolean).join(' · ')) + '</span></div>'
+        + '<span class="od-statut od-statut--' + (signe ? 'gagne">Signé' : 'a-rappeler">Envoyée') + '</span></div></div>';
+    }
+    function statutAffaire(s) { return { draft: 'en préparation', propale: 'proposition envoyée', bdc: 'bon de commande signé', win: 'gagnée', lose: 'perdue' }[String(s || '').toLowerCase()] || String(s || 'en cours').toLowerCase(); }
+    function pointsDelco(l, cx) {
+      var out = [], stock = cx.stock || [], ici = stock.filter(function (s) { return Number(s.idsite) === Number(l.idSite); })[0];
+      if (ici) out.push(['Stock', ici.n + ' ' + modeleAff(ici.modele) + ' disponible' + (ici.n > 1 ? 's' : '') + ' à ' + siteNom(ici.site) + ' : il peut repartir avec une date de livraison.']);
+      var ail = stock.filter(function (s) { return s !== ici; }).slice(0, 2);
+      if (ail.length) out.push(['Stock groupe', (ici ? 'Aussi ' : 'Disponible ') + ail.map(function (s) { return s.n + ' à ' + siteNom(s.site); }).join(', ') + ' (' + modeleAff(ail[0].modele) + ').']);
+      var p = (cx.parc || [])[0];
+      if (p) out.push(['Reprise', 'Il roule en ' + [propre(p.marque), modeleAff(p.modele)].filter(Boolean).join(' ') + (p.mec ? ' de ' + String(p.mec).slice(0, 4) : '') + (p.age != null ? ' (' + plural(p.age, 'an') + ')' : '') + ' : la reprise est un argument.']);
+      var aff = (cx.affaires || [])[0];
+      if (aff) out.push(['Attention', 'Affaire ' + statutAffaire(aff.statut) + (aff.vendeur ? ' avec ' + propre(aff.vendeur) : '') + (aff.le ? ' (' + jm(dt(aff.le)) + ')' : '') + ' : ne pas le surprendre.']);
+      var autres = cx.autres_demandes || [];
+      if (autres.length) out.push(['Attention', plural(autres.length, 'autre demande', 'autres demandes') + ' en 18 mois' + (autres[0].le ? ', la dernière le ' + jm(dt(autres[0].le)) : '') + '.']);
+      var at = cx.atelier || {};
+      if (at.n) out.push(['À savoir', 'Client atelier' + (at.depuis ? ' depuis ' + String(at.depuis).slice(0, 4) : '') + ' (' + plural(at.n, 'passage') + ') : jouer la continuité.']);
+      if (!out.length) out.push(['À savoir', cx.id_client ? 'Client connu, sans véhicule ni passage atelier enregistré : qualifier le projet.' : 'Inconnu du groupe : premier contact, qualifier le projet.']);
+      return out.slice(0, 3);
+    }
+    function carteDelco(l) {
+      var cx = M.cx[l.id];
+      return '<div class="od-carte"><h2 class="od-carte__titre delco-t"><span class="delco-d">D</span>Delco · avant d\'appeler</h2>'
+        + (cx ? pointsDelco(l, cx).map(function (d) { return '<div class="delco-b"><b>' + esc(d[0]) + '</b>' + esc(d[1]) + '</div>'; }).join('') : '<p class="m-aide">Delco lit le dossier du client…</p>') + '</div>';
+    }
+    function carteGroupe(l) {
+      var cx = M.cx[l.id];
+      if (!cx) return '<div class="od-carte"><h2 class="od-carte__titre">Ce que le groupe sait de lui</h2><p class="m-aide">Lecture…</p></div>';
+      var p = (cx.parc || [])[0], at = cx.atelier || {}, aff = (cx.affaires || [])[0];
+      var T = [
+        ['Véhicule', p ? [propre(p.marque), modeleAff(p.modele)].filter(Boolean).join(' ') + (p.mec ? ' ' + String(p.mec).slice(0, 4) : '') : '—', p ? (p.immat || (p.depuis ? 'détenu depuis ' + String(p.depuis).slice(0, 4) : '')) : 'aucun véhicule connu'],
+        ['Atelier', at.n ? plural(at.n, 'passage') : '—', at.dernier ? 'dernier : ' + (at.dernier.libelle || 'passage') + (at.dernier.le ? ' · ' + jm(dt(at.dernier.le)) : '') : 'aucun passage connu'],
+        ['Achats', cx.achats ? plural(cx.achats, 'achat') : '—', aff ? 'affaire ' + statutAffaire(aff.statut) + (aff.vendeur ? ' · ' + propre(aff.vendeur) : '') : 'aucune affaire en cours']
+      ];
+      return '<div class="od-carte"><h2 class="od-carte__titre">Ce que le groupe sait de lui</h2><div class="grp">' + T.map(function (g) { return '<div class="grp-t"><span class="grp-l">' + g[0] + '</span><b>' + esc(g[1]) + '</b><span>' + esc(g[2]) + '</span></div>'; }).join('') + '</div></div>';
+    }
+    function menu() {
+      if (!S.menu) return '';
+      var l = trouve(S.fiche) || {};
+      var pre = preContact(l), clore = ['recu', 'resolu', 'attribue', 'contacte'].indexOf(l.statutLead) !== -1;
+      return '<div class="od-menu" role="menu">'
+        + (l.tel ? '<button type="button" class="od-menu__item" role="menuitem" data-a="canal" data-v="sms">' + ico('sms') + 'Envoyer un SMS</button>' : '')
+        + '<button type="button" class="od-menu__item" role="menuitem" data-a="modale" data-v="passer">' + ico('transfert') + 'Passer la main</button>'
+        + (pre ? '<button type="button" class="od-menu__item" role="menuitem" data-a="modale" data-v="pool">' + ico('pool') + 'Rendre au Pool</button>' : '')
+        + '<div class="od-menu__sep"></div>'
+        + (clore ? '<button type="button" class="od-menu__item od-menu__item--perte" role="menuitem" data-a="modale" data-v="perdu">' + ico('perdu') + 'Clôturer : perdu</button>'
+          : '<button type="button" class="od-menu__item" role="menuitem" data-a="fiche-client">' + ico('perdu') + 'Clôturer depuis la fiche client</button>')
+        + '</div>';
+    }
+    function bandeau(l) {
+      var n = maintenant(), r = retard(l), bientot = ouvert(l) && l.ech && !r && (l.ech - n) < 2 * 3600000;
+      if (r) return '<div class="od-bandeau od-bandeau--retard">' + ico('horloge') + ' ' + (l.st === 'rdv' ? 'RENDEZ-VOUS PASSÉ' : l.st === 'a-rappeler' ? 'RAPPEL EN RETARD' : relance(l) ? 'SUITE NON DÉCIDÉE' : 'PREMIER APPEL EN RETARD') + ' DE ' + duree((n - l.ech) / 60000).toUpperCase() + '</div>';
+      if (bientot) return '<div class="od-bandeau od-bandeau--bientot">' + ico('horloge') + ' À FAIRE DANS ' + duree((l.ech - n) / 60000).toUpperCase() + '</div>';
+      return '';
+    }
+    function fiche(l) {
+      var act = !ouvert(l) || apercu() ? '' : '<div class="od-fiche-tete__actions"><button type="button" class="od-btn od-btn--appel" data-a="appeler" data-v="' + l.id + '"' + (l.tel ? '' : ' disabled title="Numéro absent"') + '>' + ico('tel') + 'Appeler</button>'
+        + '<button type="button" class="od-btn od-btn--principal" data-a="modale" data-v="rappel">' + ico('rappel') + 'Rappel</button>'
+        + '<button type="button" class="od-btn od-btn--second" data-a="modale" data-v="rdv">' + ico('rdv') + 'Rendez-vous</button>'
+        + '<button type="button" class="od-btn od-btn--second" data-a="menu" aria-expanded="' + S.menu + '">Autres actions' + ico('bas') + '</button>'
+        + (S.menu ? '<div class="menu-flottant">' + menu() + '</div>' : '') + '</div>';
+      return '<div class="od-fiche-tete">' + bandeau(l) + '<div class="od-fiche-tete__ligne"><button type="button" class="od-btn od-btn--second od-btn--icone" data-a="retour" aria-label="Retour à la liste">' + ico('fleche') + '</button>'
+        + '<h1 class="od-fiche-tete__nom">' + esc(l.client) + '</h1><span class="od-fiche-tete__id">#' + l.id + '</span>' + statut(l.st) + delai(l) + act + '</div>'
+        + '<p class="od-fiche-tete__meta">Univers <b>' + esc(l.univers) + '</b> · Vendeur <b>' + esc(nomVu()) + '</b> · Site <b>' + esc(l.site || '—') + '</b> · Source <b>' + esc(l.origine) + '</b></p></div>'
+        + '<div class="fiche-grille3"><div class="fiche-col">' + carteDemande(l) + carteCoord(l) + carteBacs(l) + '</div><div class="fiche-col">' + carteDelco(l) + carteGroupe(l) + '</div><div class="fiche-col">' + journal(l) + '</div></div>';
+    }
+    function ficheMobile(l) {
+      var corps = S.mtab === 'journal' ? journal(l) : S.mtab === 'projet' ? carteDelco(l) + carteGroupe(l) + carteBacs(l) : carteDemande(l) + carteCoord(l);
+      var actif = ouvert(l) && !apercu();
+      return '<div class="mfiche"><div class="od-mobile-hero"><div class="od-mobile-hero__haut"><button type="button" class="od-btn od-btn--icone" style="background:rgba(255,255,255,.16);color:#fff" data-a="retour" aria-label="Retour">' + ico('fleche') + '</button><div><p class="od-mobile-hero__nom">' + esc(l.client) + '</p><span class="od-mobile-hero__id">#' + l.id + ' · ' + esc(l.origine) + ' · ' + esc(l.univers) + '</span></div></div>'
+        + '<dl class="od-mobile-hero__info"><dt>Statut</dt><dd>' + statut(l.st) + '</dd><dt>Délai</dt><dd>' + delai(l) + '</dd></dl>'
+        + '<div class="od-onglets-hero" role="tablist">' + [['lead', 'Le lead'], ['projet', 'Le client'], ['journal', 'Journal']].map(function (t) { return '<button type="button" role="tab" data-a="mtab" data-v="' + t[0] + '" aria-selected="' + (S.mtab === t[0]) + '">' + t[1] + '</button>'; }).join('') + '</div></div>'
+        + '<div class="od-mobile__corps">' + corps + '</div>'
+        + (actif ? '<nav class="od-barre-bas"><button type="button" class="od-barre-bas__appel" data-a="appeler" data-v="' + l.id + '"' + (l.tel ? '' : ' disabled') + '>' + ico('tel') + 'Appeler</button><button type="button" data-a="modale" data-v="rappel">' + ico('rappel') + 'Rappel</button><button type="button" data-a="menu">' + ico('plus') + 'Actions</button></nav>' : '')
+        + (S.menu ? '<div class="voile-m" data-a="menu"></div><div class="feuille">' + menu().replace('<div class="od-menu" role="menu">', '<div class="od-menu" role="menu"><button type="button" class="od-menu__item" role="menuitem" data-a="modale" data-v="rdv">' + ico('rdv') + 'Rendez-vous</button>') + '</div>' : '')
+        + '</div>';
+    }
+    function ouvrirFiche(id) {
+      S.fiche = String(id); S.mtab = 'lead'; S.tout = false; S.menu = false;
+      try { window.scrollTo(0, 0); } catch (e) {}
+      var l = trouve(id);
+      if (l && !M.cx[l.id]) {
+        rpc('poste_lead_contexte', { p_id_lead: Number(l.id), p_id_site: null }).then(function (cx) { M.cx[l.id] = cx || {}; if (S.fiche === l.id) render(); })
+          .catch(function () { M.cx[l.id] = { fil: [] }; if (S.fiche === l.id) render(); });
+      }
+    }
+
+    // ── Fenêtres ─────────────────────────────────────────────────────────────
+    function jourPlus(h, m, plus) { var d = maintenant(); d.setDate(d.getDate() + (plus == null ? 1 : plus)); d.setHours(h, m || 0, 0, 0); return d; }
+    function prochainJour(jsJour, h) { var d = maintenant(); var k = (jsJour - d.getDay() + 7) % 7 || 7; d.setDate(d.getDate() + k); d.setHours(h, 0, 0, 0); return d; }
+    function CHOIX(type) {
+      if (type === 'rappel') return [['Dans 2 h', function () { return new Date(maintenant().getTime() + 2 * 3600000); }], ['Demain 10:00', function () { return jourPlus(10); }], ['Demain 18:00', function () { return jourPlus(18); }], ['Lundi 10:00', function () { return prochainJour(1, 10); }], ['Dans 7 jours', function () { return jourPlus(10, 0, 7); }], ['Dans 1 mois', function () { return jourPlus(10, 0, 30); }]];
+      return [['Demain 10:00', function () { return jourPlus(10); }], ['Demain 15:00', function () { return jourPlus(15); }], ['Samedi 10:00', function () { return prochainJour(6, 10); }], ['Lundi 11:00', function () { return prochainJour(1, 11); }]];
+    }
+    var OBJETS = ['RDV Vente', 'Essai', 'Estimation de reprise', 'Livraison VN', 'Livraison VO'];
+    var DUREES = [['30 min', 30], ['1 h', 60], ['1 h 30', 90], ['2 h', 120]];
+    var PERDU = [['pas_interesse', 'Pas intéressé'], ['concurrent', 'Acheté ailleurs'], ['injoignable', 'Injoignable'], ['doublon', 'Doublon'], ['spam', 'Demande fantaisiste'], ['autre', 'Autre']];
+    var POOL = ['Pas mon univers (VN / VO)', 'Je suis absent', 'Client d\'un collègue', 'Autre'];
+    var PM_MOTIFS = [['projet_vn', 'Projet VN'], ['projet_vo', 'Projet VO'], ['deja_suivi', 'Client déjà suivi par ce collègue'], ['absence', 'Absence'], ['autre', 'Autre']];
+    function puce(nom, i, sel) { return '<button type="button" class="od-puce" data-a="' + nom + '" data-v="' + i + '" aria-pressed="' + (sel === i) + '">'; }
+    function modale() {
+      var m = S.modale; if (!m) return '';
+      var l = trouve(S.fiche) || {}, h = '', titre = '', p = '';
+      var pied = function (lib, ok, annuler) { return (m.err ? '<p class="m-err">' + esc(m.err) + '</p>' : '') + '<div class="pied"><button type="button" class="od-btn od-btn--second" data-a="' + (annuler ? 'annuler-pasjoint' : 'fermer-modale') + '"' + (m.envoi ? ' disabled' : '') + '>' + (annuler || 'Annuler') + '</button><button type="button" class="od-btn od-btn--principal" data-a="valider"' + (ok && !m.envoi ? '' : ' disabled') + '>' + (m.envoi ? 'Enregistrement…' : lib) + '</button></div>'; };
+      var lab = function (t) { return '<span class="m-lab">' + t + '</span>'; };
+      if (m.type === 'appel') {
+        titre = 'Appel par 3CX'; p = 'Votre poste sonne : décrochez, 3CX compose le ' + telAff(l.tel) + '. À la fin de l\'appel, notez le résultat.';
+        h = '<div class="appel"><span class="pulse">' + ico('tel') + '</span><div><b>' + esc(l.client) + '</b><span>' + esc(telAff(l.tel)) + '</span></div></div>'
+          + (m.err ? '<p class="m-err">' + esc(m.err) + '</p>' : '')
+          + '<div class="pied" style="justify-content:stretch"><button type="button" class="od-btn od-btn--second od-btn--grand" style="flex:1" data-a="issue" data-v="non"' + (m.envoi ? ' disabled' : '') + '>Pas joint</button><button type="button" class="od-btn od-btn--appel od-btn--grand" style="flex:1" data-a="issue" data-v="oui"' + (m.envoi ? ' disabled' : '') + '>Joint</button></div>'
+          + '<div class="pied"><button type="button" class="od-btn od-btn--discret" data-a="fermer-modale">Fermer sans noter</button></div>';
+      } else if (m.type === 'suite') {
+        titre = 'Et maintenant ?'; p = 'Appel noté. Tant qu\'aucune suite n\'est décidée (rappel, rendez-vous, passer la main ou clôture), ' + l.client + ' reste « À traiter » : 24 h pour décider.';
+        h = '<div class="pied" style="justify-content:stretch;flex-direction:column"><button type="button" class="od-btn od-btn--principal od-btn--grand" data-a="modale" data-v="rdv">' + ico('rdv') + 'Fixer un rendez-vous</button><button type="button" class="od-btn od-btn--second od-btn--grand" data-a="modale" data-v="rappel">' + ico('rappel') + 'Planifier un rappel</button><button type="button" class="od-btn od-btn--discret" data-a="fermer-modale">Décider plus tard</button></div>';
+      } else if (m.type === 'avant-appel') {
+        titre = 'Appelez d\'abord'; p = 'Ce lead n\'a jamais été contacté : le rappel se planifie après le premier appel, joint ou pas.';
+        h = '<div class="pied"><button type="button" class="od-btn od-btn--second" data-a="fermer-modale">Fermer</button><button type="button" class="od-btn od-btn--appel" data-a="appeler" data-v="' + l.id + '"' + (l.tel ? '' : ' disabled') + '>' + ico('tel') + 'Appeler</button></div>';
+      } else if (m.type === 'rappel' || m.type === 'rdv') {
+        var rdv = m.type === 'rdv';
+        titre = rdv ? 'Fixer un rendez-vous' : 'Planifier un rappel';
+        p = m.pasJoint ? 'Pas joint : choisissez quand le rappeler.' : (rdv ? 'En concession' + (l.site ? ', ' + l.site : '') + '. Le rendez-vous part dans l\'agenda One Data et dans BACS.' : 'Le rappel apparaît dans votre liste et vos notifications à l\'heure dite.');
+        h = (rdv ? lab('Objet') + '<div class="od-puces m-puces">' + OBJETS.map(function (o, i) { return puce('objet', i, m.obj) + esc(o) + '</button>'; }).join('') + '</div>' : '')
+          + lab('Quand') + '<div class="od-puces m-puces">' + CHOIX(m.type).map(function (c, i) { return puce('choix', i, m.c) + esc(c[0]) + '</button>'; }).join('') + '</div>'
+          + '<div class="m-ligne"><input id="quand" class="od-input" type="datetime-local" value="' + esc(m.quand || '') + '" aria-label="Date et heure">' + (rdv ? '<select id="duree" class="od-input" aria-label="Durée">' + DUREES.map(function (d, i) { return '<option value="' + i + '"' + ((m.duree == null ? 1 : m.duree) === i ? ' selected' : '') + '>' + d[0] + '</option>'; }).join('') + '</select>' : '') + '</div>'
+          + (rdv && l.tel ? '<label class="m-case"><input type="checkbox" id="sms"' + (m.sms !== false ? ' checked' : '') + '> Prévenir le client par SMS (le message de confirmation s\'ouvre prérempli)</label>' : '')
+          + lab('Commentaire') + '<textarea id="note" class="od-input" placeholder="' + (rdv ? 'Ex. vient avec sa voiture pour la reprise' : 'Ce que vous avez promis au client') + '">' + esc(m.note || '') + '</textarea>'
+          + pied(rdv ? 'Valider le rendez-vous' : 'Planifier le rappel', !!m.quand && (!rdv || m.obj != null), m.pasJoint && preContact(l) ? 'Rappel par défaut (dans 2 h)' : null);
+      } else if (m.type === 'perdu') {
+        titre = 'Clôturer : perdu'; p = 'Pourquoi le client ne donne-t-il pas suite ? Le lead se clôt aussi dans BACS.';
+        h = '<div class="od-puces m-puces">' + PERDU.map(function (c, i) { return puce('choix', i, m.c) + esc(c[1]) + '</button>'; }).join('') + '</div>'
+          + lab('Commentaire') + '<textarea id="note" class="od-input" placeholder="Facultatif">' + esc(m.note || '') + '</textarea>' + pied('Clôturer', m.c != null);
+      } else if (m.type === 'pool') {
+        titre = 'Rendre au Pool'; p = 'Le lead retourne dans le Pool : le premier collègue disponible le prend. Le journal le suit.';
+        h = lab('Pourquoi') + '<div class="od-puces m-puces">' + POOL.map(function (c, i) { return puce('choix', i, m.c) + esc(c) + '</button>'; }).join('') + '</div>' + pied('Rendre au Pool', m.c != null);
+      } else if (m.type === 'passer') {
+        titre = 'Passer la main'; p = l.client + ' · un collègue, un motif et une note de contexte. Le collègue est prévenu.';
+        var cs = (m.ctx && m.ctx.collegues) || null;
+        h = lab('Collègue') + (!cs ? '<p class="m-aide">Chargement de l\'équipe…</p>' : '<div class="pm-liste" role="radiogroup">' + cs.slice(0, 60).map(function (c) {
+            return '<button type="button" class="pm-p" role="radio" data-a="collegue" data-v="' + c.id_user + '" aria-checked="' + (String(m.vers) === String(c.id_user)) + '"><span>' + esc(propre(c.nom)) + '</span><small>' + esc([c.role, (c.sites || []).map(function (s) { return siteNom(s.nom); }).slice(0, 2).join(', '), c.suit ? 'suit déjà ce client' : ''].filter(Boolean).join(' · ')) + '</small></button>'; }).join('') + '</div>')
+          + lab('Motif') + '<div class="od-puces m-puces">' + PM_MOTIFS.map(function (c, i) { return puce('motif', i, m.motif) + esc(c[1]) + '</button>'; }).join('') + '</div>'
+          + lab('Note pour le collègue') + '<textarea id="note" class="od-input" placeholder="Ce qu\'il doit savoir avant d\'appeler">' + esc(m.note || '') + '</textarea>'
+          + '<label class="m-case"><input type="checkbox" id="confier"' + (m.confier !== false ? ' checked' : '') + '> Lui confier le suivi : le lead passe dans sa liste</label>'
+          + pied('Passer la main', m.vers != null && m.motif != null);
+      } else if (m.type === 'attribuer') {
+        titre = 'Attribuer à'; p = 'Le vendeur reçoit le lead et le délai de premier appel démarre.';
+        h = '<div class="pm-liste" role="radiogroup">' + M.equipe.map(function (c) { return '<button type="button" class="pm-p" role="radio" data-a="collegue" data-v="' + c.id + '" aria-checked="' + (String(m.vers) === String(c.id)) + '"><span>' + esc(c.nom) + '</span><small>' + esc(c.role || '') + '</small></button>'; }).join('') + '</div>' + pied('Attribuer', m.vers != null);
+      }
+      return '<div class="voile-m" data-a="fermer-modale"></div><div class="od-modale" role="dialog" aria-modal="true" aria-label="' + esc(titre) + '"><h2>' + esc(titre) + '</h2>' + (p ? '<p>' + esc(p) + '</p>' : '') + h + '</div>';
+    }
+    function garderSaisie() {
+      var m = S.modale; if (!m) return;
+      var g = function (id) { return root.querySelector('#' + id); };
+      if (g('note')) m.note = g('note').value;
+      if (g('quand')) m.quand = g('quand').value;
+      if (g('sms')) m.sms = g('sms').checked;
+      if (g('confier')) m.confier = g('confier').checked;
+      if (g('duree')) m.duree = Number(g('duree').value);
+    }
+    function apres(msg, garderFiche) {
+      S.modale = null; S.menu = false;
+      if (!garderFiche) S.fiche = null;
+      if (msg) toast(msg);
+      var id = S.fiche; if (id) delete M.cx[id];
+      return rafraichir().then(function () { if (S.fiche && !trouve(S.fiche)) S.fiche = null; if (S.fiche) ouvrirFiche(S.fiche); render(); });
+    }
+    function echec(e) { if (S.modale) { S.modale.envoi = false; S.modale.err = messageErreur(e); render(); } else toast(messageErreur(e), true); }
+    function valider() {
+      garderSaisie();
+      var m = S.modale, l = trouve(S.fiche), note = (m.note || '').trim() || null;
+      if (!m || m.envoi) return;
+      m.envoi = true; m.err = null; render();
+      if (m.type === 'rappel') {
+        var d = new Date(m.quand);
+        var p = preContact(l)
+          ? rpc('poste_resultat', { p_id_lead: Number(l.id), p_resultat: 'pas_joint', p_note: note, p_rappel_le: d.toISOString() })
+          : rpc('leads_v2_rappel', { p_id_lead: Number(l.id), p_le: sqlLocal(d), p_note: note });
+        return p.then(function (r) { if (r && r.ok === false) throw new Error(r.motif || 'Refusé'); return apres('Rappel planifié ' + quand(d), true); }).catch(echec);
+      }
+      if (m.type === 'rdv') {
+        var deb = new Date(m.quand), fin = new Date(deb.getTime() + DUREES[m.duree == null ? 1 : m.duree][1] * 60000), objet = OBJETS[m.obj];
+        var avant = preContact(l) ? rpc('poste_resultat', { p_id_lead: Number(l.id), p_resultat: 'joint_rdv', p_note: note, p_rappel_le: null }) : Promise.resolve();
+        return avant.then(function () {
+          return rpc('lead_rdv_creer', { p_id_lead: Number(l.id), p_start: sqlLocal(deb), p_end: sqlLocal(fin), p_sujet: objet, p_commentaire: note, p_invites: null });
+        }).then(function () {
+          if (m.sms && l.tel) ouvrirSms(l, 'Bonjour, ' + (M.nom.split(' ')[0] || 'votre conseiller') + (l.site ? ' de ' + l.site : '') + '. Je vous confirme notre rendez-vous ' + quand(deb).replace("aujourd'hui", "aujourd'hui à").replace('demain', 'demain à') + ' (' + objet.toLowerCase() + '). À bientôt.');
+          return apres('Rendez-vous fixé ' + quand(deb), true);
+        }).catch(echec);
+      }
+      if (m.type === 'perdu') {
+        return rpc('poste_clore', { p_id_lead: Number(l.id), p_motif: PERDU[m.c][0], p_note: note }).then(function (r) { if (r && r.ok === false) throw new Error(r.motif || 'Refusé'); return apres('Lead clôturé : perdu'); }).catch(echec);
+      }
+      if (m.type === 'pool') {
+        return rpc('poste_rendre', { p_id_lead: Number(l.id), p_motif: POOL[m.c] }).then(function (r) { if (r && r.ok === false) throw new Error(r.motif || 'Refusé'); return apres(l.client + ' est rendu au Pool'); }).catch(echec);
+      }
+      if (m.type === 'passer') {
+        var c = m.ctx || {};
+        return rpc('passer_main', { p_id_vers: Number(m.vers), p_id_client: c.client != null ? Number(c.client) : (l.idClient != null ? Number(l.idClient) : null),
+          p_id_leads: [Number(l.id)], p_confier: m.confier !== false, p_motif: PM_MOTIFS[m.motif][0], p_note: note, p_id_rapports: null })
+          .then(function (r) { if (r && r.ok === false) throw new Error(r.motif || r.message || 'Refusé'); var qui = ((c.collegues || []).filter(function (x) { return String(x.id_user) === String(m.vers); })[0] || {}).nom;
+            return apres(m.confier !== false ? 'Suivi confié à ' + propre(qui || 'votre collègue') : propre(qui || 'Votre collègue') + ' est invité sur ce client', m.confier === false); }).catch(echec);
+      }
+      if (m.type === 'attribuer') {
+        return rpc('poste_attribuer', { p_id_lead: Number(m.lead), p_id_user: Number(m.vers) }).then(function (r) { if (r && r.ok === false) throw new Error(r.motif || 'Refusé'); S.ouvert = 'pool'; return apres('Lead attribué'); }).catch(echec);
+      }
+      m.envoi = false;
+    }
+
+    // ── Canaux (modules existants de One Data) ───────────────────────────────
+    function cible(nom) { var c = [FW, window]; try { c.push(window.parent, window.top); } catch (e) {} for (var i = 0; i < c.length; i++) { try { if (c[i] && c[i][nom]) return c[i][nom]; } catch (e) {} } return null; }
+    function clientCanal(l) { return { IDVu: l.idClient, TEl_MOB: l.tel, EMAIL: l.mail, nom: l.client, prenom: '' }; }
+    function ouvrirSms(l, texte) { var s = cible('__SMS_UI__'); if (s && s.open) s.open({ client: clientCanal(l), text: texte || '' }); else toast('Module SMS indisponible ici.', true); }
+    function canalOuvrir(l, k) {
+      try {
+        if (k === 'sms') return ouvrirSms(l);
+        if (k === 'wa') { var w = cible('__WA_UI__'); if (w && w.open) return w.open({ client: clientCanal(l) }); return toast('Module WhatsApp indisponible ici.', true); }
+        if (k === 'mail') { var e = cible('__EMAIL_UI__'); if (e && e.open) return e.open({ mode: 'new', client: clientCanal(l) }); FW.open('mailto:' + l.mail, '_blank'); }
+      } catch (er) { toast('Canal indisponible : ' + messageErreur(er), true); }
+    }
+    function lancerAppel(l) {
+      var num = normTel(l.tel);
+      if (!num) { toast('Numéro absent : ajoutez-le sur la fiche client pour appeler.', true); return false; }
+      if (window.OD && typeof OD.peut === 'function' && !OD.peut('appel')) { toast('L\'appel n\'est pas ouvert sur votre compte.', true); return false; }
+      var cx = cible('OD3CX');
+      if (cx && typeof cx.appeler === 'function') { cx.appeler(num, { nom: l.client, idvu: l.idClient }); return true; }
+      var v = cible('__VOIP_UI__');
+      if (v && v.call) { v.call(l.tel, clientCanal(l)); return true; }
+      try { FW.open('tel:' + num, '_self'); } catch (e) {}
+      return true;
+    }
+    function ficheClient(l) {
+      if (!l || !l.idClient) return;
+      try { wwLib.wwVariable.updateValue('55490583-c88b-4748-916e-4d203db07742', { IDVu: Number(l.idClient) }); } catch (e) {}
+      try { FW.__odFicheTab = 0; } catch (e) {}
+      try { wwLib.goTo('/fr/fiche-client'); return; } catch (e) {}
+      try { FW.open('/fr/fiche-client', '_blank'); } catch (e) {}
+    }
+
+    // ── Rendu ────────────────────────────────────────────────────────────────
+    function corps() {
+      if (S.charge && !M.L.length) return '<div class="chargement">Chargement de vos leads…</div>';
+      if (S.erreur) return '<div class="erreur-bandeau">' + esc(S.erreur) + ' <button type="button" class="od-btn od-btn--second" data-a="recharger">Réessayer</button></div>';
+      var l = S.fiche && trouve(S.fiche);
+      if (l) return fiche(l);
+      if (S.tab === 'rdv') return vueRdv();
+      if (S.tab === 'rechercher') return vueRecherche();
+      return vueLeads();
+    }
+    function render() {
+      var act = document.activeElement, focusQ = act && act.id === 'q' && root.contains(act), pos = focusQ ? act.selectionStart : 0;
+      var l = S.fiche && trouve(S.fiche);
+      if (l && mobile()) root.innerHTML = ficheMobile(l) + modale();
+      else root.innerHTML = '<div class="shell"><div class="colg">' + files() + '</div><main class="page">' + corps() + '</main></div>' + panneau() + modale();
+      if (focusQ) { var q = root.querySelector('#q'); if (q) { q.focus(); try { q.setSelectionRange(pos, pos); } catch (e) {} } }
+    }
+
+    // ── Gestes ───────────────────────────────────────────────────────────────
+    root.addEventListener('click', function (e) {
+      var el = e.target.closest('[data-a]'); if (!el || !root.contains(el) || el.disabled) return;
+      var a = el.getAttribute('data-a'), v = el.getAttribute('data-v'), l = S.fiche && trouve(S.fiche);
+      if (a !== 'menu' && !el.closest('.od-menu')) S.menu = false;
+      if (a === 'tab') { S.tab = v; S.fiche = null; }
+      else if (a === 'filtre') S.filtre = v;
+      else if (a === 'fiche') ouvrirFiche(v);
+      else if (a === 'retour') { S.fiche = null; S.menu = false; }
+      else if (a === 'file') S.ouvert = v;
+      else if (a === 'fermer-file') S.ouvert = null;
+      else if (a === 'recharger') { tout(); return; }
+      else if (a === 'vu-moi') { S.vu = null; S.fiche = null; tout(); return; }
+      else if (a === 'prendre') {
+        var p = v.split(':'), src = p[0], id = p.slice(1).join(':');
+        el.disabled = true;
+        var q = src === 'pool' ? rpc('poste_prendre', { p_id_lead: Number(id) }) : src === 'cong' ? rpc('poste_congelateur_prendre', { p_sf: id }) : rpc('campagne_prendre', { p_id_rapport: Number(id) });
+        q.then(function (r) {
+          if (r && r.ok === false) throw new Error(r.motif || r.message || 'Déjà pris par un collègue');
+          S.ouvert = src === 'camp' ? 'camp' : null;
+          var nid = r && (r.id_lead || (src === 'pool' ? id : null));
+          return apres(src === 'camp' ? 'Client pris : il est dans vos relances de campagne' : 'Lead à vous : premier appel dans l\'heure', false).then(function () { if (nid && trouve(nid)) { ouvrirFiche(nid); render(); } });
+        }).catch(function (er) { toast(messageErreur(er), true); rafraichir(); });
+        return;
+      }
+      else if (a === 'attribuer') S.modale = { type: 'attribuer', lead: v, vers: null };
+      else if (a === 'appeler') {
+        e.stopPropagation();
+        var la = trouve(v); if (!la) return;
+        if (S.fiche !== la.id) ouvrirFiche(la.id);
+        if (lancerAppel(la)) S.modale = { type: 'appel' };
+      }
+      else if (a === 'issue') {
+        var joint = v === 'oui', m0 = S.modale;
+        if (!joint) { S.modale = { type: 'rappel', c: 2, pasJoint: true, quand: isoLocal(jourPlus(18)) }; }
+        else if (preContact(l)) {
+          m0.envoi = true; render();
+          rpc('poste_resultat', { p_id_lead: Number(l.id), p_resultat: 'joint', p_note: null, p_rappel_le: null })
+            .then(function (r) { if (r && r.ok === false) throw new Error(r.motif || 'Refusé'); delete M.cx[l.id]; return rafraichir(); })
+            .then(function () { S.modale = { type: 'suite' }; ouvrirFiche(l.id); render(); })
+            .catch(echec);
+          return;
+        } else S.modale = { type: 'suite' };
+      }
+      else if (a === 'annuler-pasjoint') {
+        // Avant le premier contact : le « pas joint » se note quand même, rappel dans 2 h.
+        S.modale.envoi = true; render();
+        rpc('poste_resultat', { p_id_lead: Number(l.id), p_resultat: 'pas_joint', p_note: null, p_rappel_le: null })
+          .then(function () { return apres('Pas joint noté : rappel dans 2 h', true); }).catch(echec);
+        return;
+      }
+      else if (a === 'modale') {
+        S.menu = false;
+        if (v === 'rappel' && l && preContact(l) && !(S.modale && S.modale.type === 'suite')) S.modale = { type: 'avant-appel' };
+        else S.modale = { type: v, c: null };
+        if (v === 'passer' && l) {
+          var mm = S.modale;
+          rpc('passer_main_contexte', { p_id_client: l.idClient != null ? Number(l.idClient) : null, p_id_lead: Number(l.id), p_id_rapport: null })
+            .then(function (c) { mm.ctx = c || {}; if (S.modale === mm) render(); }).catch(echec);
+        }
+      }
+      else if (a === 'choix') { garderSaisie(); S.modale.c = Number(v); if (S.modale.type === 'rappel' || S.modale.type === 'rdv') S.modale.quand = isoLocal(CHOIX(S.modale.type)[Number(v)][1]()); }
+      else if (a === 'objet') { garderSaisie(); S.modale.obj = Number(v); }
+      else if (a === 'motif') { garderSaisie(); S.modale.motif = Number(v); }
+      else if (a === 'collegue') { garderSaisie(); S.modale.vers = v; }
+      else if (a === 'valider') { valider(); return; }
+      else if (a === 'fermer-modale') { if (S.modale && S.modale.envoi) return; S.modale = null; }
+      else if (a === 'menu') S.menu = !S.menu;
+      else if (a === 'tout') S.tout = !S.tout;
+      else if (a === 'mtab') S.mtab = v;
+      else if (a === 'canal') { if (l) canalOuvrir(l, v); }
+      else if (a === 'fiche-client') { ficheClient(l); }
+      else if (a === 'bacs') { var u = l && urlBacs(l.prop); if (u) { try { FW.open(u, '_blank', 'noopener'); } catch (er) {} } }
+      render();
+    });
+    root.addEventListener('keydown', function (e) {
+      if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('[role="button"][data-a]')) { e.preventDefault(); e.target.click(); }
+    });
+    root.addEventListener('input', function (e) { if (e.target.id === 'q') { S.q = e.target.value; render(); } });
+    root.addEventListener('change', function (e) {
+      if (e.target.id === 'quand' && S.modale) { garderSaisie(); render(); }
+      if (e.target.id === 'vu') { S.vu = e.target.value || null; S.fiche = null; S.filtre = 'tous'; tout(); }
+    });
+    function echap(e) {
+      if (e.key !== 'Escape' || !root.isConnected) return;
+      if (S.modale && !S.modale.envoi) S.modale = null; else if (S.menu) S.menu = false; else if (S.ouvert) S.ouvert = null; else return;
+      render();
+    }
+    document.addEventListener('keydown', echap);
+    var etaitMobile = mobile();
+    function redim() { var m = mobile(); if (m !== etaitMobile) { etaitMobile = m; render(); } }
+    window.addEventListener('resize', redim);
+    // Les délais tournent : rendu chaque minute, nouvelles données toutes les 2 minutes.
+    var tic = 0;
+    var minuteur = setInterval(function () {
+      if (!root.isConnected) { clearInterval(minuteur); document.removeEventListener('keydown', echap); window.removeEventListener('resize', redim); return; }
+      if (S.modale || S.menu) return;
+      tic++;
+      if (tic % 2 === 0) rafraichir(); else render();
+    }, 60000);
+
+    demarrer();
+    return { demonter: function () { clearInterval(minuteur); document.removeEventListener('keydown', echap); window.removeEventListener('resize', redim); root.remove(); } };
+  }
+
+  if (window.OD && typeof OD.define === 'function') {
+    OD.define('leads', { mount: function (el, ctx) { return monter(el, ctx); } });
+  }
+  window.ODLeads = { monter: monter };
+})();
