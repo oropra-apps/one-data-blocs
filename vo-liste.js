@@ -1,4 +1,9 @@
 // ============================================================================
+//  v47 (04/12/2026) : FICHE VO SUR MOBILE — les onglets étaient inaccessibles
+//    (leur style de défilement n'était chargé qu'avec les onglets Activité et
+//    Documents, et l'en-tête occupait tout l'écran). Sur téléphone : la fiche
+//    défile en entier, les onglets passent sur plusieurs lignes et restent
+//    collés en haut de l'écran, la croix de fermeture reste visible.
 //  v46 (03/12/2026) : FICHE VO — fenêtre de taille FIXE (elle ne change plus
 //    de hauteur d'un onglet à l'autre : en-tête et onglets fixes, seul le
 //    contenu défile) ; onglet Documents : toute la ligne ouvre le document,
@@ -547,7 +552,6 @@ OD.define('vo-liste', {
   ];
   var PVO_COULEURS = { commercial: '#53bda7', prix: '#1F4A85', statut: '#2a5ea9', preparation: '#7a98c5', photo: '#c0cee0', document: '#c0cee0', vehicule: '#9bb3d1' };
   var PVO_CSS = '<style>'
-    + '.vf-tabs{overflow-x:auto;overflow-y:hidden;scrollbar-width:none}.vf-tabs::-webkit-scrollbar{display:none}.vf-tab{white-space:nowrap}'
     + '.pa-bar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:14px}'
     + '.pa-chip{border:1.5px solid #d7e2f0;background:#fff;color:#2a5ea9;border-radius:999px;padding:5px 12px;font:inherit;font-size:12px;font-weight:700;cursor:pointer}'
     + '.pa-chip.on{background:#2a5ea9;border-color:#2a5ea9;color:#fff}'
@@ -818,6 +822,7 @@ OD.define('vo-liste', {
       + '.vf-tabs{display:flex;gap:0;padding:0 24px;border-bottom:1px solid #eef2f8}'
       + '.vf-tab{padding:12px 20px;font:inherit;font-size:14px;font-weight:700;color:#9bb3d1;background:none;border:none;border-bottom:3px solid transparent;cursor:pointer;transition:all .12s;margin-bottom:-1px}'
       + '.vf-tab.on{color:#2a5ea9;border-bottom-color:#2a5ea9}'
+      + '.vf-tabs{overflow-x:auto;overflow-y:hidden;scrollbar-width:none}.vf-tabs::-webkit-scrollbar{display:none}.vf-tab{white-space:nowrap;flex:0 0 auto}'
       + '.vf-tab:hover{color:#2a5ea9}'
       // body
       + '.vf-body{padding:20px 24px}'
@@ -889,6 +894,12 @@ OD.define('vo-liste', {
       + '@media(max-width:700px){.vf-apv-kpis{grid-template-columns:1fr}.vf-apv-table .c-ref{width:120px}.vf-apv-table .c-num{width:78px}}'
       + '@media(max-width:860px){.vf-fiche{grid-template-columns:1fr}.vf-sections{grid-template-columns:1fr 1fr}}'
       + '@media(max-width:600px){.vf-sections{grid-template-columns:1fr}.vf-head{padding:12px 48px 10px 14px}.vf-head-top{flex-wrap:wrap;gap:8px}.vf-head-right{gap:6px;max-width:100%}.vf-title{font-size:16px;line-height:1.2}.vf-sub{font-size:11px}.vf-price{font-size:15px}.vf-status{font-size:10px;padding:3px 8px}.vf-like{font-size:11px;padding:5px 11px}.vf-pdf{font-size:11px;padding:4px 10px}.vf-body{padding:12px 14px}.vf-tabs{padding:0 14px}.vf-tab{padding:9px 12px;font-size:12px}.vf-chips{gap:6px;margin-top:8px}.vf-chip{padding:5px 9px;font-size:11px}}'
+      // v47 : téléphone — la fiche défile en entier, onglets sur plusieurs lignes, collés en haut
+      + '@media(max-width:600px){#vo-fiche-modal{overflow-y:auto;-webkit-overflow-scrolling:touch}'
+      + '#vo-fiche-modal>.vf-body{flex:none;min-height:auto;overflow:visible}'
+      + '#vo-fiche-modal>.vf-tabs{position:sticky;top:0;z-index:6;background:#fff;flex-wrap:wrap;overflow:visible;padding:2px 52px 2px 8px;box-shadow:0 4px 10px rgba(31,74,133,.08)}'
+      + '.vf-tab{padding:9px 10px;font-size:12.5px;margin-bottom:0}'
+      + '.vf-close{position:fixed;top:16px;right:16px;z-index:2001}}'
       + '</style>';
 
     // ── header ──
