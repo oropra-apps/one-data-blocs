@@ -1,5 +1,8 @@
 // ============================================================================
 //  AUTHENTIFICATION — module One Data (OD.define)  v11
+//  v12 (07/12/2026) : la direction de groupe (rôle 8) et les administrateurs
+//  (rôle 1) ne sont plus posés sur le site de leur fiche à la connexion : ils
+//  arrivent sur tout leur périmètre (avec site-bus v4).
 //  v11 (27/10/2026) : ÉTAPE BACS après la connexion. Un utilisateur dont les
 //  rendez-vous sont synchronisés avec BACS (bacs_veille_etat.requis) et qui
 //  se connecte depuis un ordinateur voit « Ouvrez BACS » tant que l'extension
@@ -98,7 +101,12 @@ OD.define('auth', {
       let user = null;
       if (typeof win.oropraLoadUser === 'function') { user = await win.oropraLoadUser(); }
       else { const r = await sb().rpc('get_current_user'); user = r && r.data ? (Array.isArray(r.data) ? r.data[0] : r.data) : null; win.oropraUser = user; }
-      if (user && user.ID_SITE != null) { try { wwLib.wwVariable.updateValue(SELECTED_SITE_VAR_ID, Number(user.ID_SITE)); } catch (e) {} }
+      // 07/12/2026 : la direction de groupe (8) et les administrateurs (1) ne
+      // sont pas posés sur le site de leur fiche : ils arrivent sur tout le
+      // périmètre (site-bus v4). Les autres rôles, comme avant.
+      const roleLogin = user ? Number(user.ID_Role != null ? user.ID_Role : user.id_role) : null;
+      if (user && user.ID_SITE != null && roleLogin !== 1 && roleLogin !== 8) { try { wwLib.wwVariable.updateValue(SELECTED_SITE_VAR_ID, Number(user.ID_SITE)); } catch (e) {} }
+      else if (user && (roleLogin === 1 || roleLogin === 8)) { try { wwLib.wwVariable.updateValue(SELECTED_SITE_VAR_ID, ''); } catch (e) {} }
     } catch (e) { console.warn('[auth] bootstrap', e); }
     // Démarre la top nav + l'historique (comme l'ancien workflow de connexion).
     // Leurs observers attendent leurs conteneurs et se montent sur l'accueil.
