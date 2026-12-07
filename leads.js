@@ -557,7 +557,7 @@
           + '<td>' + nb(v.ouverts, 'ouverts', vid) + '</td><td>' + nb(v.nouveaux, 'nouveaux', vid) + '</td><td>' + nb(v.rappels, 'a-rappeler', vid) + '</td><td>' + nb(v.rdv, 'rdv', vid) + '</td>'
           + '<td>' + nb(v.retard, 'retard', vid) + '</td>' + (T.solder ? '<td>' + nb(v.solder, 'a-solder', vid) + '</td>' : '') + '<td>' + nb(v.gagnes, 'gagne', vid) + '</td><td>' + nb(v.perdus, 'perdu', vid) + '</td></tr>';
       };
-      return '<div class="od-carte eq"><div class="eq-defil"><table class="eq-t"><thead><tr><th scope="col">Vendeur</th><th scope="col">Ouverts</th><th scope="col">Nouveaux</th><th scope="col">À rappeler</th><th scope="col">Rendez-vous</th><th scope="col">En retard</th>' + (T.solder ? '<th scope="col">À solder</th>' : '') + '<th scope="col">Gagnés</th><th scope="col">Perdus</th></tr></thead><tbody>'
+      return '<div class="od-carte eq"><div class="eq-defil"><table class="eq-t"><thead><tr><th scope="col">Vendeur</th><th scope="col">Tous</th><th scope="col">Nouveaux</th><th scope="col">À rappeler</th><th scope="col">Rendez-vous</th><th scope="col">En retard</th>' + (T.solder ? '<th scope="col">À solder</th>' : '') + '<th scope="col">Gagnés</th><th scope="col">Perdus</th></tr></thead><tbody>'
         + ligneE(T, true) + V.map(function (v) { return ligneE(v, false); }).join('') + '</tbody></table></div>'
         + '<p class="eq-aide">Cliquez un vendeur pour ne voir que ses leads, ou un chiffre pour voir ces leads-là. Vous agissez sur vos propres leads ; ceux de l\'équipe s\'ouvrent en lecture.</p></div>';
     }
