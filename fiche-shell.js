@@ -1,4 +1,5 @@
 // ============================================================================
+//  v20 (07/12/2026) : boutons d'action en blanc sur fond plein (couleur du média).
 //  FICHE CLIENT — SHELL — module One Data (OD.define)  v19
 //  v19 (26/11/2026) : bouton « Passer la main » (vendeurs et chefs des ventes) :
 //  inviter un collègue du site sur ce client avec une note, et lui confier le
@@ -326,17 +327,15 @@ OD.define('fiche-shell', {
 .fs-btn:hover{background:var(--hov)}
 .fs-btn:focus{outline:none}
 .fs-btn:focus-visible{outline:2px solid var(--md);outline-offset:2px}
-.fs-btn.call{color:var(--md);border-color:#c9d9ee}.fs-btn.call:hover{background:#eef4fc}
-.fs-btn.wa{color:#1f9d63;border-color:#bfe6cf}.fs-btn.wa:hover{background:#eafaf1}
-.fs-btn.mail{color:var(--dk);border-color:#d7dfe9}.fs-btn.mail:hover{background:#f2f5f9}
-.fs-btn.sms{color:var(--am);border-color:#f0dca6}.fs-btn.sms:hover{background:#fdf7e8}
-.fs-btn.rpv{color:var(--rd);border-color:#f2c4c4}.fs-btn.rpv:hover{background:#fdf1f1}
-.fs-btn.passer{color:#5A72A0;border-color:#DCE4F0;border-style:dashed}.fs-btn.passer:hover{background:#F5F8FC}
+.fs-btn.call,.fs-btn.wa,.fs-btn.mail,.fs-btn.sms,.fs-btn.rpv,.fs-btn.passer,.fs-btn.bacs{color:#fff;border-color:var(--fb);background:var(--fb)}
+.fs-btn.call:hover,.fs-btn.wa:hover,.fs-btn.mail:hover,.fs-btn.sms:hover,.fs-btn.rpv:hover,.fs-btn.passer:hover,.fs-btn.bacs:hover{background:var(--fb);filter:brightness(.92)}
+.fs-btn.call{--fb:#3d8fc4}.fs-btn.wa{--fb:#2f9e67}.fs-btn.mail{--fb:#6f7a86}.fs-btn.sms{--fb:#e0951a}.fs-btn.rpv{--fb:#d94444}
+.fs-btn.passer{--fb:#5A72A0}
 .fs-toast{position:fixed;left:50%;bottom:24px;transform:translate(-50%,20px);background:#14305A;color:#fff;padding:11px 18px;border-radius:10px;font-size:14px;font-weight:700;opacity:0;transition:.25s;z-index:100001;max-width:calc(100vw - 32px);box-shadow:0 10px 30px rgba(20,48,90,.3)}
 .fs-toast.on{opacity:1;transform:translate(-50%,0)}
 .fs-btn.lead{background:var(--md);border-color:var(--md);color:#fff}.fs-btn.lead:hover{background:var(--dk);border-color:var(--dk)}
-.fs-btn.bacs{color:var(--dk);border-color:#c9d9ee}.fs-btn.bacs:hover{background:#eef4fc}
-.fs-btn .fs-b{display:inline-flex;align-items:center;justify-content:center;width:20px;height:20px;border-radius:6px;background:var(--dk);color:#fff;font-weight:900;font-size:12px;line-height:1}
+.fs-btn.bacs{--fb:var(--dk)}
+.fs-btn .fs-b{display:inline-flex;align-items:center;justify-content:center;width:20px;height:20px;border-radius:6px;background:#fff;color:var(--dk);font-weight:900;font-size:12px;line-height:1}
 /* onglets */
 .fs-tabs-wrap{padding:14px 16px}
 .fs-tabs{display:flex;flex-wrap:wrap;gap:8px;justify-content:center}
