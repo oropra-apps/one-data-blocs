@@ -377,7 +377,7 @@
       return (b.cree || 0) - (a.cree || 0);
     }
     var FILTRES = [
-      ['tous', 'À faire', actif],
+      ['tous', 'Tous', actif],
       ['a-traiter', 'À appeler', function (l) { return l.st === 'a-traiter' && !l.aSolder; }],
       ['nouveaux', 'Nouveaux', nouveau],
       ['relancer', 'À relancer', relance],
