@@ -363,7 +363,7 @@
     function actif(l) { return ouvert(l) && !l.aSolder; }
     function relance(l) { return l.st === 'a-traiter' && !l.aSolder && (l.contacte || l.ct.length > 0); }
     function retard(l) { return actif(l) && l.ech && l.ech < maintenant(); }
-    function preContact(l) { return ['recu', 'resolu', 'attribue'].indexOf(l.statutLead) !== -1; }
+    function preContact(l) { return ['recu', 'resolu', 'attribue'].indexOf(l.statutLead) !== -1 && !l.contacte; }
     function trier(a, b) {
       var ra = retard(a), rb = retard(b);
       if (ra !== rb) return ra ? -1 : 1;
