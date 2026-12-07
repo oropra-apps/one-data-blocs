@@ -376,7 +376,7 @@
       ['a-traiter', 'À traiter', function (l) { return l.st === 'a-traiter' && !l.aSolder; }],
       ['nouveaux', 'Nouveaux', nouveau],
       ['relancer', 'À relancer', relance],
-      ['a-rappeler', 'À rappeler', function (l) { return l.st === 'a-rappeler'; }],
+      ['a-rappeler', 'À rappeler', function (l) { return l.st === 'a-rappeler' && !l.aSolder; }],
       ['rdv', 'Rendez-vous', function (l) { return l.st === 'rdv'; }],
       ['retard', 'En retard', retard],
       ['a-solder', 'À solder', aSolder],
@@ -410,7 +410,7 @@
     function sous(l) {
       var bits = [l.univers + (l.pro ? ' · Société' : ''), l.origine];
       if (l.vehicule) bits.push(l.vehicule);
-      if (l.aSolder) bits.push('contacté le ' + jm(l.cree) + ', sans suite : à solder');
+      if (l.aSolder) bits.push(l.st === 'a-rappeler' ? 'rappel promis le ' + jm(l.ech) + ' non fait : à solder' : 'contacté le ' + jm(l.cree) + ', sans suite : à solder');
       else if (l.st === 'a-traiter' && relance(l)) bits.push(l.ct.length ? 'dernier contact ' + court(l.ct[l.ct.length - 1].q) + ', suite à décider' : 'contacté, suite à décider');
       else if (l.st === 'rdv' && l.rdvPasse) bits.push('rendez-vous passé, compte rendu à faire');
       else bits.push('reçu ' + court(l.cree));
@@ -522,7 +522,7 @@
         if (aSolder(l)) v.solder++;
         if (nouveau(l)) v.nouveaux++;
         if (relance(l)) v.relances++;
-        if (l.st === 'a-rappeler') v.rappels++;
+        if (l.st === 'a-rappeler' && !l.aSolder) v.rappels++;
         if (l.st === 'rdv') v.rdv++;
         if (retard(l)) v.retard++;
         if (l.st === 'gagne') v.gagnes++;
@@ -713,7 +713,7 @@
         + '</div>';
     }
     function bandeau(l) {
-      if (aSolder(l)) return '<div class="od-bandeau od-bandeau--solder">' + ico('horloge') + ' À SOLDER : CONTACTÉ SANS SUITE DEPUIS PLUS DE 14 JOURS. RELANCEZ OU CLÔTUREZ.</div>';
+      if (aSolder(l)) return '<div class="od-bandeau od-bandeau--solder">' + ico('horloge') + ' ' + (l.st === 'a-rappeler' ? 'À SOLDER : RAPPEL PROMIS LE ' + jm(l.ech).toUpperCase() + ' ET NON FAIT, LEAD DE PLUS DE 14 JOURS.' : 'À SOLDER : CONTACTÉ SANS SUITE DEPUIS PLUS DE 14 JOURS.') + ' RELANCEZ OU CLÔTUREZ.</div>';
       var n = maintenant(), r = retard(l), bientot = ouvert(l) && l.ech && !r && (l.ech - n) < 2 * 3600000;
       if (r) return '<div class="od-bandeau od-bandeau--retard">' + ico('horloge') + ' ' + (l.st === 'rdv' ? 'RENDEZ-VOUS PASSÉ' : l.st === 'a-rappeler' ? 'RAPPEL EN RETARD' : relance(l) ? 'SUITE NON DÉCIDÉE' : 'PREMIER APPEL EN RETARD') + ' DE ' + duree((n - l.ech) / 60000).toUpperCase() + '</div>';
       if (bientot) return '<div class="od-bandeau od-bandeau--bientot">' + ico('horloge') + ' À FAIRE DANS ' + duree((l.ech - n) / 60000).toUpperCase() + '</div>';
