@@ -5,7 +5,10 @@
 //    quand l'interrupteur leads_v2 du tenant est allumé pour l'utilisateur :
 //    vendeurs, chefs des ventes et direction des sites concernés. Éteint, rien
 //    ne change. Plateau, supervision et poste opérateur restent ici ;
-//    #ancien-lead dans l'adresse rouvre l'écran actuel.
+//    #ancien-lead dans l'adresse rouvre l'écran actuel. Mise en service site par
+//    site : seul un utilisateur dont TOUS les sites sont basculés bascule ;
+//    les autres (direction, vendeurs multi-sites) ouvrent le nouvel écran,
+//    limité aux sites basculés, avec #nouveau-lead.
 //  v146 (07/12/2026) : PLATEAU, ticket #50. À l'étape « Qualifié », choix
 //    Client : Particulier / Société, présélectionné sur la détection BACS.
 //    Un choix différent de la détection est enregistré (plateau_clientele_forcer)
@@ -837,7 +840,7 @@
         try { hashV2 = frontWindow().location.hash || ''; } catch (e) {}
         if (!/ancien-lead|supervision|poste-operateur/i.test(hashV2)) {
           var v2 = false;
-          try { var ra = await ctx.supabase.rpc('leads_v2_actif'); v2 = !ra.error && ra.data === true; } catch (e) {}
+          try { var ra = await ctx.supabase.rpc(/nouveau-lead/i.test(hashV2) ? 'leads_v2_partiel' : 'leads_v2_actif'); v2 = !ra.error && ra.data === true; } catch (e) {}
           if (v2) {
             try {
               await chargerLeadsV2();
