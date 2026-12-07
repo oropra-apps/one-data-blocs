@@ -1,5 +1,8 @@
 // ============================================================================
 //  PERFORMANCES ÉQUIPE — module One Data (OD.define)  v1
+//  v52 (07/12/2026) : Facturation — le choix VN / VO / Toutes à côté des exports
+//    passait pour un filtre de l'écran : il disparaît. L'onglet VN exporte les
+//    commandes VN, l'onglet VO a son propre export des commandes BACS VO du mois.
 //  v51 (07/12/2026) : ORGANISATION VN / VO (demande de Romain Blinet).
 //    - Correctif : l'onglet « Contrôle de gestion » (et « Facturation ») était
 //      visible pour des rôles qui n'y ont pas droit, un style global annulant
@@ -3853,9 +3856,7 @@ OD.define('performances', {
         + '<button type="button" class="cg-btn" data-vn-mois="-1" aria-label="Mois précédent">‹</button>'
         + '<b class="cg-vn-mois">' + MOIS_L[m - 1] + ' ' + a + '</b>'
         + '<button type="button" class="cg-btn" data-vn-mois="1" aria-label="Mois suivant">›</button>'
-        + '<span class="pl-lbl">Export des commandes BACS</span><div class="pl-seg">'
-        + [['VN', 'VN'], ['VO', 'VO'], ['tout', 'Toutes']].map(x => '<button type="button" class="' + (V.univ === x[0] ? 'on' : '') + '" data-vn-univ="' + x[0] + '">' + x[1] + '</button>').join('') + '</div>'
-        + '<span class="cg-outils"><button type="button" class="cg-btn" data-vn-xls="mois">⇩ Commandes du mois</button><button type="button" class="cg-btn" data-vn-xls="carnet">⇩ Carnet non livré</button></span></div>';
+        + '<span class="cg-outils"><button type="button" class="cg-btn" data-vn-xls="mois" title="Commandes BACS VN du mois, avec livraison souhaitée, date et code AMC">⇩ Excel · commandes VN du mois</button><button type="button" class="cg-btn" data-vn-xls="carnet" title="Commandes VN transmises à Toyota, sans AMC et non facturées">⇩ Excel · carnet non livré</button></span></div>';
       h += '<div class="pp-regles cg-regle"><b>Les règles :</b> <b>commandes</b> = bons de commande BACS validés, transmis ou clôturés de l\'univers VN (VD/VK compris, sauf ceux des vendeurs VO), comme dans Performances, contre l\'objectif VN de la page Objectifs (particuliers + pro). <b>Livraisons</b> = AMC Toyota du mois, contre l\'objectif AMC de la concession fixé par Toyota. <b>Reste à faire</b> = objectif − réalisé, et ce qu\'il faut faire par jour ouvré restant (lundi-samedi). <b>Carnet</b> = commandes transmises à Toyota, sans AMC et non facturées dans le DMS : « livrable » si la livraison souhaitée tombe au plus tard ce mois-ci.</div>';
       if (toast) h += '<div class="cg-toast">' + toast + '</div>';
       if (!chargeVn) return h + '<div class="pl-vide">Chargement des commandes et livraisons…</div>';
@@ -3896,18 +3897,20 @@ OD.define('performances', {
       h += '<p class="pl-note pied">Commandes : BACS. Livraisons et objectifs AMC : portail Toyota « Suivi Performance Commerciale », relevé toutes les heures (dernière mise à jour ' + e(dateFr(dataVn.amc_maj)) + ') ; Lexus n\'est pas couvert. Rythme attendu : ' + (P0.pr < 1 ? Math.round(100 * P0.pr) + ' % du mois écoulé en jours ouvrés' : 'mois terminé') + '.</p>';
       return h;
     }
-    async function exporterVn(btn, quoi) {
-      const [a, m] = moisVn();
+    async function exporterVn(btn, quoi, univ, mois) {
+      // v52 : l'univers est celui de l'onglet (VN ici, VO depuis Facturation › VO).
+      univ = univ || 'VN';
+      const [a, m] = mois || moisVn();
       const deb = a + '-' + String(m).padStart(2, '0') + '-01';
       const fin = ymdC(new Date(a, m, 0, 12));
       btn.disabled = true; const lib = btn.textContent; btn.textContent = '⇩ Préparation…';
       try {
         const r = await sb.rpc('cg_commandes_export', quoi === 'carnet'
-          ? { p_deb: null, p_fin: null, p_univers: V.univ, p_carnet: true }
-          : { p_deb: deb, p_fin: fin, p_univers: V.univ, p_carnet: false });
+          ? { p_deb: null, p_fin: null, p_univers: univ, p_carnet: true }
+          : { p_deb: deb, p_fin: fin, p_univers: univ, p_carnet: false });
         if (r.error) throw r.error;
         btn.disabled = false; btn.textContent = lib;
-        const u = V.univ === 'tout' ? 'VN_VO' : V.univ;
+        const u = univ === 'tout' ? 'VN_VO' : univ;
         await envoyerXls(btn, r.data || [], quoi === 'carnet' ? 'carnet_non_livre_' + u + '_' + ymdC(new Date()) + '.xlsx' : 'commandes_BACS_' + u + '_' + a + '-' + String(m).padStart(2, '0') + '.xlsx', quoi === 'carnet' ? 'Carnet non livré' : 'Commandes BACS');
       } catch (x) {
         btn.disabled = false; btn.textContent = lib;
@@ -3920,7 +3923,6 @@ OD.define('performances', {
         m += d; if (m < 1) { m = 12; a--; } if (m > 12) { m = 1; a++; }
         V.a = a; V.m = m; chargeVn = false; charger();
       });
-      on('[data-vn-univ]', 'click', ev => { V.univ = ev.currentTarget.getAttribute('data-vn-univ'); rendre(); });
       on('[data-vn-xls]', 'click', ev => exporterVn(ev.currentTarget, ev.currentTarget.getAttribute('data-vn-xls')));
       on('[data-vn-dep]', 'click', ev => { ev.stopPropagation(); const k = ev.currentTarget.getAttribute('data-vn-dep'); V.dep[k] = ev.currentTarget.getAttribute('aria-expanded') !== 'true'; rendre(); });
     }
@@ -4013,7 +4015,7 @@ OD.define('performances', {
         + '<button type="button" class="cg-btn" data-vf-mois="1" aria-label="Mois suivant">›</button>'
         + '<span class="pl-lbl">Véhicules comptés</span><div class="pl-seg">'
         + REGLES_VF.map(x => '<button type="button" class="' + (F.regle === x[0] ? 'on' : '') + '" data-vf-regle="' + x[0] + '" title="' + e(x[2]) + '">' + x[1] + '</button>').join('') + '</div>'
-        + '<span class="cg-outils"><button type="button" class="cg-btn" data-vf-xls>⇩ Excel</button></span></div>';
+        + '<span class="cg-outils"><button type="button" class="cg-btn" data-vf-xls title="Le tableau ci-dessous, au format du suivi de facturation VO">⇩ Excel · facturation</button><button type="button" class="cg-btn" data-vf-cmd title="Commandes BACS VO du mois, avec livraison souhaitée">⇩ Excel · commandes VO du mois</button></span></div>';
       if (toast) h += '<div class="cg-toast">' + toast + '</div>';
       if (!chargeVf) return h + '<div class="pl-vide">Chargement de la facturation VO…</div>';
       if (erreurVf) return h + '<div class="pl-vide err">La facturation VO n\'a pas pu être chargée : ' + e(erreurVf) + '</div>';
@@ -4073,6 +4075,7 @@ OD.define('performances', {
       });
       on('[data-vf-regle]', 'click', ev => { F.regle = ev.currentTarget.getAttribute('data-vf-regle'); chargeVf = false; charger(); });
       on('[data-vf-xls]', 'click', ev => exportVoFact(ev.currentTarget));
+      on('[data-vf-cmd]', 'click', ev => exporterVn(ev.currentTarget, 'mois', 'VO', moisVf()));
       on('[data-vf-dep]', 'click', ev => { ev.stopPropagation(); const k = ev.currentTarget.getAttribute('data-vf-dep'); F.dep[k] = ev.currentTarget.getAttribute('aria-expanded') !== 'true'; rendre(); });
     }
 
