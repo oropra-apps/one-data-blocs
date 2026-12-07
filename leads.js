@@ -360,6 +360,11 @@
     function nouveau(l) { return ouvert(l) && !l.contacte && !l.ct.length; }
     // « À solder » : contacté sans suite depuis plus de 14 jours. Rangé à part, hors retards et hors « Tous ».
     function aSolder(l) { return ouvert(l) && l.aSolder; }
+    function raisonSolder(l) {
+      if (l.st === 'a-rappeler') return 'rappel promis le ' + jm(l.ech) + ' non fait';
+      if (l.st === 'rdv') return 'rendez-vous du ' + jm(l.ech) + ' sans compte rendu';
+      return 'contacté, aucune suite décidée';
+    }
     function actif(l) { return ouvert(l) && !l.aSolder; }
     function relance(l) { return l.st === 'a-traiter' && !l.aSolder && (l.contacte || l.ct.length > 0); }
     function retard(l) { return actif(l) && l.ech && l.ech < maintenant(); }
@@ -394,7 +399,7 @@
     function statut(st) { return '<span class="od-statut od-statut--' + st + '">' + LIB[st] + '</span>'; }
     function delai(l, ref) {
       ref = ref || maintenant();
-      if (l.aSolder && ouvert(l)) return '<span class="od-delai od-delai--solder" title="Contacté sans suite depuis plus de 14 jours">À solder</span>';
+      if (l.aSolder && ouvert(l)) return '<span class="od-delai od-delai--solder" title="' + esc(raisonSolder(l)) + ' : relancez ou clôturez">À solder</span>';
       if (!l.ech || !ouvert(l)) return '<span class="od-delai od-delai--aucun">—</span>';
       var min = (l.ech - ref) / 60000;
       if (min < 0) return '<span class="od-delai od-delai--retard">' + ico('horloge') + 'En retard · ' + duree(-min) + '</span>';
@@ -410,7 +415,7 @@
     function sous(l) {
       var bits = [l.univers + (l.pro ? ' · Société' : ''), l.origine];
       if (l.vehicule) bits.push(l.vehicule);
-      if (l.aSolder) bits.push(l.st === 'a-rappeler' ? 'rappel promis le ' + jm(l.ech) + ' non fait : à solder' : 'contacté le ' + jm(l.cree) + ', sans suite : à solder');
+      if (l.aSolder) bits.push(raisonSolder(l) + ' : à solder');
       else if (l.st === 'a-traiter' && relance(l)) bits.push(l.ct.length ? 'dernier contact ' + court(l.ct[l.ct.length - 1].q) + ', suite à décider' : 'contacté, suite à décider');
       else if (l.st === 'rdv' && l.rdvPasse) bits.push('rendez-vous passé, compte rendu à faire');
       else bits.push('reçu ' + court(l.cree));
@@ -436,6 +441,7 @@
         + '<div class="liste-mobile">' + arr.map(carte).join('') + '</div>';
     }
     function puces() {
+      if (S.filtre === 'a-solder' && !L().filter(aSolder).length) S.filtre = 'tous';
       return '<div class="od-puces" role="group" aria-label="Filtrer">' + FILTRES.map(function (f) {
         var n = L().filter(f[2]).length;
         if ((f[0] === 'retard' || f[0] === 'a-solder') && !n) return '';
@@ -509,7 +515,7 @@
       var chef = S.vue === 'chef', vsel = chef && S.vend ? (M.E.filter(function (x) { return x.idUser === S.vend; })[0] || {}).vendeur : null;
       return entete(chef ? (vsel ? 'Leads de ' + vsel : 'Leads de l\'équipe') : 'Mes leads', (chef ? plural(equipeStats().length, 'vendeur') : M.nom) + ' · ' + nomSites() + ' · 60 derniers jours')
         + (chef ? tableEquipe() : '')
-        + '<p class="resume">Maintenant : <b>' + plural(t, 'nouveau lead', 'nouveaux leads') + '</b> à appeler, <b>' + plural(rl, 'relance') + '</b> à décider, <b>' + r + ' en retard</b>, <b>' + plural(rv, 'rendez-vous', 'rendez-vous') + '</b>' + (L().filter(aSolder).length ? ', et <b>' + L().filter(aSolder).length + ' à solder</b> (contactés sans suite depuis plus de 14 jours)' : '') + '.</p>'
+        + '<p class="resume">Maintenant : <b>' + plural(t, 'nouveau lead', 'nouveaux leads') + '</b> à appeler, <b>' + plural(rl, 'relance') + '</b> à décider, <b>' + r + ' en retard</b>, <b>' + plural(rv, 'rendez-vous', 'rendez-vous') + '</b>' + (L().filter(aSolder).length ? ', et <b>' + L().filter(aSolder).length + ' à solder</b> (leads sans suite en cours : relancez ou clôturez)' : '') + '.</p>'
         + '<div class="barre-liste">' + puces() + '<div class="legende-ct"><span><span class="ct-nouveau">Nouveau</span> jamais contacté</span><span><i class="ct-d ct-j"></i>joint</span><span><i class="ct-d ct-n"></i>pas joint</span><span><i class="ct-d ct-m"></i>message</span></div></div>'
         + liste(arr, 'Aucun lead dans ce filtre.');
     }
@@ -543,9 +549,9 @@
         return '<tr class="eq-l' + (sel ? ' eq-l--sel' : '') + (tous ? ' eq-l--tous' : '') + '" data-a="vend" data-v="' + (tous ? '' : esc(v.id)) + '" tabindex="0" role="button" aria-pressed="' + sel + '">'
           + '<th scope="row">' + esc(tous ? 'Toute l\'équipe' : v.nom) + (!tous && v.id === String(M.moi) ? ' <small>(vous)</small>' : '') + '</th>'
           + '<td>' + nb(v.ouverts, 'ouverts', vid) + '</td><td>' + nb(v.nouveaux, 'nouveaux', vid) + '</td><td>' + nb(v.relances, 'a-traiter', vid) + '</td><td>' + nb(v.rappels, 'a-rappeler', vid) + '</td><td>' + nb(v.rdv, 'rdv', vid) + '</td>'
-          + '<td>' + nb(v.retard, 'retard', vid) + '</td><td>' + nb(v.solder, 'a-solder', vid) + '</td><td>' + nb(v.gagnes, 'gagne', vid) + '</td><td>' + nb(v.perdus, 'perdu', vid) + '</td></tr>';
+          + '<td>' + nb(v.retard, 'retard', vid) + '</td>' + (T.solder ? '<td>' + nb(v.solder, 'a-solder', vid) + '</td>' : '') + '<td>' + nb(v.gagnes, 'gagne', vid) + '</td><td>' + nb(v.perdus, 'perdu', vid) + '</td></tr>';
       };
-      return '<div class="od-carte eq"><div class="eq-defil"><table class="eq-t"><thead><tr><th scope="col">Vendeur</th><th scope="col">Ouverts</th><th scope="col">Nouveaux</th><th scope="col">À relancer</th><th scope="col">À rappeler</th><th scope="col">Rendez-vous</th><th scope="col">En retard</th><th scope="col">À solder</th><th scope="col">Gagnés</th><th scope="col">Perdus</th></tr></thead><tbody>'
+      return '<div class="od-carte eq"><div class="eq-defil"><table class="eq-t"><thead><tr><th scope="col">Vendeur</th><th scope="col">Ouverts</th><th scope="col">Nouveaux</th><th scope="col">À relancer</th><th scope="col">À rappeler</th><th scope="col">Rendez-vous</th><th scope="col">En retard</th>' + (T.solder ? '<th scope="col">À solder</th>' : '') + '<th scope="col">Gagnés</th><th scope="col">Perdus</th></tr></thead><tbody>'
         + ligneE(T, true) + V.map(function (v) { return ligneE(v, false); }).join('') + '</tbody></table></div>'
         + '<p class="eq-aide">Cliquez un vendeur pour ne voir que ses leads, ou un chiffre pour voir ces leads-là. Vous agissez sur vos propres leads ; ceux de l\'équipe s\'ouvrent en lecture.</p></div>';
     }
@@ -713,7 +719,7 @@
         + '</div>';
     }
     function bandeau(l) {
-      if (aSolder(l)) return '<div class="od-bandeau od-bandeau--solder">' + ico('horloge') + ' ' + (l.st === 'a-rappeler' ? 'À SOLDER : RAPPEL PROMIS LE ' + jm(l.ech).toUpperCase() + ' ET NON FAIT, LEAD DE PLUS DE 14 JOURS.' : 'À SOLDER : CONTACTÉ SANS SUITE DEPUIS PLUS DE 14 JOURS.') + ' RELANCEZ OU CLÔTUREZ.</div>';
+      if (aSolder(l)) return '<div class="od-bandeau od-bandeau--solder">' + ico('horloge') + ' À SOLDER : ' + raisonSolder(l).toUpperCase() + '. RELANCEZ OU CLÔTUREZ.</div>';
       var n = maintenant(), r = retard(l), bientot = ouvert(l) && l.ech && !r && (l.ech - n) < 2 * 3600000;
       if (r) return '<div class="od-bandeau od-bandeau--retard">' + ico('horloge') + ' ' + (l.st === 'rdv' ? 'RENDEZ-VOUS PASSÉ' : l.st === 'a-rappeler' ? 'RAPPEL EN RETARD' : relance(l) ? 'SUITE NON DÉCIDÉE' : 'PREMIER APPEL EN RETARD') + ' DE ' + duree((n - l.ech) / 60000).toUpperCase() + '</div>';
       if (bientot) return '<div class="od-bandeau od-bandeau--bientot">' + ico('horloge') + ' À FAIRE DANS ' + duree((l.ech - n) / 60000).toUpperCase() + '</div>';
