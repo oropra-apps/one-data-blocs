@@ -1,5 +1,10 @@
 // ============================================================================
-//  SITE BUS — module One Data (OD.define)  v3
+//  SITE BUS — module One Data (OD.define)  v4
+//
+//  v4 (07/12/2026) : la DIRECTION DE GROUPE (rôle 8) et les administrateurs
+//  (rôle 1) arrivent sur « Tout mon périmètre », plus sur le site de leur
+//  fiche (Arcueil pour la plupart) : leurs écrans s'ouvrent au niveau groupe.
+//  Les autres rôles gardent la règle d'avant (le site de leur fiche).
 //
 //  Ex-bloc on-app-load n°2. Devenu un module app-level : ancre masquée dans le
 //  header partagé, monté par le loader et PERSISTANT (jamais re-monté).
@@ -230,6 +235,12 @@ OD.define('site-bus', {
     s.booted = true;
     const me = getConnectedUser();
     let target = null;
+    // v4 : direction de groupe et administrateurs -> tout le périmètre.
+    if ([1, 8].indexOf(Number(me.ID_Role != null ? me.ID_Role : me.id_role)) >= 0) {
+      try { await loadPerimeter(Number(me.ID_User)); } catch (e) { console.error('[site-bus] perimeter', e); }
+      await adoptPerimetre({ level: 'all', key: null }, 'boot');
+      return;
+    }
     try {
       const sites = await loadPerimeter(Number(me.ID_User));
       if (sites.length) {
