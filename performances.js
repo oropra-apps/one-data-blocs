@@ -1,5 +1,8 @@
 // ============================================================================
 //  PERFORMANCES ÉQUIPE — module One Data (OD.define)  v1
+//  v53 (07/12/2026) : Commandes — flèches ‹ › de part et d'autre de la période :
+//    un clic passe au mois entier précédent ou suivant (mois en cours jusqu'à
+//    aujourd'hui ; pas de mois futur).
 //  v52 (07/12/2026) : Facturation — le choix VN / VO / Toutes à côté des exports
 //    passait pour un filtre de l'écran : il disparaît. L'onglet VN exporte les
 //    commandes VN, l'onglet VO a son propre export des commandes BACS VO du mois.
@@ -947,6 +950,8 @@ OD.define('performances', {
 #perf-root .pf-range:hover { border-color:#2a5ea9; }
 #perf-root .pf-range:disabled { opacity:.6; cursor:default; }
 #perf-root .pf-range-car { font-size:10px; color:#888780; }
+#perf-root .pf-mois { background:#fff; border:1px solid #ece9e1; border-radius:8px; width:28px; height:30px; font-family:inherit; font-size:15px; font-weight:800; color:#2a5ea9; cursor:pointer; line-height:1; padding:0; }
+#perf-root .pf-mois:hover { border-color:#2a5ea9; background:#f5f8fc; }
 #perf-root .pf-toggle { display:flex; border:1px solid var(--blue-lt); border-radius:6px; overflow:hidden; }
 #perf-root .pf-toggle button { padding:5px 12px; font-size:11px; border:none; cursor:pointer; background:#fff; color:var(--blue-dk); font-family:inherit; }
 #perf-root .pf-toggle button.active { background:var(--blue-dk); color:#fff; }
@@ -1444,7 +1449,10 @@ OD.define('performances', {
     const curFin = getPeriode('fin');
     html += '<div class="pf-bar">';
     html += '<span class="pf-label">Période</span>';
+    // v53 : flèches mois précédent / suivant, comme dans Facturation.
+    html += '<button type="button" class="pf-mois" data-pf-mois="-1" aria-label="Mois précédent" title="Mois précédent">‹</button>';
     html += '<button type="button" class="pf-range" id="pf-range">📅 ' + esc(periodResume(curDeb, curFin)) + ' <span class="pf-range-car">▾</span></button>';
+    html += '<button type="button" class="pf-mois" data-pf-mois="1" aria-label="Mois suivant" title="Mois suivant">›</button>';
     html += '<span class="pf-sep"></span>';
     html += '<span class="pf-label">Type</span>';
     html += '<div class="pf-toggle">';
@@ -2481,6 +2489,17 @@ OD.define('performances', {
     if (!root) return;
     const rangeBtn = root.querySelector('#pf-range');
     if (rangeBtn) rangeBtn.addEventListener('click', () => openRangePickerPf(rangeBtn));
+    // v53 : un clic décale d'un mois entier (le mois en cours s'arrête à aujourd'hui).
+    root.querySelectorAll('[data-pf-mois]').forEach(b => b.addEventListener('click', () => {
+      const cur = String(getPeriode('deb') || '').slice(0, 10);
+      const base = cur ? new Date(cur + 'T12:00:00') : new Date();
+      const d0 = new Date(base.getFullYear(), base.getMonth() + Number(b.getAttribute('data-pf-mois')), 1, 12);
+      const auj = new Date(); auj.setHours(12, 0, 0, 0);
+      if (d0 > auj) return;
+      let d1 = new Date(d0.getFullYear(), d0.getMonth() + 1, 0, 12);
+      if (d1 > auj) d1 = auj;
+      applyPeriodPf(ymd(d0), ymd(d1));
+    }));
     root.querySelectorAll('[data-vnvo]').forEach(b => b.addEventListener('click', () => { state.vnvo = b.getAttribute('data-vnvo'); render(); }));
     root.querySelectorAll('[data-vuetc]').forEach(b => b.addEventListener('click', () => { state.vueTC = b.getAttribute('data-vuetc'); render(); }));
     root.querySelectorAll('[data-seg]').forEach(b => b.addEventListener('click', () => { state.segment = b.getAttribute('data-seg'); render(); }));
