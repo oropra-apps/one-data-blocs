@@ -1,5 +1,24 @@
 // ============================================================================
 //  PERFORMANCES ÉQUIPE — module One Data (OD.define)  v1
+//  v50 (07/12/2026) : Contrôle de gestion › « Commandes et livraisons VN »
+//    (demande de Nadia Atlas). Par mois : commandes VN BACS (règle de
+//    Performances) contre l'objectif VN, livraisons = AMC Toyota contre
+//    l'objectif AMC de la concession, RESTE À FAIRE des deux, et carnet
+//    transmis non livré (livrable dans le mois, en retard, total) pour
+//    couvrir le reste à faire. Périmètre dépliable marque › affaire › site ›
+//    vendeur. Export Excel des commandes BACS (VN, VO ou toutes) avec date
+//    de livraison souhaitée, date limite, date et code AMC, ou du carnet non
+//    livré. SQL : cg_vn_suivi, cg_commandes_export.
+//  v49 (03/12/2026) : Contrôle de gestion — PÉRIMÈTRE DÉPLIABLE comme le
+//    dashboard direction groupe. Suivi facturation VoP : groupe › marque ›
+//    affaire › site › vendeur (vendeur DBS rapproché du compte One Data par
+//    son nom, objectif VO individuel quand il existe ; un clic sur un vendeur
+//    filtre les factures). Primes constructeur : concession › site › vendeur ;
+//    les montants officiels Toyota (mois, ajustement trimestriel, CO2) sont
+//    répartis au prorata des véhicules éligibles (AMC éligibles VN, labels et
+//    TIS VO) selon le bon de commande du VIN ; APV et reliquats restent en
+//    « non réparti » sous la concession. SQL : cg_primes_perimetre, cg_vop.
+//    Onglet Primes ouvert à Nadia et Vethaahini (visible_pour).
 //  v48 (02/12/2026) : Primes constructeur — barèmes Toyota saisis par année
 //    (od_bronze.prime_bareme, cg_primes_bareme_enregistrer / _copier), potentiel
 //    et captation (palier maximum × volume réel), AMC VN inéligibles valorisés,
@@ -3251,7 +3270,7 @@ OD.define('performances', {
     };
     G.sel = G.sel instanceof Set ? G.sel : new Set();
     let data = null, charge = false, erreur = null, jeton = 0, toast = '';
-    const compteurs = { stock_dbs: null, financement: null, vop: null, primes: null };
+    const compteurs = { stock_dbs: null, financement: null, vop: null, primes: null, vn: null };
     G.cat = G.cat || 'VoP';
     let listeClasses = null, listeOuverte = false;
     injecterCssControle();
@@ -3294,6 +3313,7 @@ OD.define('performances', {
       const t = ++jeton; if (!silencieux) { charge = false; erreur = null; rendre(); }
       if (G.ctl === 'primes' && primesOk === false) G.ctl = 'stock_dbs';
       if (G.ctl === 'primes') return chargerPrimes(t);
+      if (G.ctl === 'vn') return chargerVn(t);
       const [d, f] = periode();
       try {
         const r = G.ctl === 'vop'
@@ -3303,7 +3323,7 @@ OD.define('performances', {
         if (r.error) throw r.error;
         data = r.data || {}; charge = true;
         compteurs[G.ctl] = G.ctl === 'vop' ? (data.synthese || {}).vop : (data.synthese || {}).anomalies;
-        compterPrimes();
+        compterPrimes(); compterVn();
         ['stock_dbs', 'financement', 'vop'].filter(c => c !== G.ctl && compteurs[c] == null).forEach(c => {
           const q = c === 'vop' ? sb.rpc('cg_vop', { p_deb: d, p_fin: f, p_sites: null })
                                 : sb.rpc('cg_lire', { p_controle: c, p_deb: d, p_fin: f, p_sites: null, p_etat: 'ouvertes' });
@@ -3452,6 +3472,7 @@ OD.define('performances', {
       return (data && data.lignes || []).filter(l => {
         if (G.cat && G.cat !== 'tout' && l.cat !== G.cat) return false;
         if (G.site != null && String(l.id_site) !== String(G.site)) return false;
+        if (G.vend && String(l.vendeur || '(sans vendeur)') !== G.vend) return false;
         if (q && [l.client, l.utilisateur, l.vin, l.vendeur, l.site, l.num, l.desig].join(' ').toLowerCase().indexOf(q) < 0) return false;
         return true;
       });
@@ -3477,16 +3498,18 @@ OD.define('performances', {
       while (x <= fin) { if (x.getDay() !== 0) n++; x.setDate(x.getDate() + 1); }
       return n;
     }
-    function objectifVop(idSite) {
+    function objectifVop(idSite, idUser) {
       const [d, f] = periode();
+      const sitesOk = idSite == null ? null : (Array.isArray(idSite) ? idSite : [idSite]).map(String);
       const D = new Date(d + 'T12:00:00'); let F = new Date(f + 'T12:00:00');
       const auj = new Date(); auj.setHours(12, 0, 0, 0);
       // Une période qui s'arrête aujourd'hui court jusqu'à la fin du mois :
       // l'objectif du mois en cours compte en entier, avec le repère de rythme.
       if (F >= auj) F = new Date(auj.getFullYear(), auj.getMonth() + 1, 0, 12);
       let obj = 0, attendu = 0;
-      (data.objectifs || []).forEach(o => {
-        if (idSite != null && String(o.id_site) !== String(idSite)) return;
+      ((idUser != null ? data.objectifs_vendeurs : data.objectifs) || []).forEach(o => {
+        if (sitesOk && sitesOk.indexOf(String(o.id_site)) < 0) return;
+        if (idUser != null && String(o.id_user) !== String(idUser)) return;
         const [y, m] = o.mois.split('-').map(Number);
         const m0 = new Date(y, m - 1, 1, 12), m1 = new Date(y, m, 0, 12);
         const a = m0 < D ? D : m0, z = m1 > F ? F : m1;
@@ -3510,6 +3533,72 @@ OD.define('performances', {
       if (!(O.obj > 0)) return '<span class="pl-na">—</span>';
       const ref = O.pr < 1 ? O.attendu : O.obj, e0 = v - ref;
       return '<b class="' + (e0 < 0 ? 'cg-rouge' : 'cg-vert') + '">' + (e0 > 0 ? '+' : e0 < 0 ? '−' : '') + Math.abs(e0).toLocaleString('fr-FR') + '</b>';
+    }
+
+    // ---- v49 : PÉRIMÈTRE DÉPLIABLE du suivi VoP -----------------------------
+    //  Même logique que le dashboard direction groupe : un échelon qui n'offre
+    //  qu'un choix est sauté (une seule marque, une affaire d'un seul site). Le
+    //  chevron déplie ; un clic sur un site ou un vendeur filtre la page.
+    G.dep = G.dep || {};
+    function arbreVop() {
+      const sites = (data.sites || []).filter(x => x.total > 0);
+      const vend = data.vendeurs || [];
+      const R = new Map();
+      sites.forEach(x => {
+        const rk = x.reseau || '—', ak = x.id_affaire != null ? String(x.id_affaire) : (x.affaire || '—');
+        if (!R.has(rk)) R.set(rk, { lv: 'reseau', k: 'r:' + rk, lab: rk === '—' ? 'Sans marque' : propre(rk), aff: new Map() });
+        const M = R.get(rk);
+        if (!M.aff.has(ak)) M.aff.set(ak, { lv: 'affaire', k: 'a:' + rk + '|' + ak, lab: propre(x.affaire) || 'Sans affaire', sites: [] });
+        M.aff.get(ak).sites.push(x);
+      });
+      const feuille = (x, sub) => ({
+        lv: 'site', k: 's:' + x.id_site, lab: propre(x.site) || 'Site non rattaché', sub: sub || '', site: x,
+        ids: [x.id_site],
+        enfants: vend.filter(v => String(v.id_site) === String(x.id_site) && v.total > 0)
+          .map(v => ({ lv: 'vendeur', k: 'v:' + x.id_site + '|' + v.vendeur, lab: propre(v.vendeur), sub: v.id_user == null ? 'vendeur DBS sans compte One Data' : '', v: v, ids: [x.id_site], enfants: [] }))
+      });
+      const marques = [...R.values()].map(M => {
+        const aff = [...M.aff.values()].map(A => A.sites.length === 1
+          ? feuille(A.sites[0], A.lab)
+          : { lv: 'affaire', k: A.k, lab: A.lab, sub: A.sites.length + ' sites', ids: A.sites.map(x => x.id_site), enfants: A.sites.map(x => feuille(x, '')) });
+        return { lv: 'reseau', k: M.k, lab: M.lab, sub: aff.length + (aff.length > 1 ? ' affaires' : ' affaire'), ids: [].concat(...aff.map(a => a.ids)), enfants: aff };
+      });
+      const enfants = marques.length === 1 ? marques[0].enfants : marques;
+      return { lv: 'all', k: 'all', lab: 'Tout le groupe', sub: sites.length + ' sites', ids: null, enfants };
+    }
+    function statsVop(n) {
+      const o = { vop: 0, ca: 0, vom: 0, casse: 0, groupe: 0, total: 0 };
+      const ajout = x => { o.vop += x.vop || 0; o.ca += Number(x.ca_vop || 0); o.vom += x.vom || 0; o.casse += x.casse || 0; o.groupe += x.groupe || 0; o.total += x.total || 0; };
+      if (n.lv === 'vendeur') ajout(n.v);
+      else (data.sites || []).filter(x => n.ids == null || n.ids.map(String).indexOf(String(x.id_site)) >= 0).forEach(ajout);
+      o.O = n.lv === 'vendeur' ? (n.v.id_user != null ? objectifVop(n.v.id_site, n.v.id_user) : { obj: 0, attendu: 0, pr: 1 })
+        : objectifVop(n.ids);
+      return o;
+    }
+    function perimetreVop() {
+      const racine = arbreVop();
+      let h = '';
+      const ligne = (n, prof) => {
+        const st = statsVop(n), pli = n.enfants.length > 0;
+        const ouv = pli && (n.lv === 'all' || n.lv === 'reseau' ? G.dep[n.k] !== false : G.dep[n.k] === true);
+        const actif = (n.lv === 'site' && G.site != null && String(G.site) === String(n.site.id_site) && !G.vend)
+          || (n.lv === 'vendeur' && G.vend === n.v.vendeur && String(G.site) === String(n.v.id_site));
+        const attr = n.lv === 'site' && n.site.id_site != null ? ' data-cg-site="' + e(n.site.id_site) + '" data-cg-sitelib="' + e(n.lab) + '"'
+          : n.lv === 'vendeur' && n.v.id_site != null ? ' data-cg-vend="' + e(n.v.vendeur) + '" data-cg-vsite="' + e(n.v.id_site) + '" data-cg-vsitelib="' + e(propre(n.v.site)) + '"' : '';
+        h += '<tr class="cg-per p' + Math.min(prof, 4) + (attr ? ' cg-row' : '') + (actif ? ' on' : '') + (n.lv === 'all' ? ' pr-tot' : '') + '"' + attr + '>'
+          + '<td class="l"><div class="cg-noeud" style="padding-left:' + (prof * 18) + 'px">'
+          + (pli ? '<button type="button" class="cg-chev" data-cg-dep="' + e(n.k) + '" aria-expanded="' + ouv + '" aria-label="' + (ouv ? 'Replier ' : 'Déplier ') + e(n.lab) + '">' + (ouv ? '▾' : '▸') + '</button>' : '<span class="cg-chev vide"></span>')
+          + '<span><b>' + e(n.lab) + '</b>' + (n.sub ? ' <small>' + e(n.sub) + '</small>' : '') + '</span></div></td>'
+          + '<td class="l">' + (st.O.obj > 0 ? barreObj(st.vop, st.O.obj, st.O.pr) : '<b>' + st.vop.toLocaleString('fr-FR') + '</b> <span class="pl-na">· pas d\'objectif</span>') + '</td>'
+          + '<td>' + ecartRythme(st.vop, st.O) + '</td><td>' + eur(st.ca) + '</td>'
+          + '<td>' + (st.vom || '<span class="pl-na">0</span>') + '</td><td>' + (st.casse || '<span class="pl-na">0</span>') + '</td><td>' + (st.groupe || '<span class="pl-na">0</span>') + '</td>'
+          + '<td>' + pctTxt(st.vop, st.total) + '</td></tr>';
+        if (ouv) n.enfants.map(x => ({ x, v: statsVop(x).vop })).sort((a, b) => (b.v - a.v) || String(a.x.lab).localeCompare(String(b.x.lab), 'fr')).forEach(z => ligne(z.x, prof + 1));
+      };
+      ligne(racine, 0);
+      return carte('Par périmètre', 'Le chevron déplie marques, affaires, sites puis vendeurs. Un clic sur un site ou un vendeur filtre les factures ; recliquez pour revenir au groupe. Objectif d\'un vendeur : son objectif individuel de commandes VO, quand son nom DBS correspond à un compte One Data.',
+        '<div class="pl-tw"><table class="pl-t cg-sites cg-pert"><thead><tr><th class="l">Périmètre</th><th class="l">VoP / objectif VO</th><th>Écart au rythme</th><th>CA VoP HT</th><th>VoM</th><th>Casse</th><th>Inter-groupe</th><th>Part VoP</th></tr></thead><tbody>'
+        + h + '</tbody></table></div>');
     }
     function rendreVop() {
       const [d, f] = periode();
@@ -3568,24 +3657,8 @@ OD.define('performances', {
           + '</tbody></table></div>');
       }
 
-      // Par site
-      const sites = (data.sites || []).slice().sort((a, b) => b.vop - a.vop);
-      h += carte('Par site', 'Cliquez un site pour filtrer les vendeurs et les factures, recliquez-le pour revenir à tout le groupe.',
-        '<div class="pl-tw"><table class="pl-t cg-sites"><thead><tr><th>Site</th><th class="l">VoP / objectif VO</th><th>Écart au rythme</th><th>CA VoP HT</th><th>VoM</th><th>Casse</th><th>Inter-groupe</th><th>Part VoP</th></tr></thead><tbody>'
-        + sites.map(s0 => {
-            const on = G.site != null && String(G.site) === String(s0.id_site);
-            const O = objectifVop(s0.id_site);
-            return '<tr class="cg-row' + (on ? ' on' : '') + '" data-cg-site="' + e(s0.id_site) + '" data-cg-sitelib="' + e(propre(s0.site)) + '"><td class="l">' + e(propre(s0.site) || 'Site non rattaché') + ' <small>' + e(propre(s0.affaire) || '') + '</small></td>'
-              + '<td class="l">' + (O.obj > 0 ? barreObj(s0.vop, O.obj, O.pr) : '<b>' + s0.vop + '</b> <span class="pl-na">· pas d\'objectif</span>') + '</td><td>' + ecartRythme(s0.vop, O) + '</td><td>' + eur(s0.ca_vop) + '</td><td>' + (s0.vom || '<span class="pl-na">0</span>') + '</td><td>' + (s0.casse || '<span class="pl-na">0</span>') + '</td><td>' + (s0.groupe || '<span class="pl-na">0</span>') + '</td>'
-              + '<td>' + pctTxt(s0.vop, s0.total) + '</td></tr>';
-          }).join('') + '</tbody></table></div>');
-
-      // Par vendeur
-      const vend = (data.vendeurs || []).filter(v => G.site == null || String(v.id_site) === String(G.site)).filter(v => v.vop > 0).sort((a, b) => b.vop - a.vop);
-      if (vend.length) h += carte('Par vendeur', 'Vendeur porté par la facture DBS' + (G.site != null ? ' · ' + e(G.siteLabel) : '') + '.',
-        '<div class="pl-tw cg-tw" style="max-height:360px"><table class="pl-t"><thead><tr><th>Vendeur</th><th>Site</th><th>VoP</th><th>CA VoP HT</th><th>Autres VO</th></tr></thead><tbody>'
-        + vend.map(v => '<tr><td class="l">' + e(propre(v.vendeur)) + '</td><td>' + e(propre(v.site) || '—') + '</td><td><b>' + v.vop + '</b></td><td>' + eur(v.ca_vop) + '</td><td>' + (v.autres || '<span class="pl-na">0</span>') + '</td></tr>').join('')
-        + '</tbody></table></div>');
+      // v49 : périmètre dépliable (groupe › marque › affaire › site › vendeur)
+      h += perimetreVop();
 
       // Acheteurs pro restés en VoP
       const ac = data.a_classer || [];
@@ -3599,6 +3672,7 @@ OD.define('performances', {
       const rows = filtreesVop();
       const vis = rows.slice(0, G.page);
       const extra = '<div class="cg-selbar">' + (G.site != null ? '<span class="cg-chip">' + e(G.siteLabel || 'Site') + ' <button type="button" data-cg-sitex aria-label="Retirer le filtre">×</button></span>' : '')
+        + (G.vend ? '<span class="cg-chip">' + e(propre(G.vend)) + ' <button type="button" data-cg-vendx aria-label="Retirer le filtre vendeur">×</button></span>' : '')
         + '<span class="cg-nsel">' + rows.length + ' facture' + (rows.length > 1 ? 's' : '') + '</span></div>';
       let t = '';
       if (!rows.length) t = '<div class="pl-vide">Aucune facture avec ces filtres.</div>';
@@ -3632,6 +3706,190 @@ OD.define('performances', {
       return h;
     }
 
+
+    // ---- v50 : COMMANDES ET LIVRAISONS VN ------------------------------------
+    //  Commandes : BDC BACS nets de l'univers VN (règle de Performances).
+    //  Livraisons : AMC Toyota (portail Suivi Performance Commerciale), objectif
+    //  AMC de la concession ; sous la concession, AMC rattachées au bon de
+    //  commande (site et vendeur). Reste à faire = objectif − réalisé.
+    //  Carnet : transmis à Toyota, sans AMC, non facturé dans le DMS.
+    const V = G.vn = G.vn || { a: null, m: null, univ: 'VN', dep: {} };
+    let dataVn = null, chargeVn = false, erreurVn = null;
+    const MOIS_L = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre'];
+    function moisVn() { const n = new Date(); return [V.a || n.getFullYear(), V.m || n.getMonth() + 1]; }
+    async function chargerVn(t) {
+      const [a, m] = moisVn();
+      try {
+        const r = await sb.rpc('cg_vn_suivi', { p_annee: a, p_mois: m });
+        if (t !== jeton) return;
+        if (r.error) throw r.error;
+        dataVn = r.data || {}; chargeVn = true; erreurVn = null;
+        const T = totVn(null);
+        if (a === new Date().getFullYear() && m === new Date().getMonth() + 1) compteurs.vn = T.cdes.toLocaleString('fr-FR') + ' cdes';
+      } catch (x) { if (t !== jeton) return; erreurVn = (x && x.message) || String(x); chargeVn = true; }
+      charge = true; rendre();
+    }
+    function compterVn() {
+      if (compteurs.vn != null) return;
+      const n = new Date();
+      sb.rpc('cg_vn_suivi', { p_annee: n.getFullYear(), p_mois: n.getMonth() + 1 }).then(x => {
+        if (x.error || !x.data) return;
+        const c = (x.data.lignes || []).reduce((s0, l) => s0 + Number(l.cdes || 0), 0);
+        compteurs.vn = c.toLocaleString('fr-FR') + ' cdes'; rendre();
+      }).catch(() => {});
+    }
+    // Prorata du mois en jours ouvrés (lundi-samedi) : 1 pour un mois terminé.
+    function prorataVn() {
+      const [a, m] = moisVn();
+      const m0 = new Date(a, m - 1, 1, 12), m1 = new Date(a, m, 0, 12), auj = new Date(); auj.setHours(12, 0, 0, 0);
+      if (auj < m0) return { pr: 0, restants: jOuvres(m0, m1), tot: jOuvres(m0, m1) };
+      if (auj > m1) return { pr: 1, restants: 0, tot: jOuvres(m0, m1) };
+      const tot = jOuvres(m0, m1), ec = jOuvres(m0, auj);
+      const dem = new Date(auj); dem.setDate(dem.getDate() + 1);
+      return { pr: tot ? ec / tot : 1, restants: dem <= m1 ? jOuvres(dem, m1) : 0, tot };
+    }
+    const siteVn = id => ((dataVn && dataVn.sites) || []).find(x => String(x.id_site) === String(id)) || {};
+    const vendVn = id => ((dataVn && dataVn.vendeurs) || []).find(x => String(x.id_user) === String(id)) || {};
+    // Agrégat d'une liste de lignes (site × vendeur) ; ids = sites (null = tout), user = un vendeur.
+    function totVn(ids, user) {
+      const o = { cdes: 0, obj: 0, livr: 0, cm: 0, cr: 0, c: 0 };
+      const ok = ids == null ? null : ids.map(String);
+      ((dataVn && dataVn.lignes) || []).forEach(l => {
+        if (ok && ok.indexOf(String(l.id_site)) < 0) return;
+        if (user != null && String(l.id_user) !== String(user)) return;
+        o.cdes += Number(l.cdes || 0); o.obj += Number(l.obj_cdes || 0); o.livr += Number(l.livr || 0);
+        o.cm += Number(l.carnet_mois || 0); o.cr += Number(l.carnet_retard || 0); o.c += Number(l.carnet || 0);
+      });
+      return o;
+    }
+    // AMC officielles Toyota (objectif et réalisé) des affaires listées.
+    function amcVn(affaires) {
+      const C = ((dataVn && dataVn.concessions) || []).filter(c => affaires == null || affaires.map(String).indexOf(String(c.id_affaire)) >= 0);
+      const avec = C.filter(c => c.obj_amc != null || c.amc != null);
+      if (!avec.length) return null;
+      return { obj: avec.reduce((s0, c) => s0 + Number(c.obj_amc || 0), 0), amc: avec.reduce((s0, c) => s0 + Number(c.amc || 0), 0) };
+    }
+    function barreVn(v, o, pr) {
+      if (!(o > 0)) return '<b>' + v.toLocaleString('fr-FR') + '</b> <span class="pl-na">· pas d\'objectif</span>';
+      return barreObj(v, Math.round(o), pr);
+    }
+    function rafVn(v, o, P0) {
+      if (!(o > 0)) return '<span class="pl-na">—</span>';
+      const raf = Math.max(0, Math.round(o) - v);
+      if (!raf) return '<b class="cg-vert">atteint</b>';
+      const attendu = Math.round(o * P0.pr);
+      const cls = P0.pr >= 1 || v < attendu ? 'cg-rouge' : '';
+      return '<b class="' + cls + '">' + raf.toLocaleString('fr-FR') + '</b>' + (P0.restants > 0 ? ' <small>' + (Math.ceil(10 * raf / P0.restants) / 10).toLocaleString('fr-FR') + ' / jour</small>' : '');
+    }
+    function arbreVn() {
+      const L = (dataVn && dataVn.lignes) || [];
+      const ids = [...new Set(L.map(l => String(l.id_site)))];
+      const R = new Map();
+      ids.forEach(id => {
+        const x = siteVn(id), rk = x.reseau || '—', ak = x.id_affaire != null ? String(x.id_affaire) : '—';
+        if (!R.has(rk)) R.set(rk, { lab: rk === '—' ? 'Sans marque' : propre(rk), aff: new Map() });
+        const M = R.get(rk);
+        if (!M.aff.has(ak)) M.aff.set(ak, { lab: propre(x.affaire) || 'Sans affaire', id_affaire: x.id_affaire, sites: [] });
+        M.aff.get(ak).sites.push(id);
+      });
+      const feuille = (id, sub, affaireSeule) => ({
+        lv: 'site', k: 's:' + id, lab: propre(siteVn(id).site) || 'Site ' + id, sub: sub || '', ids: [id],
+        affaires: affaireSeule != null ? [affaireSeule] : null, lexus: String(siteVn(id).reseau || '').toUpperCase() === 'LEXUS',
+        enfants: [...new Set(L.filter(l => String(l.id_site) === id).map(l => String(l.id_user)))]
+          .map(u => ({ lv: 'vendeur', k: 'v:' + id + '|' + u, lab: propre(vendVn(u).nom) || 'Vendeur ' + u, sub: vendVn(u).actif === false ? 'compte inactif' : '', ids: [id], user: u, enfants: [] }))
+      });
+      const marques = [...R.entries()].map(([rk, M]) => {
+        const lexus = String(rk).toUpperCase() === 'LEXUS';
+        const aff = [...M.aff.values()].map(A => {
+          if (A.sites.length === 1) { const f = feuille(A.sites[0], A.lab, A.id_affaire); f.lexus = lexus; return f; }
+          return { lv: 'affaire', k: 'a:' + rk + '|' + A.id_affaire, lab: A.lab, sub: A.sites.length + ' sites', ids: A.sites, affaires: [A.id_affaire], lexus,
+            enfants: A.sites.map(id => { const f = feuille(id, ''); f.lexus = lexus; return f; }) };
+        });
+        return { lv: 'reseau', k: 'r:' + rk, lab: M.lab, sub: aff.length + (aff.length > 1 ? ' affaires' : ' affaire'), lexus,
+          ids: [].concat(...aff.map(a => a.ids)), affaires: [].concat(...aff.map(a => a.affaires || [])), enfants: aff };
+      });
+      const enfants = marques.length === 1 ? marques[0].enfants : marques;
+      return { lv: 'all', k: 'all', lab: 'Tout le groupe', sub: ids.length + ' sites', ids: null, affaires: null, enfants };
+    }
+    function rendreVn() {
+      const [a, m] = moisVn();
+      const P0 = prorataVn();
+      let h = '<div class="pl-bar"><span class="pl-lbl">Mois</span>'
+        + '<button type="button" class="cg-btn" data-vn-mois="-1" aria-label="Mois précédent">‹</button>'
+        + '<b class="cg-vn-mois">' + MOIS_L[m - 1] + ' ' + a + '</b>'
+        + '<button type="button" class="cg-btn" data-vn-mois="1" aria-label="Mois suivant">›</button>'
+        + '<span class="pl-lbl">Export des commandes BACS</span><div class="pl-seg">'
+        + [['VN', 'VN'], ['VO', 'VO'], ['tout', 'Toutes']].map(x => '<button type="button" class="' + (V.univ === x[0] ? 'on' : '') + '" data-vn-univ="' + x[0] + '">' + x[1] + '</button>').join('') + '</div>'
+        + '<span class="cg-outils"><button type="button" class="cg-btn" data-vn-xls="mois">⇩ Commandes du mois</button><button type="button" class="cg-btn" data-vn-xls="carnet">⇩ Carnet non livré</button></span></div>';
+      h += '<div class="pp-regles cg-regle"><b>Les règles :</b> <b>commandes</b> = bons de commande BACS validés, transmis ou clôturés de l\'univers VN (VD/VK compris, sauf ceux des vendeurs VO), comme dans Performances, contre l\'objectif VN de la page Objectifs (particuliers + pro). <b>Livraisons</b> = AMC Toyota du mois, contre l\'objectif AMC de la concession fixé par Toyota. <b>Reste à faire</b> = objectif − réalisé, et ce qu\'il faut faire par jour ouvré restant (lundi-samedi). <b>Carnet</b> = commandes transmises à Toyota, sans AMC et non facturées dans le DMS : « livrable » si la livraison souhaitée tombe au plus tard ce mois-ci.</div>';
+      if (toast) h += '<div class="cg-toast">' + toast + '</div>';
+      if (!chargeVn) return h + '<div class="pl-vide">Chargement des commandes et livraisons…</div>';
+      if (erreurVn) return h + '<div class="pl-vide err">Le suivi n\'a pas pu être chargé : ' + e(erreurVn) + '</div>';
+      const T = totVn(null), A = amcVn(null);
+      const rafC = Math.max(0, Math.round(T.obj) - T.cdes), rafL = A ? Math.max(0, Math.round(A.obj) - A.amc) : null;
+      const parJ = (r) => P0.restants > 0 && r > 0 ? (Math.ceil(10 * r / P0.restants) / 10).toLocaleString('fr-FR') + ' par jour ouvré restant' : (r > 0 ? 'mois terminé' : 'objectif atteint');
+      h += '<div class="pl-tiles">'
+        + tuile('Commandes VN', T.cdes.toLocaleString('fr-FR') + (T.obj > 0 ? ' <small>/ ' + Math.round(T.obj).toLocaleString('fr-FR') + '</small>' : ''), T.obj > 0 ? Math.round(100 * T.cdes / T.obj) + ' % de l\'objectif · attendu à date ' + Math.round(T.obj * P0.pr).toLocaleString('fr-FR') : 'pas d\'objectif saisi pour ce mois', T.obj > 0 ? (T.cdes >= T.obj * P0.pr ? 'ok' : 'warn') : '')
+        + tuile('Reste à faire commandes', T.obj > 0 ? rafC.toLocaleString('fr-FR') : '—', T.obj > 0 ? parJ(rafC) : '', T.obj > 0 ? (rafC ? '' : 'ok') : '')
+        + tuile('Livraisons (AMC Toyota)', A ? A.amc.toLocaleString('fr-FR') + ' <small>/ ' + Math.round(A.obj).toLocaleString('fr-FR') + '</small>' : '—', A && A.obj > 0 ? Math.round(100 * A.amc / A.obj) + ' % de l\'objectif Toyota · attendu à date ' + Math.round(A.obj * P0.pr).toLocaleString('fr-FR') : 'objectif AMC non publié', A && A.obj > 0 ? (A.amc >= A.obj * P0.pr ? 'ok' : 'warn') : '')
+        + tuile('Reste à faire livraisons', rafL == null ? '—' : rafL.toLocaleString('fr-FR'), rafL == null ? '' : parJ(rafL), rafL === 0 ? 'ok' : '')
+        + tuile('Carnet livrable ce mois', T.cm.toLocaleString('fr-FR'), rafL ? (T.cm >= rafL ? 'couvre le reste à faire livraisons' : 'manque ' + (rafL - T.cm).toLocaleString('fr-FR') + ' pour couvrir le reste à faire') : 'livraison souhaitée au plus tard ce mois-ci', rafL ? (T.cm >= rafL ? 'ok' : 'crit') : '')
+        + tuile('Carnet total', T.c.toLocaleString('fr-FR'), T.cr ? T.cr.toLocaleString('fr-FR') + ' en retard sur la livraison souhaitée' : 'aucun retard', T.cr ? 'warn' : '')
+        + '</div>';
+      // Périmètre dépliable
+      const racine = arbreVn();
+      let t = '';
+      const ligne = (n, prof) => {
+        const S = totVn(n.ids, n.user), pli = n.enfants.length > 0;
+        const ouv = pli && (n.lv === 'all' || n.lv === 'reseau' ? V.dep[n.k] !== false : V.dep[n.k] === true);
+        // À la concession et au-dessus : AMC officielles Toyota ; dessous : AMC rattachées aux commandes.
+        const off = (n.lv === 'all' || n.lv === 'reseau' || n.lv === 'affaire' || (n.lv === 'site' && n.affaires)) && !n.lexus ? amcVn(n.affaires) : null;
+        const livr = n.lexus ? null : (off ? off.amc : S.livr);
+        t += '<tr class="cg-per p' + Math.min(prof, 4) + (n.lv === 'all' ? ' pr-tot' : '') + '"><td class="l"><div class="cg-noeud" style="padding-left:' + (prof * 18) + 'px">'
+          + (pli ? '<button type="button" class="cg-chev" data-vn-dep="' + e(n.k) + '" aria-expanded="' + ouv + '" aria-label="' + (ouv ? 'Replier ' : 'Déplier ') + e(n.lab) + '">' + (ouv ? '▾' : '▸') + '</button>' : '<span class="cg-chev vide"></span>')
+          + '<span><b>' + e(n.lab) + '</b>' + (n.sub ? ' <small>' + e(n.sub) + '</small>' : '') + '</span></div></td>'
+          + '<td class="l">' + barreVn(S.cdes, S.obj, P0.pr) + '</td><td>' + rafVn(S.cdes, S.obj, P0) + '</td>'
+          + '<td class="l">' + (livr == null ? '<span class="pl-na">' + (n.lexus ? 'pas d\'AMC Lexus' : '—') + '</span>' : off && off.obj > 0 ? barreObj(livr, Math.round(off.obj), P0.pr) : '<b>' + livr.toLocaleString('fr-FR') + '</b>') + '</td>'
+          + '<td>' + (off && off.obj > 0 ? rafVn(off.amc, off.obj, P0) : '<span class="pl-na">—</span>') + '</td>'
+          + '<td>' + (S.cm || '<span class="pl-na">0</span>') + '</td><td>' + (S.cr ? '<b class="cg-rouge">' + S.cr + '</b>' : '<span class="pl-na">0</span>') + '</td><td>' + (S.c || '<span class="pl-na">0</span>') + '</td></tr>';
+        if (ouv) n.enfants.map(x => ({ x, v: totVn(x.ids, x.user).cdes })).sort((p, q) => (q.v - p.v) || String(p.x.lab).localeCompare(String(q.x.lab), 'fr')).forEach(z => ligne(z.x, prof + 1));
+      };
+      ligne(racine, 0);
+      h += carte('Par périmètre', 'Le chevron déplie marques, affaires, sites puis vendeurs. À la concession, les livraisons sont les AMC officielles de Toyota ; sous la concession, ce sont les AMC rattachées à un bon de commande BACS du site ou du vendeur (leur somme peut être un peu inférieure).',
+        '<div class="pl-tw"><table class="pl-t cg-sites cg-pert"><thead><tr><th class="l">Périmètre</th><th class="l">Commandes / objectif</th><th>Reste à faire cdes</th><th class="l">Livraisons AMC / objectif</th><th>Reste à faire livr.</th><th>Carnet livrable ce mois</th><th>dont en retard</th><th>Carnet total</th></tr></thead><tbody>'
+        + t + '</tbody></table></div>');
+      h += '<p class="pl-note pied">Commandes : BACS. Livraisons et objectifs AMC : portail Toyota « Suivi Performance Commerciale », relevé toutes les heures (dernière mise à jour ' + e(dateFr(dataVn.amc_maj)) + ') ; Lexus n\'est pas couvert. Rythme attendu : ' + (P0.pr < 1 ? Math.round(100 * P0.pr) + ' % du mois écoulé en jours ouvrés' : 'mois terminé') + '.</p>';
+      return h;
+    }
+    async function exporterVn(btn, quoi) {
+      const [a, m] = moisVn();
+      const deb = a + '-' + String(m).padStart(2, '0') + '-01';
+      const fin = ymdC(new Date(a, m, 0, 12));
+      btn.disabled = true; const lib = btn.textContent; btn.textContent = '⇩ Préparation…';
+      try {
+        const r = await sb.rpc('cg_commandes_export', quoi === 'carnet'
+          ? { p_deb: null, p_fin: null, p_univers: V.univ, p_carnet: true }
+          : { p_deb: deb, p_fin: fin, p_univers: V.univ, p_carnet: false });
+        if (r.error) throw r.error;
+        btn.disabled = false; btn.textContent = lib;
+        const u = V.univ === 'tout' ? 'VN_VO' : V.univ;
+        await envoyerXls(btn, r.data || [], quoi === 'carnet' ? 'carnet_non_livre_' + u + '_' + ymdC(new Date()) + '.xlsx' : 'commandes_BACS_' + u + '_' + a + '-' + String(m).padStart(2, '0') + '.xlsx', quoi === 'carnet' ? 'Carnet non livré' : 'Commandes BACS');
+      } catch (x) {
+        btn.disabled = false; btn.textContent = lib;
+        toast = 'L\'export a échoué : ' + e((x && x.message) || x); rendre(); setTimeout(() => { toast = ''; rendre(); }, 6000);
+      }
+    }
+    function lierVn(on) {
+      on('[data-vn-mois]', 'click', ev => {
+        const d = Number(ev.currentTarget.getAttribute('data-vn-mois')); let [a, m] = moisVn();
+        m += d; if (m < 1) { m = 12; a--; } if (m > 12) { m = 1; a++; }
+        V.a = a; V.m = m; chargeVn = false; charger();
+      });
+      on('[data-vn-univ]', 'click', ev => { V.univ = ev.currentTarget.getAttribute('data-vn-univ'); rendre(); });
+      on('[data-vn-xls]', 'click', ev => exporterVn(ev.currentTarget, ev.currentTarget.getAttribute('data-vn-xls')));
+      on('[data-vn-dep]', 'click', ev => { ev.stopPropagation(); const k = ev.currentTarget.getAttribute('data-vn-dep'); V.dep[k] = ev.currentTarget.getAttribute('aria-expanded') !== 'true'; rendre(); });
+    }
+
     // ---- v46-v48 : PRIMES CONSTRUCTEUR (Toyota VN / VO / APV) ----------------
     //  Lues toutes les heures sur le portail Toyota par le robot de la VM. Les
     //  montants sont ceux de Toyota : une ligne « trimestre » porte le total
@@ -3646,6 +3904,8 @@ OD.define('performances', {
       rendre();
     }).catch(() => { primesOk = false; if (G.ctl === 'primes') { G.ctl = 'stock_dbs'; charger(); } });
     const P = G.pr = G.pr || { annee: null, cat: '', ce: null, onglet: '', t: 0, inel: false, q: '', page: 200, ouvert: {} };
+    let dataPer = null;   // v49 : répartition site / vendeur (cg_primes_perimetre)
+    P.dep = P.dep || {};
     let dataPr = null, chargePr = false, erreurPr = null, detPr = null, detCle = '', detErr = null, jetonDet = 0, detEnCours = false;
     const CATS_PR = ['VN', 'VO', 'APV'];
     const LIB_RUB = { VN: 'Prime VN', VO: 'Prime VO', APV: 'Prime APV' };
@@ -3670,9 +3930,11 @@ OD.define('performances', {
 
     async function chargerPrimes(t) {
       try {
-        const r = await sb.rpc('cg_primes', { p_annee: P.annee });
+        const [r, rp] = await Promise.all([sb.rpc('cg_primes', { p_annee: P.annee }), sb.rpc('cg_primes_perimetre', { p_annee: P.annee })]);
         if (t !== jeton) return;
         if (r.error) throw r.error;
+        dataPer = rp && !rp.error ? (rp.data || null) : null;
+        if (rp && rp.error) console.warn('[perf] répartition des primes', rp.error);
         dataPr = r.data || {}; chargePr = true; erreurPr = null;
         if (!P.annee) P.annee = dataPr.annee;
         if (dataPr.annee === new Date().getFullYear()) compteurs.primes = kEur(totalAnnee(null, null));
@@ -3744,7 +4006,7 @@ OD.define('performances', {
     //  Chaque bloc est un « volet » : replié, il reste une ligne vivante (titre,
     //  chiffres clés, mini-histogramme) ; déplié, il montre son tableau. Le
     //  sommaire en tête bascule les volets ; l'état est mémorisé par poste.
-    const VOLETS = [['concessions', 'Par concession'], ['mois', 'Mois par mois'], ['potentiel', 'Potentiel et captation'],
+    const VOLETS = [['concessions', 'Par périmètre'], ['mois', 'Mois par mois'], ['potentiel', 'Potentiel et captation'],
                     ['inelig', 'AMC inéligibles'], ['justif', 'Justificatifs Toyota'], ['baremes', 'Barèmes']];
     const VOL_DEFAUT = { concessions: true, mois: true, potentiel: false, inelig: false, justif: false, baremes: false };
     if (!P.vol) { P.vol = Object.assign({}, VOL_DEFAUT); try { Object.assign(P.vol, JSON.parse(localStorage.getItem('od_primes_volets') || '{}')); } catch (x) {} }
@@ -3823,9 +4085,11 @@ OD.define('performances', {
         const meilleure = C.length ? C[parCe.indexOf(Math.max(...parCe.map(n0)))] : null;
         const mois = [...Array(12).keys()].map(i => (P.cat ? [P.cat] : CATS_PR).reduce((a, c) => { const o = cumul(c, P.ce, l => l.niveau === 'mois' && l.mois === i + 1); return a + n0(o && o.prime); }, 0));
         const mMax = mois.indexOf(Math.max(...mois));
-        h += volet('concessions', (P.cat ? LIB_RUB[P.cat] + ' par concession' : 'Par concession'),
+        h += volet('concessions', (P.cat ? LIB_RUB[P.cat] + ' par concession, site et vendeur' : 'Par concession, site et vendeur'),
           barres(parCe) + '<span class="pr-chip">' + C.length + ' concessions</span>' + (meilleure ? '<span class="pr-chip">n° 1 : ' + e(meilleure.libelle) + '</span>' : ''),
-          () => '<p class="pr-aide">Cliquez une concession pour en voir le détail, recliquez-la pour revenir au groupe. Le % de l\'année porte sur les mois clos.</p>' + tableConcessions());
+          () => '<p class="pr-aide">Le chevron déplie une concession en <b>sites</b> puis en <b>vendeurs</b> ; un clic sur la ligne de la concession recentre la page sur elle. Le % de l\'année porte sur les mois clos. '
+            + 'Sous la concession, les montants officiels Toyota (mois, ajustement trimestriel, CO2) sont <b>répartis au prorata des véhicules primés</b> — AMC éligibles en VN, labels et TIS en VO — selon le site et le vendeur du bon de commande de chaque VIN. L\'APV, sans détail par véhicule, et les montants sans véhicule rattaché restent en « non réparti ».'
+            + ' <button type="button" class="cg-btn mini" data-pr-xlsper>⇩ Excel par site et vendeur</button></p>' + tableConcessions());
         h += volet('mois', 'Mois par mois · ' + (P.ce ? e(libCe(P.ce)) : 'groupe Toyota'),
           barres(mois) + (mois[mMax] ? '<span class="pr-chip">meilleur mois : ' + MOIS[mMax] + ' (' + kEur(mois[mMax]) + ')</span>' : ''),
           () => '<p class="pr-aide">' + (P.cat ? 'Les lignes « trimestre » portent le total officiel Toyota. Cliquez une ligne pour le détail des composantes.' : 'Primes de chaque mois ; la ligne trimestre est le total officiel Toyota.') + '</p>' + tableMois());
@@ -3921,14 +4185,52 @@ OD.define('performances', {
       charger(true);
     }
 
+    // v49 : la répartition des primes sur les sites et les vendeurs.
+    function lignesPer(f) { return ((dataPer && dataPer.lignes) || []).filter(f); }
+    function somPer(L, cat, t, co2) {
+      let v = 0, vu = false;
+      L.forEach(l => {
+        if (cat && l.cat !== cat) return;
+        if (t != null && (l.t !== t || l.co2 != null)) return;
+        if (co2 != null && l.co2 !== co2) return;
+        v += n0(l.prime); vu = true;
+      });
+      return vu ? v : null;
+    }
+    function volPer(L, cat) { return L.filter(l => cat ? l.cat === cat : l.cat !== 'APV').reduce((a, l) => a + n0(l.vol), 0); }
+    const libSitePr = id => { const x = ((dataPer && dataPer.sites) || []).find(z => String(z.id_site) === String(id)); return x ? propre(x.site) : 'Site ' + id; };
+    const affSitePr = id => { const x = ((dataPer && dataPer.sites) || []).find(z => String(z.id_site) === String(id)); return x ? String(x.id_affaire) : null; };
+    const libVendPr = id => { const x = ((dataPer && dataPer.vendeurs) || []).find(z => String(z.id_user) === String(id)); return x ? propre(x.nom) : 'Vendeur ' + id; };
+    function enfantsCe(c) {
+      const L = lignesPer(l => l.ce === c.code_ce && (!P.cat || l.cat === P.cat));
+      const sites = [...new Set(L.filter(l => l.site != null).map(l => String(l.site)))];
+      const nr = L.filter(l => l.site == null && l.user == null);
+      const sansSite = L.filter(l => l.site == null && l.user != null);
+      const out = sites.map(id => {
+        const LS = L.filter(l => String(l.site) === id);
+        const us = [...new Set(LS.map(l => l.user == null ? '' : String(l.user)))];
+        return { lv: 'site', k: c.code_ce + '|' + id, lab: libSitePr(id),
+          sub: affSitePr(id) != null && String(c.id_affaire) !== affSitePr(id) ? 'site d\'une autre affaire' : '', L: LS,
+          enfants: us.map(u => ({ lv: 'vendeur', k: c.code_ce + '|' + id + '|' + u, lab: u ? libVendPr(u) : 'Vendeur non renseigné', sub: '', L: LS.filter(l => String(l.user == null ? '' : l.user) === u), enfants: [] })) };
+      });
+      if (sansSite.length) out.push({ lv: 'site', k: c.code_ce + '|-', lab: 'Site non renseigné', sub: '', L: sansSite, enfants: [] });
+      out.sort((a, b) => n0(somPer(b.L, P.cat || null)) - n0(somPer(a.L, P.cat || null)));
+      if (nr.length && nr.some(l => n0(l.prime))) out.push({ lv: 'nr', k: c.code_ce + '|nr', lab: 'Non réparti', sub: (!P.cat || P.cat === 'APV' ? 'APV, ' : '') + 'montants sans véhicule rattaché', L: nr, enfants: [] });
+      return out;
+    }
     function tableConcessions() {
       const C = ((dataPr && dataPr.concessions) || []).filter(c => lignesPr(P.cat || null, c.code_ce).length);
-      let h = '<div class="pl-tw"><table class="pl-t cg-sites pr-t"><thead><tr><th class="l">Concession</th>';
+      const avecVol = P.cat !== 'APV';
+      let h = '<div class="pl-tw"><table class="pl-t cg-sites pr-t pr-per"><thead><tr><th class="l">Concession · site · vendeur</th>';
       if (P.cat) h += '<th>T1</th><th>T2</th><th>T3</th><th>T4</th>' + (P.cat === 'VN' ? '<th>CO2 S1</th><th>CO2 S2</th>' : '') + '<th>Année</th>';
       else h += '<th>VN</th><th>VO</th><th>APV</th><th>Total</th>';
+      if (avecVol) h += '<th title="' + (P.cat === 'VO' ? 'Labels et TIS VO' : P.cat === 'VN' ? 'AMC éligibles' : 'AMC éligibles VN + labels et TIS VO') + '">Véhicules primés</th>';
       h += '</tr></thead><tbody>';
-      const ligne = (ce, lib, sous, cls) => {
-        let r = '<tr class="' + cls + '"' + (ce != null ? ' data-pr-site="' + e(ce) + '"' : '') + '><td class="l">' + lib + (sous ? ' <small>' + sous + '</small>' : '') + '</td>';
+      const volCe = ce => volPer(lignesPer(l => ce == null || l.ce === ce), P.cat || null);
+      const ligne = (ce, lib, sous, cls, pli) => {
+        let r = '<tr class="' + cls + '"' + (ce != null ? ' data-pr-site="' + e(ce) + '"' : '') + '><td class="l"><div class="cg-noeud">'
+          + (pli ? '<button type="button" class="cg-chev" data-pr-dep="' + e(ce) + '" aria-expanded="' + !!P.dep[ce] + '" aria-label="' + (P.dep[ce] ? 'Replier' : 'Déplier') + ' les sites">' + (P.dep[ce] ? '▾' : '▸') + '</button>' : (ce != null ? '<span class="cg-chev vide"></span>' : ''))
+          + '<span>' + lib + (sous ? ' <small>' + sous + '</small>' : '') + '</span></div></td>';
         if (P.cat) {
           [1, 2, 3, 4].forEach(t => { const v = primeTrim(P.cat, ce, t); const o = cumul(P.cat, ce, l => l.niveau === 'trimestre' && l.t === t); r += '<td' + (erreurExport(P.cat, ce, t) ? ' class="pr-ko" title="' + e(erreurExport(P.cat, ce, t)) + '"' : '') + '>' + (v == null ? '<span class="pl-na">—</span>' : eurPr(v) + (o ? ' ' + pillPr(o.taux) : '')) + '</td>'; });
           if (P.cat === 'VN') [1, 2].forEach(k => { r += '<td>' + eurPr(co2(ce, k)) + '</td>'; });
@@ -3939,11 +4241,58 @@ OD.define('performances', {
           CATS_PR.forEach(c => { const o = cumul(c, ce, clos); r += '<td>' + eurPr(totalCat(c, ce)) + (o ? ' ' + pillPr(o.taux) : '') + '</td>'; });
           r += '<td><b>' + eurPr(totalAnnee(null, ce)) + '</b></td>';
         }
+        if (avecVol) r += '<td>' + (dataPer ? nbPr(volCe(ce)) : '<span class="pl-na">—</span>') + '</td>';
         return r + '</tr>';
       };
-      C.forEach(c => { h += ligne(c.code_ce, e(c.libelle), e(c.code_ce), 'cg-row' + (P.ce === c.code_ce ? ' on' : '')); });
-      h += ligne(null, '<b>Groupe Toyota</b>', C.length + ' concession' + (C.length > 1 ? 's' : ''), 'pr-tot');
+      // Lignes site / vendeur / non réparti : montants répartis (cg_primes_perimetre).
+      const sousLigne = (n, prof, ce) => {
+        const pli = n.enfants.length > 0, ouv = pli && !!P.dep[n.k];
+        let r = '<tr class="pr-sous p' + prof + (n.lv === 'nr' ? ' pr-nr' : '') + '"><td class="l"><div class="cg-noeud" style="padding-left:' + (prof * 18) + 'px">'
+          + (pli ? '<button type="button" class="cg-chev" data-pr-dep="' + e(n.k) + '" aria-expanded="' + ouv + '" aria-label="' + (ouv ? 'Replier ' : 'Déplier ') + e(n.lab) + '">' + (ouv ? '▾' : '▸') + '</button>' : '<span class="cg-chev vide"></span>')
+          + '<span>' + (n.lv === 'site' ? '<b>' + e(n.lab) + '</b>' : e(n.lab)) + (n.sub ? ' <small>' + e(n.sub) + '</small>' : '') + '</span></div></td>';
+        if (P.cat) {
+          [1, 2, 3, 4].forEach(t => { r += '<td>' + eurPr(somPer(n.L, P.cat, t, null)) + '</td>'; });
+          if (P.cat === 'VN') [1, 2].forEach(k => { r += '<td>' + eurPr(somPer(n.L, 'VN', null, k)) + '</td>'; });
+          r += '<td><b>' + eurPr(somPer(n.L, P.cat, null, null)) + '</b></td>';
+        } else {
+          CATS_PR.forEach(c => { r += '<td>' + eurPr(somPer(n.L, c, null, null)) + '</td>'; });
+          r += '<td><b>' + eurPr(somPer(n.L, null, null, null)) + '</b></td>';
+        }
+        if (avecVol) r += '<td>' + (n.lv === 'nr' ? '<span class="pl-na">—</span>' : nbPr(volPer(n.L, P.cat || null))) + '</td>';
+        h += r + '</tr>';
+        if (ouv) n.enfants.slice().sort((a, b) => n0(somPer(b.L, P.cat || null)) - n0(somPer(a.L, P.cat || null))).forEach(x => sousLigne(x, prof + 1, ce));
+      };
+      C.forEach(c => {
+        const enf = dataPer ? enfantsCe(c) : [];
+        h += ligne(c.code_ce, e(c.libelle), e(c.code_ce), 'cg-row' + (P.ce === c.code_ce ? ' on' : ''), enf.length > 0);
+        if (P.dep[c.code_ce]) enf.forEach(n => sousLigne(n, 1, c.code_ce));
+      });
+      h += ligne(null, '<b>Groupe Toyota</b>', C.length + ' concession' + (C.length > 1 ? 's' : ''), 'pr-tot', false);
       return h + '</tbody></table></div>';
+    }
+    // Export de la répartition : une ligne par concession × site × vendeur × rubrique.
+    function exportPerimetre() {
+      const out = [];
+      ((dataPr && dataPr.concessions) || []).forEach(c => {
+        if (P.ce && P.ce !== c.code_ce) return;
+        enfantsCe(c).forEach(n => {
+          const lignes = n.enfants.length ? n.enfants.map(v => [n, v]) : [[n, null]];
+          lignes.forEach(([si, ve]) => {
+            const L = ve ? ve.L : si.L;
+            (P.cat ? [P.cat] : CATS_PR).forEach(cat => {
+              const tot = somPer(L, cat, null, null);
+              if (tot == null) return;
+              const o = { 'Année': dataPr.annee, 'Concession': c.libelle, 'Code CE': c.code_ce, 'Site': si.lv === 'nr' ? 'Non réparti' : si.lab, 'Vendeur': ve ? ve.lab : '', 'Rubrique': cat };
+              [1, 2, 3, 4].forEach(t => { o['T' + t + ' (€)'] = Math.round(n0(somPer(L, cat, t, null))); });
+              if (cat === 'VN') { o['CO2 S1 (€)'] = Math.round(n0(somPer(L, 'VN', null, 1))); o['CO2 S2 (€)'] = Math.round(n0(somPer(L, 'VN', null, 2))); }
+              o['Année (€)'] = Math.round(n0(tot));
+              o['Véhicules primés'] = cat === 'APV' ? null : volPer(L, cat);
+              out.push(o);
+            });
+          });
+        });
+      });
+      return out;
     }
     function erreurExport(cat, ce, t) {
       if (ce == null) return '';
@@ -4073,6 +4422,8 @@ OD.define('performances', {
       on('[data-pr-annee]', 'change', ev => { P.annee = Number(ev.currentTarget.value); detPr = null; detCle = ''; charger(); });
       on('[data-pr-cat]', 'click', ev => { P.cat = ev.currentTarget.getAttribute('data-pr-cat'); P.onglet = ''; P.ouvert = {}; detPr = null; detCle = ''; rendre(); });
       on('[data-pr-ce]', 'change', ev => { P.ce = ev.currentTarget.value || null; P.page = 200; if (P.onglet) chargerDetail(); else rendre(); });
+      on('[data-pr-dep]', 'click', ev => { ev.stopPropagation(); const k = ev.currentTarget.getAttribute('data-pr-dep'); P.dep[k] = !P.dep[k]; rendre(); });
+      on('[data-pr-xlsper]', 'click', ev => { ev.stopPropagation(); envoyerXls(ev.currentTarget, exportPerimetre(), 'primes_toyota_par_site_vendeur_' + (P.cat || 'VN_VO_APV') + '_' + (P.annee || '') + (P.ce ? '_' + P.ce : '') + '.xlsx', 'Primes par site'); });
       on('tr[data-pr-site]', 'click', ev => { const c = ev.currentTarget.getAttribute('data-pr-site'); P.ce = P.ce === c ? null : c; P.page = 200; if (P.onglet) chargerDetail(); else rendre(); });
       on('tr[data-pr-ouvrir]', 'click', ev => { const k = ev.currentTarget.getAttribute('data-pr-ouvrir'); P.ouvert[k] = !P.ouvert[k]; rendre(); });
       on('[data-pr-onglet]', 'click', ev => { const o = ev.currentTarget.getAttribute('data-pr-onglet'); P.onglet = P.onglet === o ? '' : o; P.page = 200; P.inel = false; if (P.onglet) chargerDetail(); else rendre(); });
@@ -4145,9 +4496,11 @@ OD.define('performances', {
         + '<button type="button" class="' + (G.ctl === 'stock_dbs' ? 'on' : '') + '" data-cg-ctl="stock_dbs"><b>Commandes non saisies dans DBS</b><span>' + (nS == null ? '…' : nS) + '</span></button>'
         + '<button type="button" class="' + (G.ctl === 'financement' ? 'on' : '') + '" data-cg-ctl="financement"><b>Qualité des financements DBS</b><span>' + (nF == null ? '…' : nF) + '</span></button>'
         + '<button type="button" class="' + (G.ctl === 'vop' ? 'on' : '') + '" data-cg-ctl="vop"><b>Suivi facturation VoP</b><span>' + (nV == null ? '…' : nV) + '</span></button>'
+        + '<button type="button" class="' + (G.ctl === 'vn' ? 'on' : '') + '" data-cg-ctl="vn"><b>Commandes et livraisons VN</b><span>' + (compteurs.vn == null ? '…' : compteurs.vn) + '</span></button>'
         + (primesOk === true ? '<button type="button" class="' + (G.ctl === 'primes' ? 'on' : '') + '" data-cg-ctl="primes"><b>Primes constructeur</b><span>' + (compteurs.primes == null ? '…' : compteurs.primes) + '</span></button>' : '') + '</div>';
       if (G.ctl === 'vop') { host.innerHTML = h + rendreVop(); lier(); return; }
       if (G.ctl === 'primes') { host.innerHTML = h + rendrePrimes(); lier(); return; }
+      if (G.ctl === 'vn') { host.innerHTML = h + rendreVn(); lier(); return; }
       const [d, f] = periode();
       h += '<div class="pl-bar"><span class="pl-lbl">Commandes du</span><div class="pl-seg">'
         + PRESETS.map(p => '<button type="button" class="' + (!G.du && G.preset === p[0] ? 'on' : '') + '" data-cg-preset="' + p[0] + '">' + p[1] + '</button>').join('') + '</div>'
@@ -4234,11 +4587,20 @@ OD.define('performances', {
       }
       on('tr[data-cg-site]', 'click', ev => {
         const id = ev.currentTarget.getAttribute('data-cg-site');
-        if (G.site != null && String(G.site) === id) { G.site = null; G.siteLabel = ''; }
+        if (G.site != null && String(G.site) === id && !G.vend) { G.site = null; G.siteLabel = ''; }
         else { G.site = id; G.siteLabel = ev.currentTarget.getAttribute('data-cg-sitelib'); }
+        G.vend = '';
         G.page = 200; rendre();
       });
-      on('[data-cg-sitex]', 'click', () => { G.site = null; G.siteLabel = ''; rendre(); });
+      on('[data-cg-sitex]', 'click', () => { G.site = null; G.siteLabel = ''; G.vend = ''; rendre(); });
+      on('[data-cg-vendx]', 'click', () => { G.vend = ''; rendre(); });
+      on('[data-cg-dep]', 'click', ev => { ev.stopPropagation(); const k = ev.currentTarget.getAttribute('data-cg-dep'); const ouvert = ev.currentTarget.getAttribute('aria-expanded') === 'true'; G.dep[k] = !ouvert; rendre(); });
+      on('tr[data-cg-vend]', 'click', ev => {
+        const v = ev.currentTarget.getAttribute('data-cg-vend'), st = ev.currentTarget.getAttribute('data-cg-vsite');
+        if (G.vend === v && String(G.site) === st) { G.vend = ''; }
+        else { G.vend = v; G.site = st; G.siteLabel = ev.currentTarget.getAttribute('data-cg-vsitelib'); }
+        G.page = 200; rendre();
+      });
       on('[data-cg-tri]', 'click', ev => { const k = ev.currentTarget.getAttribute('data-cg-tri'); G.tri = G.tri.k === k ? { k, dir: -G.tri.dir } : { k, dir: k === 'age_j' || k === 'ecarts' || k === 'notif' ? -1 : 1 }; rendre(); });
       on('[data-cg-ck]', 'change', ev => { const k = ev.currentTarget.getAttribute('data-cg-ck'); if (ev.currentTarget.checked) G.sel.add(k); else G.sel.delete(k); rendre(); });
       on('[data-cg-tous]', 'change', ev => { const vis = triees(filtrees()).slice(0, G.page); vis.forEach(l => { if (ev.currentTarget.checked) G.sel.add(String(l.id)); else G.sel.delete(String(l.id)); }); rendre(); });
@@ -4261,6 +4623,7 @@ OD.define('performances', {
       });
       on('[data-cg-notifier]', 'click', () => ouvrirNotifier());
       lierPrimes(on);
+      lierVn(on);
       on('[data-cg-recalc]', 'click', async ev => {
         // Le calcul (~15 s) tourne côté base : on pose une demande, traitée
         // par pg_cron dans la minute, puis on guette sa fin.
@@ -4453,6 +4816,17 @@ OD.define('performances', {
 .cg-sites tbody tr.cg-row{cursor:pointer}
 .cg-sites tbody tr.cg-row:hover td{background:#f5f8fc}
 .cg-sites tbody tr.on td{background:#e6effa !important}
+.cg-noeud{display:flex;align-items:center;gap:6px}
+.cg-vn-mois{min-width:120px;text-align:center;color:#1F4A85;text-transform:capitalize}
+.cg-chev{flex:0 0 22px;width:22px;height:22px;border:1px solid #acc5e4;border-radius:6px;background:#fff;color:#1F4A85;font-size:11px;line-height:1;cursor:pointer;padding:0}
+.cg-chev:hover{background:#e3e9f3}
+.cg-chev.vide{border:0;background:transparent;cursor:default}
+.cg-pert tr.p0 td{background:#eef4fc;font-weight:700;color:#1F4A85}
+.cg-pert tr.p2 td:first-child b,.cg-pert tr.p3 td:first-child b,.cg-pert tr.p4 td:first-child b{font-weight:600}
+.cg-pert td small,.pr-per td small{color:#5b6f8c;font-weight:400}
+.pr-per tr.pr-sous td{background:#fbfcfe;font-size:12.5px}
+.pr-per tr.pr-sous.p2 td{background:#fff;color:#2a3f5f}
+.pr-per tr.pr-nr td{color:#5b6f8c;font-style:italic}
 .cg-rouge{color:#c0524f}
 .cg-vert{color:#00997f}
 .cg-obj{display:flex;align-items:center;gap:10px;min-width:220px}
