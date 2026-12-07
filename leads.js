@@ -963,6 +963,24 @@
       if (S.tab === 'rechercher') return bascule() + vueRecherche();
       return bascule() + vueLeads();
     }
+    // Hauteur des barres fixes de l'application (barre du haut, recherche) : le panneau
+    // de file s'ouvre dessous, pas derrière.
+    function hautBarres() {
+      var doc = root.ownerDocument, win = doc.defaultView, x = Math.round(win.innerWidth / 2), y = 1, garde = 0;
+      while (y < 320 && garde++ < 8) {
+        var e = doc.elementFromPoint(x, y), fixe = null;
+        for (var n = e; n && n !== doc.body && n !== doc.documentElement; n = n.parentElement) {
+          if (root.contains(n)) break;
+          var pos = win.getComputedStyle(n).position;
+          if (pos === 'fixed' || pos === 'sticky') { fixe = n; }
+        }
+        if (!fixe) break;
+        var b = fixe.getBoundingClientRect().bottom;
+        if (b <= y) break;
+        y = Math.ceil(b) + 1;
+      }
+      return y > 1 ? y : 0;
+    }
     function render() {
       var act = document.activeElement, focusQ = act && (act.id === 'q' || act.id === 'pm-q') && root.contains(act) ? act.id : null, pos = focusQ ? act.selectionStart : 0;
       var l = S.fiche && trouve(S.fiche);
@@ -970,6 +988,12 @@
       else if (S.vue === 'direction') root.innerHTML = '<div class="shell shell--plein"><main class="page">' + corps() + '</main></div>' + modale();
       else root.innerHTML = '<div class="shell"><div class="colg">' + files() + '</div><main class="page">' + corps() + '</main></div>' + panneau() + modale();
       if (focusQ) { var q = root.querySelector('#' + focusQ); if (q) { q.focus(); try { q.setSelectionRange(pos, pos); } catch (e) {} } }
+      var pan = root.querySelector('.od-panneau'), voile = root.querySelector('.voile');
+      if (pan) {
+        pan.style.visibility = 'hidden'; if (voile) voile.style.visibility = 'hidden';
+        var hb = hautBarres();
+        pan.style.top = (hb + 12) + 'px'; pan.style.visibility = ''; if (voile) voile.style.visibility = '';
+      }
     }
 
     // ── Gestes ───────────────────────────────────────────────────────────────
