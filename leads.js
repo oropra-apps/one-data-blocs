@@ -793,7 +793,8 @@
       var T = [
         ['Véhicule', p ? [propre(p.marque), modeleAff(p.modele)].filter(Boolean).join(' ') + (p.mec ? ' ' + String(p.mec).slice(0, 4) : '') : '—', p ? (p.immat || (p.depuis ? 'détenu depuis ' + String(p.depuis).slice(0, 4) : '')) : 'aucun véhicule connu'],
         ['Atelier', at.n ? plural(at.n, 'passage') : '—', at.dernier ? 'dernier : ' + (at.dernier.libelle || 'passage') + (at.dernier.le ? ' · ' + jm(dt(at.dernier.le)) : '') : 'aucun passage connu'],
-        ['Achats', cx.achats ? plural(cx.achats, 'achat') : '—', aff ? 'affaire ' + statutAffaire(aff.statut) + (aff.vendeur ? ' · ' + propre(aff.vendeur) : '') : 'aucune affaire en cours']
+        ['Achats', cx.achats ? plural(cx.achats, 'véhicule acheté', 'véhicules achetés') + (cx.dernier_achat ? ' · dernier en ' + new Date(cx.dernier_achat).toLocaleDateString('fr-FR', { month: 'long', year: 'numeric' }) : '') : 'Aucun achat',
+          aff ? 'affaire ' + statutAffaire(aff.statut) + (aff.le ? ' depuis le ' + jm(dt(aff.le)) : '') + (aff.vendeur ? ' · ' + propre(aff.vendeur) : '') : 'aucune affaire en cours']
       ];
       return '<div class="od-carte"><h2 class="od-carte__titre">Ce que le groupe sait de lui</h2><div class="grp">' + T.map(function (g) { return '<div class="grp-t"><span class="grp-l">' + g[0] + '</span><b>' + esc(g[1]) + '</b><span>' + esc(g[2]) + '</span></div>'; }).join('') + '</div></div>';
     }
