@@ -396,11 +396,13 @@
     function trouve(id) { return L().filter(function (l) { return l.id === String(id); })[0]; }
     function vendeurDe(l) { return (l && l.vendeur) || M.nom; }
     // Le chef des ventes lit les leads de son équipe ; il n'agit que sur les siens.
-    function apercu(l) { l = l || (S.fiche && trouve(S.fiche)); return S.vue === 'chef' && !!l && l.idUser !== String(M.moi); }
+    // 07/12 : le chef des ventes peut aussi agir sur les leads de son équipe
+    // (relancer, fixer un rendez-vous, clôturer, passer la main) ; la direction reste en lecture.
+    function apercu(l) { l = l || (S.fiche && trouve(S.fiche)); return S.vue === 'chef' && !!l && l.idUser !== String(M.moi) && !M.chef; }
 
     // ── Composants ───────────────────────────────────────────────────────────
     var LIB = { 'a-prendre': 'À prendre', 'a-traiter': 'À appeler', 'a-rappeler': 'À rappeler', rdv: 'Rendez-vous', gagne: 'Gagné', perdu: 'Perdu' };
-    function statut(st, l) { if (l && relance(l)) st = 'a-rappeler'; return '<span class="od-statut od-statut--' + st + '">' + LIB[st] + '</span>'; }
+    function statut(st, l) { if (l && st === 'a-traiter' && (l.contacte || l.ct.length)) st = 'a-rappeler'; return '<span class="od-statut od-statut--' + st + '">' + LIB[st] + '</span>'; }
     function statutLib(lib, st) { return '<span class="od-statut od-statut--' + st + '">' + esc(lib) + '</span>'; }
     function delai(l, ref) {
       ref = ref || maintenant();
@@ -565,7 +567,7 @@
       };
       return '<div class="od-carte eq"><div class="eq-defil"><table class="eq-t"><thead><tr><th scope="col">Vendeur</th><th scope="col">Tous</th><th scope="col">Nouveaux</th><th scope="col">À rappeler</th><th scope="col">Rendez-vous</th><th scope="col">En retard</th>' + (T.solder ? '<th scope="col">À solder</th>' : '') + '<th scope="col">Gagnés</th><th scope="col">Perdus</th></tr></thead><tbody>'
         + ligneE(T, true) + V.map(function (v) { return ligneE(v, false); }).join('') + '</tbody></table></div>'
-        + '<p class="eq-aide">Cliquez un vendeur pour ne voir que ses leads, ou un chiffre pour voir ces leads-là. Vous agissez sur vos propres leads ; ceux de l\'équipe s\'ouvrent en lecture.</p></div>';
+        + '<p class="eq-aide">Cliquez un vendeur pour ne voir que ses leads, ou un chiffre pour voir ces leads-là. Vous pouvez relancer, clôturer ou réattribuer les leads de l\'équipe.</p></div>';
     }
 
     // ── Écran de la direction : le pilotage ──────────────────────────────────
@@ -730,6 +732,7 @@
     }
     function prochain(l) {
       if (!ouvert(l)) return 'Lead clos' + (l.closLe ? ' le ' + jm(l.closLe) : '');
+      if (l.aSolder) return 'À solder : ' + raisonSolder(l) + '. Relancez (rappel ou rendez-vous) ou clôturez.';
       if (!l.ech) return 'Aucune étape prévue';
       if (l.st === 'rdv') return l.rdvPasse ? 'Rendez-vous passé le ' + quand(l.ech) + ' : compte rendu à faire dans l\'agenda' : 'Prochaine étape : rendez-vous ' + quand(l.ech);
       if (l.st === 'a-rappeler') return 'Prochaine étape : rappel promis ' + quand(l.ech);
