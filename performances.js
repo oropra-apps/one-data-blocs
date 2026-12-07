@@ -1,5 +1,22 @@
 // ============================================================================
 //  PERFORMANCES ÉQUIPE — module One Data (OD.define)  v1
+//  v51 (07/12/2026) : ORGANISATION VN / VO (demande de Romain Blinet).
+//    - Correctif : l'onglet « Contrôle de gestion » (et « Facturation ») était
+//      visible pour des rôles qui n'y ont pas droit, un style global annulant
+//      l'attribut hidden. Il est maintenant réellement masqué.
+//    - L'onglet « Ventes » devient « Commandes » (ce qui est signé dans BACS).
+//    - Nouvel onglet « Facturation » (encadrement), entre Commandes et Leads :
+//        VO : véhicules facturés (DMS) contre l'objectif saisonnalisé du site
+//             (Objectifs › VO), mois et cumul de l'année, % Easy, % crédit,
+//             pénétration financement, % TIS ; règle de comptage au choix
+//             (VoP, + marchands, toutes) ; export Excel au format de Romain.
+//        VN : commandes et livraisons (AMC Toyota), reste à faire et carnet
+//             — déplacé depuis Contrôle de gestion.
+//      L'onglet s'ouvre en VO pour un profil VO, en VN sinon.
+//    - Commandes, filtre Type = VO : tuiles et colonnes propres au VO (FI
+//      contre la cible TFS, Easy, Roole et TIS contre leurs cibles VO) ;
+//      PHEV, VU, Kinto et Arval ne s'affichent plus en VO. SQL : perf_lire
+//      (objectifs déduits des cibles), perf_facturation_vo.
 //  v50 (07/12/2026) : Contrôle de gestion › « Commandes et livraisons VN »
 //    (demande de Nadia Atlas). Par mois : commandes VN BACS (règle de
 //    Performances) contre l'objectif VN, livraisons = AMC Toyota contre
@@ -206,17 +223,18 @@ OD.define('performances', {
   // v27 : deux vues, « Ventes » (le module historique) et « Leads ».
   const __estTC = window.__OD_PERF_PROFILE__ === 'teamcolin'
     || String((ctx.tenant || {}).supabase_url || '').indexOf('ieztupavcdnubmpbjvuq') !== -1;
-  let __leadsHote = null, __bascule = null, __ventesHote = null, __processHote = null, __controleHote = null;
+  let __leadsHote = null, __bascule = null, __ventesHote = null, __processHote = null, __controleHote = null, __factHote = null;
   if (__estTC) {
     const d0 = __anchor.ownerDocument || document;
     __anchor.innerHTML = '';
     __bascule = d0.createElement('div'); __bascule.className = 'pl-bascule'; __bascule.setAttribute('role', 'tablist');
-    __bascule.innerHTML = '<button type="button" role="tab" data-vue="ventes">Ventes</button><button type="button" role="tab" data-vue="leads">Leads</button><button type="button" role="tab" data-vue="process">Process</button><button type="button" role="tab" data-vue="controle" hidden>Contrôle de gestion</button>';
+    __bascule.innerHTML = '<button type="button" role="tab" data-vue="ventes">Commandes</button><button type="button" role="tab" data-vue="facturation" hidden style="display:none">Facturation</button><button type="button" role="tab" data-vue="leads">Leads</button><button type="button" role="tab" data-vue="process">Process</button><button type="button" role="tab" data-vue="controle" hidden style="display:none">Contrôle de gestion</button>';
     __ventesHote = d0.createElement('div');
     __leadsHote = d0.createElement('div'); __leadsHote.className = 'pl-root';
     __processHote = d0.createElement('div'); __processHote.className = 'pl-root';
     __controleHote = d0.createElement('div'); __controleHote.className = 'pl-root';
-    __anchor.appendChild(__bascule); __anchor.appendChild(__ventesHote); __anchor.appendChild(__leadsHote); __anchor.appendChild(__processHote); __anchor.appendChild(__controleHote);
+    __factHote = d0.createElement('div'); __factHote.className = 'pl-root';
+    __anchor.appendChild(__bascule); __anchor.appendChild(__ventesHote); __anchor.appendChild(__factHote); __anchor.appendChild(__leadsHote); __anchor.appendChild(__processHote); __anchor.appendChild(__controleHote);
     __anchor = __ventesHote;
   }
   __anchor.id = 'perf-root';
@@ -521,15 +539,20 @@ OD.define('performances', {
     // valait plus la somme de ses sites.
     { r: 'financements_hors_loueur', o: 'objectif_financements', label: 'FI', mode: 'obj',
       pen: true, penDen: 'commandes_hors_loueur', derive: true, vue: 'pilotage' },
-    { r: 'loa_realises', label: 'LOA / Easy', mode: 'taux', pen: true, vue: 'pilotage' },
+    { r: 'loa_realises', label: 'LOA / Easy', mode: 'taux', pen: true, vue: 'pilotage', univ: 'VN' },
+    // v51 : en VO, Easy et TIS portent un objectif déduit des cibles VO de
+    // l'année (Objectifs › VO › Cibles). easy_realises = loa_realises, sous un
+    // autre nom pour ne pas compter deux fois la même colonne.
+    { r: 'easy_realises', o: 'objectif_easy', label: 'Easy', mode: 'obj', pen: true, vue: 'pilotage', univ: 'VO' },
+    { r: 'tis_realises', o: 'objectif_tis', label: 'TIS', mode: 'obj', pen: true, derive: true, vue: 'pilotage', univ: 'VO' },
     // Roole et accessoires : objectifs calculés dans la page Objectifs (taux ×
     // commandes du vendeur, 24/11/2026). Sans objectif saisi, la cellule
     // garde le volume et le % des commandes, comme avant.
     { r: 'gravages_realises', o: 'objectif_roole', label: 'Roole', mode: 'obj', pen: true, vue: 'pilotage' },
-    { r: 'phev_ev_realises', o: 'objectif_phev_ev', label: 'PHEV / EV', mode: 'obj', vue: 'pilotage' },
-    { r: 'vu_realises', o: 'objectif_vu', label: 'VU', mode: 'obj', vue: 'pilotage' },
-    { r: 'kinto_realises', o: 'objectif_kinto', label: 'Kinto', mode: 'obj', vue: 'pilotage' },
-    { r: 'arval_realises', o: 'objectif_arval', label: 'Arval', mode: 'obj', vue: 'pilotage' },
+    { r: 'phev_ev_realises', o: 'objectif_phev_ev', label: 'PHEV / EV', mode: 'obj', vue: 'pilotage', univ: 'VN' },
+    { r: 'vu_realises', o: 'objectif_vu', label: 'VU', mode: 'obj', vue: 'pilotage', univ: 'VN' },
+    { r: 'kinto_realises', o: 'objectif_kinto', label: 'Kinto', mode: 'obj', vue: 'pilotage', univ: 'VN' },
+    { r: 'arval_realises', o: 'objectif_arval', label: 'Arval', mode: 'obj', vue: 'pilotage', univ: 'VN' },
     { r: 'vdvk_realises', label: 'dont VD/VK', mode: 'taux', vue: 'mix' },
     { r: 'pack_premium_realises', label: 'Pack Premium', mode: 'taux', vue: 'mix' },
     { r: 'reprises_realises', label: 'Reprises', mode: 'taux', vue: 'mix' },
@@ -553,7 +576,10 @@ OD.define('performances', {
   const KPI_TOYOTA_SEUL = IS_TC ? ['vu_realises', 'arval_realises'] : [];
   function estLexus(r) { return String((r && r.RESEAU) || '').trim().toUpperCase() === 'LEXUS'; }
   function lexusSeul(rows) { return KPI_TOYOTA_SEUL.length > 0 && Array.isArray(rows) && rows.length > 0 && rows.every(estLexus); }
-  function sansToyotaSeul(list, rows) { return lexusSeul(rows) ? list.filter(k => KPI_TOYOTA_SEUL.indexOf(k.r) < 0) : list; }
+  // v51 : un indicateur « VO » ne s'affiche qu'avec le filtre Type = VO ; un
+  // indicateur « VN » (PHEV, VU, Kinto, Arval, LOA en taux) disparaît en VO.
+  function selonUnivers(list) { const t = state.vnvo; return list.filter(k => !k.univ || (k.univ === 'VO' ? t === 'VO' : t !== 'VO')); }
+  function sansToyotaSeul(list, rows) { const l = selonUnivers(list); return lexusSeul(rows) ? l.filter(k => KPI_TOYOTA_SEUL.indexOf(k.r) < 0) : l; }
   function aggLexus(agg) { return KPI_TOYOTA_SEUL.length > 0 && agg && agg._n > 0 && agg._lexN === agg._n; }
   // Lignes qui gouvernent les colonnes de l'arbre (posées par renderTree).
   let __rowsCols = null;
@@ -1220,7 +1246,7 @@ OD.define('performances', {
   // atteint par construction.
   const PIVOTS = KPIS_OBJ.filter(k => k.r !== 'financements_hors_loueur');
   function kpiPivot(agg) {
-    for (const k of PIVOTS) if (num(agg[k.o]) > 0) return k;
+    for (const k of selonUnivers(PIVOTS)) if (num(agg[k.o]) > 0) return k;
     return null;
   }
   function celluleReste(agg) {
@@ -1544,7 +1570,7 @@ OD.define('performances', {
     } else {
       // 13/10/2026 : deux questions, deux graphiques — « va-t-on y arriver ? »
       // et « qui fait décrocher l'équipe ? ». Le détail chiffré reste au tableau.
-      const ksA = KPIS_OBJ.filter(k => num(agg[k.o]) > 0);
+      const ksA = selonUnivers(KPIS_OBJ).filter(k => num(agg[k.o]) > 0);
       const ksB = ksA.filter(k => !k.derive);
       if (!ksB.some(k => k.r === state.cbKpi)) state.cbKpi = ksB.length ? ksB[0].r : null;
       const nVend = vendeursRythme(selRows, state.cbKpi).length;
@@ -1973,7 +1999,7 @@ OD.define('performances', {
     // A — Où en est-on du mois ?
     const ca = doc.getElementById('pf-ca');
     if (ca) {
-      const ks = KPIS_OBJ.filter(k => num(agg[k.o]) > 0);
+      const ks = selonUnivers(KPIS_OBJ).filter(k => num(agg[k.o]) > 0);
       // Même chiffre que les cartes du haut : volume TOTAL du périmètre (encadrement compris)
       const rea = ks.map(k => volTotal(agg, k)), obj = ks.map(k => num(agg[k.o]));
       const pct = ks.map((k, i) => Math.round(100 * rea[i] / obj[i]));
@@ -2846,6 +2872,8 @@ OD.define('performances', {
 .pl-bascule{display:flex;gap:4px;background:#eef2f8;border-radius:12px;padding:4px;width:max-content;max-width:100%;margin:0 0 14px;font-family:inherit}
 .pl-bascule button{border:0;background:none;padding:8px 18px;border-radius:9px;font:inherit;font-size:13px;font-weight:800;color:#5a6b86;cursor:pointer}
 .pl-bascule button.on{background:#fff;color:#1F4A85;box-shadow:0 1px 3px rgba(28,43,69,.1)}
+/* v51 : une feuille de style globale de l'appli remettait les boutons en display:block, l'attribut hidden ne masquait plus « Contrôle de gestion » aux chefs des ventes. */
+.pl-bascule [hidden],.cg-ctl [hidden]{display:none!important}
 .pl-root{font-size:13px;color:#1c2b45;line-height:1.45}
 .pl-root *{box-sizing:border-box}
 .pl-bar{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;background:#fff;border:1px solid #e3e9f3;border-radius:12px;padding:10px 14px;margin-bottom:14px}
@@ -3263,11 +3291,17 @@ OD.define('performances', {
   //  secrétaires commerciales (alerte One Data). SQL : cg_lire, cg_notifier,
   //  cg_destinataires, cg_recalculer — propres au tenant.
   // ==========================================================================
-  function montageControle(host, DPL) {
-    const G = window.__OD_PERF_CG__ = window.__OD_PERF_CG__ || {
-      ctl: 'stock_dbs', preset: '12m', du: null, au: null, etat: 'ouvertes', age: 0,
-      univers: '', site: null, siteLabel: '', q: '', code: '', tri: { k: 'age_j', dir: -1 }, page: 200
-    };
+  function montageControle(host, DPL, mode) {
+    // v51 : la même mécanique sert l'onglet Facturation (mode 'facturation'),
+    // avec ses deux vues VO et VN et un état à part.
+    const FACT = mode === 'facturation';
+    const G0 = () => ({ ctl: FACT ? null : 'stock_dbs', preset: '12m', du: null, au: null, etat: 'ouvertes', age: 0,
+      univers: '', site: null, siteLabel: '', q: '', code: '', tri: { k: 'age_j', dir: -1 }, page: 200 });
+    const G = FACT ? (window.__OD_PERF_FACT__ = window.__OD_PERF_FACT__ || G0()) : (window.__OD_PERF_CG__ = window.__OD_PERF_CG__ || G0());
+    if (!FACT && (G.ctl === 'vn' || G.ctl === 'vo_fact')) G.ctl = 'stock_dbs';
+    // Facturation s'ouvre sur l'univers du profil : VO pour un profil VO, VN sinon.
+    const univProfil = () => { try { const me = (((wwLib.getFrontWindow && wwLib.getFrontWindow()) || window).oropraUser) || {}; return String(me.VN_VO || me.vn_vo || '').toUpperCase(); } catch (x) { return ''; } };
+    if (FACT && G.ctl !== 'vn' && G.ctl !== 'vo_fact') G.ctl = univProfil() === 'VO' ? 'vo_fact' : 'vn';
     G.sel = G.sel instanceof Set ? G.sel : new Set();
     let data = null, charge = false, erreur = null, jeton = 0, toast = '';
     const compteurs = { stock_dbs: null, financement: null, vop: null, primes: null, vn: null };
@@ -3314,6 +3348,7 @@ OD.define('performances', {
       if (G.ctl === 'primes' && primesOk === false) G.ctl = 'stock_dbs';
       if (G.ctl === 'primes') return chargerPrimes(t);
       if (G.ctl === 'vn') return chargerVn(t);
+      if (G.ctl === 'vo_fact') return chargerVoFact(t);
       const [d, f] = periode();
       try {
         const r = G.ctl === 'vop'
@@ -3323,7 +3358,7 @@ OD.define('performances', {
         if (r.error) throw r.error;
         data = r.data || {}; charge = true;
         compteurs[G.ctl] = G.ctl === 'vop' ? (data.synthese || {}).vop : (data.synthese || {}).anomalies;
-        compterPrimes(); compterVn();
+        compterPrimes();
         ['stock_dbs', 'financement', 'vop'].filter(c => c !== G.ctl && compteurs[c] == null).forEach(c => {
           const q = c === 'vop' ? sb.rpc('cg_vop', { p_deb: d, p_fin: f, p_sites: null })
                                 : sb.rpc('cg_lire', { p_controle: c, p_deb: d, p_fin: f, p_sites: null, p_etat: 'ouvertes' });
@@ -3730,7 +3765,7 @@ OD.define('performances', {
       charge = true; rendre();
     }
     function compterVn() {
-      if (compteurs.vn != null) return;
+      if (!FACT || compteurs.vn != null) return;
       const n = new Date();
       sb.rpc('cg_vn_suivi', { p_annee: n.getFullYear(), p_mois: n.getMonth() + 1 }).then(x => {
         if (x.error || !x.data) return;
@@ -3890,6 +3925,157 @@ OD.define('performances', {
       on('[data-vn-dep]', 'click', ev => { ev.stopPropagation(); const k = ev.currentTarget.getAttribute('data-vn-dep'); V.dep[k] = ev.currentTarget.getAttribute('aria-expanded') !== 'true'; rendre(); });
     }
 
+
+    // ---- v51 : FACTURATION VO (Romain Blinet) ---------------------------------
+    //  Véhicules VO facturés (DMS) contre l'objectif saisonnalisé du site
+    //  (Objectifs › VO › Facturation par site), mois et cumul de l'année.
+    //  Easy = factures en LOA, crédit = factures à crédit, pénétration = les
+    //  deux ; TIS = VIN présent dans les justificatifs TIS VO de Toyota.
+    const F = G.vf = G.vf || { a: null, m: null, regle: 'vop', dep: {} };
+    let dataVf = null, chargeVf = false, erreurVf = null;
+    function moisVf() {
+      const n = new Date();
+      // Par défaut le dernier mois clos les 5 premiers jours du mois, sinon le mois en cours.
+      if (!F.a) { const d = new Date(n); if (d.getDate() <= 5) d.setMonth(d.getMonth() - 1); F.a = d.getFullYear(); F.m = d.getMonth() + 1; }
+      return [F.a, F.m];
+    }
+    async function chargerVoFact(t) {
+      const [a, m] = moisVf();
+      try {
+        const r = await sb.rpc('perf_facturation_vo', { p_annee: a, p_mois: m, p_regle: F.regle });
+        if (t !== jeton) return;
+        if (r.error) throw r.error;
+        dataVf = r.data || {}; chargeVf = true; erreurVf = null;
+        const T = totVf(null);
+        compteurs.vo_fact = T.nb_m.toLocaleString('fr-FR') + ' VH en ' + MOIS_L[m - 1] + (T.obj_m ? ' · ' + Math.round(100 * T.nb_m / T.obj_m) + ' % de l\'objectif' : '');
+      } catch (x) { if (t !== jeton) return; erreurVf = (x && x.message) || String(x); chargeVf = true; }
+      charge = true; rendre();
+    }
+    const siteVf = id => ((dataVf && dataVf.sites) || []).find(x => String(x.id_site) === String(id)) || {};
+    function totVf(ids, vendeur) {
+      const o = { nb_m: 0, easy_m: 0, credit_m: 0, tis_m: 0, nb_a: 0, easy_a: 0, credit_a: 0, tis_a: 0, obj_m: 0, obj_a: 0, obj_an: 0 };
+      const ok = ids == null ? null : ids.map(String);
+      ((dataVf && dataVf.lignes) || []).forEach(l => {
+        if (ok && ok.indexOf(String(l.id_site)) < 0) return;
+        if (vendeur != null && l.vendeur !== vendeur) return;
+        ['nb_m', 'easy_m', 'credit_m', 'tis_m', 'nb_a', 'easy_a', 'credit_a', 'tis_a'].forEach(k => { o[k] += Number(l[k] || 0); });
+      });
+      if (vendeur == null) ((dataVf && dataVf.objectifs) || []).forEach(x => {
+        if (ok && ok.indexOf(String(x.id_site)) < 0) return;
+        o.obj_m += Number(x.obj_m || 0); o.obj_a += Number(x.obj_a || 0); o.obj_an += Number(x.obj_an || 0);
+      });
+      return o;
+    }
+    function prorataVf() {
+      const [a, m] = moisVf();
+      const m0 = new Date(a, m - 1, 1, 12), m1 = new Date(a, m, 0, 12), auj = new Date(); auj.setHours(12, 0, 0, 0);
+      if (auj > m1) return 1; if (auj < m0) return 0;
+      const tot = jOuvres(m0, m1); return tot ? jOuvres(m0, auj) / tot : 1;
+    }
+    const pctVf = (a, b) => b ? Math.round(100 * a / b) + ' %' : '<span class="pl-na">—</span>';
+    function pillVf(v, o) {
+      if (!(o > 0)) return '<span class="pl-na">—</span>';
+      const t = Math.round(100 * v / o);
+      return '<span class="pl-pill ' + (t >= 100 ? 'ok' : t >= 90 ? 'warn' : 'crit') + '">' + t + ' %</span>';
+    }
+    function arbreVf() {
+      const L = (dataVf && dataVf.lignes) || [];
+      const ids = [...new Set(((dataVf && dataVf.sites) || []).map(x => String(x.id_site)))];
+      const R = new Map();
+      ids.forEach(id => {
+        const x = siteVf(id), rk = x.reseau || '—', ak = x.id_affaire != null ? String(x.id_affaire) : '—';
+        if (!R.has(rk)) R.set(rk, { lab: rk === '—' ? 'Sans marque' : propre(rk), aff: new Map() });
+        const M = R.get(rk);
+        if (!M.aff.has(ak)) M.aff.set(ak, { lab: propre(x.affaire) || 'Sans affaire', sites: [] });
+        M.aff.get(ak).sites.push(id);
+      });
+      const feuille = (id, sub) => ({
+        lv: 'site', k: 's:' + id, lab: propre(siteVf(id).site) || 'Site ' + id, sub: sub || '', ids: [id],
+        enfants: [...new Set(L.filter(l => String(l.id_site) === id).map(l => l.vendeur))]
+          .map(v => ({ lv: 'vendeur', k: 'v:' + id + '|' + v, lab: propre(v), sub: '', ids: [id], vendeur: v, enfants: [] }))
+      });
+      const marques = [...R.entries()].map(([rk, M]) => {
+        const aff = [...M.aff.values()].map(A => A.sites.length === 1 ? feuille(A.sites[0], A.lab)
+          : { lv: 'affaire', k: 'a:' + rk + '|' + A.lab, lab: A.lab, sub: A.sites.length + ' sites', ids: A.sites, enfants: A.sites.map(id => feuille(id, '')) });
+        return { lv: 'reseau', k: 'r:' + rk, lab: M.lab, sub: aff.length + (aff.length > 1 ? ' affaires' : ' affaire'), ids: [].concat(...aff.map(a => a.ids)), enfants: aff };
+      });
+      return { lv: 'all', k: 'all', lab: 'Tout le groupe', sub: ids.length + ' sites', ids: null, enfants: marques };
+    }
+    const REGLES_VF = [['vop', 'Particuliers et pros', 'Clients particuliers et professionnels (VoP), comme le suivi facturation VoP du contrôle de gestion.'],
+      ['vop_vom', '+ marchands', 'VoP et ventes aux marchands (VoM).'],
+      ['tout', 'Toutes les factures', 'Toutes les factures VO, inter-groupe et casse comprises.']];
+    function rendreVoFact() {
+      const [a, m] = moisVf();
+      const pr = prorataVf();
+      let h = '<div class="pl-bar"><span class="pl-lbl">Mois</span>'
+        + '<button type="button" class="cg-btn" data-vf-mois="-1" aria-label="Mois précédent">‹</button>'
+        + '<b class="cg-vn-mois">' + MOIS_L[m - 1] + ' ' + a + '</b>'
+        + '<button type="button" class="cg-btn" data-vf-mois="1" aria-label="Mois suivant">›</button>'
+        + '<span class="pl-lbl">Véhicules comptés</span><div class="pl-seg">'
+        + REGLES_VF.map(x => '<button type="button" class="' + (F.regle === x[0] ? 'on' : '') + '" data-vf-regle="' + x[0] + '" title="' + e(x[2]) + '">' + x[1] + '</button>').join('') + '</div>'
+        + '<span class="cg-outils"><button type="button" class="cg-btn" data-vf-xls>⇩ Excel</button></span></div>';
+      if (toast) h += '<div class="cg-toast">' + toast + '</div>';
+      if (!chargeVf) return h + '<div class="pl-vide">Chargement de la facturation VO…</div>';
+      if (erreurVf) return h + '<div class="pl-vide err">La facturation VO n\'a pas pu être chargée : ' + e(erreurVf) + '</div>';
+      const T = totVf(null);
+      const cibleTis = Number(dataVf.cible_tis || 0);
+      h += '<div class="pl-tiles">'
+        + tuile('Facturés en ' + MOIS_L[m - 1], T.nb_m.toLocaleString('fr-FR') + (T.obj_m ? ' <small>/ ' + T.obj_m.toLocaleString('fr-FR') + '</small>' : ''), T.obj_m ? Math.round(100 * T.nb_m / T.obj_m) + ' % de l\'objectif' + (pr < 1 ? ' · attendu à date ' + Math.round(T.obj_m * pr).toLocaleString('fr-FR') : '') : 'pas d\'objectif saisi', T.obj_m ? (T.nb_m >= T.obj_m * pr ? 'ok' : 'warn') : '')
+        + tuile('Reste à facturer', T.obj_m ? Math.max(0, T.obj_m - T.nb_m).toLocaleString('fr-FR') : '—', T.obj_m ? (T.nb_m >= T.obj_m ? 'objectif atteint' : 'pour atteindre l\'objectif du mois') : '', T.obj_m && T.nb_m >= T.obj_m ? 'ok' : '')
+        + tuile('Cumul ' + a, T.nb_a.toLocaleString('fr-FR') + (T.obj_a ? ' <small>/ ' + T.obj_a.toLocaleString('fr-FR') + '</small>' : ''), T.obj_a ? Math.round(100 * T.nb_a / T.obj_a) + ' % de l\'objectif à fin ' + MOIS_L[m - 1] + ' · objectif de l\'année ' + T.obj_an.toLocaleString('fr-FR') : '', T.obj_a ? (T.nb_a >= T.obj_a ? 'ok' : 'warn') : '')
+        + tuile('Pénétration financement', T.nb_m ? Math.round(100 * (T.easy_m + T.credit_m) / T.nb_m) + ' %' : '—', 'Easy ' + pctVf(T.easy_m, T.nb_m) + ' · crédit ' + pctVf(T.credit_m, T.nb_m) + ' · année ' + pctVf(T.easy_a + T.credit_a, T.nb_a), '')
+        + tuile('TIS', T.nb_m ? Math.round(100 * T.tis_m / T.nb_m) + ' %' : '—', (cibleTis ? 'cible ' + cibleTis + ' % · ' : '') + 'année ' + pctVf(T.tis_a, T.nb_a), cibleTis && T.nb_m ? (100 * T.tis_m / T.nb_m >= cibleTis ? 'ok' : 'warn') : '')
+        + '</div>';
+      const racine = arbreVf();
+      let t = '';
+      const cellules = (S, suf, obj, prr) => '<td class="l">' + (obj > 0 ? barreObj(S['nb_' + suf], obj, prr) : '<b>' + S['nb_' + suf].toLocaleString('fr-FR') + '</b>') + '</td>'
+        + '<td>' + pillVf(S['nb_' + suf], obj) + '</td><td>' + pctVf(S['easy_' + suf], S['nb_' + suf]) + '</td><td>' + pctVf(S['credit_' + suf], S['nb_' + suf]) + '</td>'
+        + '<td><b>' + pctVf(S['easy_' + suf] + S['credit_' + suf], S['nb_' + suf]) + '</b></td><td>' + pctVf(S['tis_' + suf], S['nb_' + suf]) + '</td>';
+      const ligne = (n, prof) => {
+        const S = totVf(n.ids, n.vendeur), pli = n.enfants.length > 0;
+        const ouv = pli && (n.lv === 'all' || n.lv === 'reseau' ? F.dep[n.k] !== false : F.dep[n.k] === true);
+        if (n.lv === 'vendeur' && !S.nb_a) return;
+        t += '<tr class="cg-per p' + Math.min(prof, 4) + (n.lv === 'all' ? ' pr-tot' : '') + '"><td class="l"><div class="cg-noeud" style="padding-left:' + (prof * 18) + 'px">'
+          + (pli ? '<button type="button" class="cg-chev" data-vf-dep="' + e(n.k) + '" aria-expanded="' + ouv + '" aria-label="' + (ouv ? 'Replier ' : 'Déplier ') + e(n.lab) + '">' + (ouv ? '▾' : '▸') + '</button>' : '<span class="cg-chev vide"></span>')
+          + '<span><b>' + e(n.lab) + '</b>' + (n.sub ? ' <small>' + e(n.sub) + '</small>' : '') + '</span></div></td>'
+          + cellules(S, 'm', n.lv === 'vendeur' ? 0 : S.obj_m, pr) + cellules(S, 'a', n.lv === 'vendeur' ? 0 : S.obj_a, 1) + '</tr>';
+        if (ouv) n.enfants.map(x => ({ x, v: totVf(x.ids, x.vendeur).nb_a })).sort((p, q) => (q.v - p.v) || String(p.x.lab).localeCompare(String(q.x.lab), 'fr')).forEach(z => ligne(z.x, prof + 1));
+      };
+      ligne(racine, 0);
+      const th = '<th class="l">Nb VH / objectif</th><th>% obj.</th><th>% Easy</th><th>% crédit</th><th>Pénétr. fin.</th><th>% TIS</th>';
+      h += carte('Par plaque, concession et site', 'Le chevron déplie marques, affaires, sites puis vendeurs (vendeur DBS de la facture ; les objectifs sont fixés par site). Objectifs : Objectifs › VO › Facturation par site.',
+        '<div class="pl-tw"><table class="pl-t cg-sites cg-pert cg-vf"><thead><tr><th></th><th colspan="6" class="cg-vf-g">Mois — ' + MOIS_L[m - 1] + '</th><th colspan="6" class="cg-vf-g">Année — cumul à fin ' + MOIS_L[m - 1] + '</th></tr><tr><th class="l">Périmètre</th>' + th + th + '</tr></thead><tbody>' + t + '</tbody></table></div>');
+      h += '<p class="pl-note pied">Factures VO du DMS (avoirs exclus), datées à la facture ; dernière facture reçue le ' + e(dateFr(dataVf.maj)) + '. Règle de comptage : ' + e((REGLES_VF.find(x => x[0] === F.regle) || REGLES_VF[0])[2]) + ' Easy = LOA ; pénétration financement = Easy + crédit. TIS : VIN présent dans les justificatifs TIS VO du portail Toyota.</p>';
+      return h;
+    }
+    function exportVoFact(btn) {
+      const [a, m] = moisVf();
+      const rows = [];
+      const sites = ((dataVf && dataVf.sites) || []).slice().sort((x, y) => String(x.reseau).localeCompare(String(y.reseau)) || String(x.affaire).localeCompare(String(y.affaire)) || String(x.site).localeCompare(String(y.site)));
+      const p = (x, y) => y ? Math.round(100 * x / y) / 100 : null;
+      const ligne = (lib, aff, S) => ({ 'Marque': lib[0], 'Affaire': aff, 'Site': lib[1],
+        'Nb VH mois': S.nb_m, 'Objectif mois': S.obj_m || null, '% Obj mois': p(S.nb_m, S.obj_m), '% Easy mois': p(S.easy_m, S.nb_m), '% crédit mois': p(S.credit_m, S.nb_m), 'Pénétration fin. mois': p(S.easy_m + S.credit_m, S.nb_m), '% TIS mois': p(S.tis_m, S.nb_m),
+        'Nb VH année': S.nb_a, 'Objectif cumulé': S.obj_a || null, '% Obj année': p(S.nb_a, S.obj_a), '% Easy année': p(S.easy_a, S.nb_a), '% crédit année': p(S.credit_a, S.nb_a), 'Pénétration fin. année': p(S.easy_a + S.credit_a, S.nb_a), '% TIS année': p(S.tis_a, S.nb_a) });
+      const parAff = new Map();
+      sites.forEach(x => { const k = (x.reseau || '') + '|' + (x.affaire || ''); if (!parAff.has(k)) parAff.set(k, []); parAff.get(k).push(x); });
+      parAff.forEach(L => {
+        L.forEach(x => rows.push(ligne([propre(x.reseau), propre(x.site)], propre(x.affaire), totVf([x.id_site]))));
+        if (L.length > 1) rows.push(ligne([propre(L[0].reseau), ''], 'Total ' + propre(L[0].affaire), totVf(L.map(x => x.id_site))));
+      });
+      rows.push(ligne(['', ''], 'Total groupe', totVf(null)));
+      envoyerXls(btn, rows, 'facturation_VO_' + a + '-' + String(m).padStart(2, '0') + '.xlsx', 'Facturation VO');
+    }
+    function lierVoFact(on) {
+      on('[data-vf-mois]', 'click', ev => {
+        const d = Number(ev.currentTarget.getAttribute('data-vf-mois')); let [a, m] = moisVf();
+        m += d; if (m < 1) { m = 12; a--; } if (m > 12) { m = 1; a++; }
+        F.a = a; F.m = m; chargeVf = false; charger();
+      });
+      on('[data-vf-regle]', 'click', ev => { F.regle = ev.currentTarget.getAttribute('data-vf-regle'); chargeVf = false; charger(); });
+      on('[data-vf-xls]', 'click', ev => exportVoFact(ev.currentTarget));
+      on('[data-vf-dep]', 'click', ev => { ev.stopPropagation(); const k = ev.currentTarget.getAttribute('data-vf-dep'); F.dep[k] = ev.currentTarget.getAttribute('aria-expanded') !== 'true'; rendre(); });
+    }
+
     // ---- v46-v48 : PRIMES CONSTRUCTEUR (Toyota VN / VO / APV) ----------------
     //  Lues toutes les heures sur le portail Toyota par le robot de la VM. Les
     //  montants sont ceux de Toyota : une ligne « trimestre » porte le total
@@ -3897,7 +4083,7 @@ OD.define('performances', {
     //  la VN a en plus un bonus/malus CO2 semestriel.
     // Phase de test : la base dit qui voit l'onglet (cg_primes_autorise).
     let primesOk = null;
-    sb.rpc('cg_primes_autorise').then(r => {
+    (FACT ? Promise.resolve({ data: false }) : sb.rpc('cg_primes_autorise')).then(r => {
       primesOk = !r.error && r.data === true;
       if (!primesOk && G.ctl === 'primes') { G.ctl = 'stock_dbs'; charger(); return; }
       if (primesOk) compterPrimes();
@@ -4492,15 +4678,19 @@ OD.define('performances', {
       if (!host.isConnected) return;
       injecterCssControle();
       const nS = compteurs.stock_dbs, nF = compteurs.financement, nV = compteurs.vop;
+      if (FACT) {
+        let hf = '<div class="cg-ctl cg-ctl2" role="tablist">'
+          + '<button type="button" class="' + (G.ctl === 'vo_fact' ? 'on' : '') + '" data-cg-ctl="vo_fact"><b>VO · facturation</b><span>' + (compteurs.vo_fact == null ? 'véhicules facturés contre l\'objectif' : compteurs.vo_fact) + '</span></button>'
+          + '<button type="button" class="' + (G.ctl === 'vn' ? 'on' : '') + '" data-cg-ctl="vn"><b>VN · commandes et livraisons</b><span>' + (compteurs.vn == null ? 'reste à faire et carnet' : compteurs.vn) + '</span></button></div>';
+        host.innerHTML = hf + (G.ctl === 'vn' ? rendreVn() : rendreVoFact()); lier(); return;
+      }
       let h = '<div class="cg-ctl" role="tablist">'
         + '<button type="button" class="' + (G.ctl === 'stock_dbs' ? 'on' : '') + '" data-cg-ctl="stock_dbs"><b>Commandes non saisies dans DBS</b><span>' + (nS == null ? '…' : nS) + '</span></button>'
         + '<button type="button" class="' + (G.ctl === 'financement' ? 'on' : '') + '" data-cg-ctl="financement"><b>Qualité des financements DBS</b><span>' + (nF == null ? '…' : nF) + '</span></button>'
         + '<button type="button" class="' + (G.ctl === 'vop' ? 'on' : '') + '" data-cg-ctl="vop"><b>Suivi facturation VoP</b><span>' + (nV == null ? '…' : nV) + '</span></button>'
-        + '<button type="button" class="' + (G.ctl === 'vn' ? 'on' : '') + '" data-cg-ctl="vn"><b>Commandes et livraisons VN</b><span>' + (compteurs.vn == null ? '…' : compteurs.vn) + '</span></button>'
         + (primesOk === true ? '<button type="button" class="' + (G.ctl === 'primes' ? 'on' : '') + '" data-cg-ctl="primes"><b>Primes constructeur</b><span>' + (compteurs.primes == null ? '…' : compteurs.primes) + '</span></button>' : '') + '</div>';
       if (G.ctl === 'vop') { host.innerHTML = h + rendreVop(); lier(); return; }
       if (G.ctl === 'primes') { host.innerHTML = h + rendrePrimes(); lier(); return; }
-      if (G.ctl === 'vn') { host.innerHTML = h + rendreVn(); lier(); return; }
       const [d, f] = periode();
       h += '<div class="pl-bar"><span class="pl-lbl">Commandes du</span><div class="pl-seg">'
         + PRESETS.map(p => '<button type="button" class="' + (!G.du && G.preset === p[0] ? 'on' : '') + '" data-cg-preset="' + p[0] + '">' + p[1] + '</button>').join('') + '</div>'
@@ -4624,6 +4814,7 @@ OD.define('performances', {
       on('[data-cg-notifier]', 'click', () => ouvrirNotifier());
       lierPrimes(on);
       lierVn(on);
+      lierVoFact(on);
       on('[data-cg-recalc]', 'click', async ev => {
         // Le calcul (~15 s) tourne côté base : on pose une demande, traitée
         // par pg_cron dans la minute, puis on guette sa fin.
@@ -4818,6 +5009,9 @@ OD.define('performances', {
 .cg-sites tbody tr.on td{background:#e6effa !important}
 .cg-noeud{display:flex;align-items:center;gap:6px}
 .cg-vn-mois{min-width:120px;text-align:center;color:#1F4A85;text-transform:capitalize}
+.cg-ctl2{grid-template-columns:repeat(2,minmax(220px,1fr))}
+.cg-vf th.cg-vf-g{text-align:center;color:#1F4A85;border-bottom:2px solid #acc5e4}
+.cg-vf td,.cg-vf th{white-space:nowrap}
 .cg-chev{flex:0 0 22px;width:22px;height:22px;border:1px solid #acc5e4;border-radius:6px;background:#fff;color:#1F4A85;font-size:11px;line-height:1;cursor:pointer;padding:0}
 .cg-chev:hover{background:#e3e9f3}
 .cg-chev.vide{border:0;background:transparent;cursor:default}
@@ -4989,19 +5183,25 @@ OD.define('performances', {
     const ctlLeads = montageLeads(__leadsHote);
     const ctlProcess = montageProcess(__processHote, ctlLeads.DPL);
     const ctlControle = montageControle(__controleHote, ctlLeads.DPL);
-    let leadsCharge = false, processCharge = false, controleCharge = false;
+    const ctlFact = montageControle(__factHote, ctlLeads.DPL, 'facturation');
+    let leadsCharge = false, processCharge = false, controleCharge = false, factCharge = false;
+    // v51 : Facturation pour l'encadrement (le SQL refuse les autres rôles).
+    const factAutorise = () => [1, 2, 3, 5, 6, 7, 8, 9].includes(monRole());
     // v42 : l'onglet Contrôle de gestion n'existe que pour les administrateurs
     // (1) et directeurs de groupe (8) — le SQL refuse les autres de toute façon.
     const controleAutorise = () => [1, 8].includes(monRole());
     const vue = (v) => {
-      if (['ventes', 'leads', 'process', 'controle'].indexOf(v) < 0) v = 'ventes';
+      if (['ventes', 'facturation', 'leads', 'process', 'controle'].indexOf(v) < 0) v = 'ventes';
       if (v === 'controle' && !controleAutorise()) v = 'ventes';
+      if (v === 'facturation' && !factAutorise()) v = 'ventes';
       window.__OD_PERF_VUE__ = v;
       __bascule.querySelectorAll('[data-vue]').forEach(b => { const on = b.getAttribute('data-vue') === v; b.classList.toggle('on', on); b.setAttribute('aria-selected', on); });
       __ventesHote.style.display = v === 'ventes' ? '' : 'none';
       __leadsHote.style.display = v === 'leads' ? '' : 'none';
       __processHote.style.display = v === 'process' ? '' : 'none';
       __controleHote.style.display = v === 'controle' ? '' : 'none';
+      __factHote.style.display = v === 'facturation' ? '' : 'none';
+      if (v === 'facturation' && !factCharge) { factCharge = true; ctlFact.charger(); }
       if (v === 'leads' && !leadsCharge) { leadsCharge = true; ctlLeads.charger(); }
       if (v === 'process' && !processCharge) { processCharge = true; ctlProcess.charger(); }
       if (v === 'controle' && !controleCharge) { controleCharge = true; ctlControle.charger(); }
@@ -5011,8 +5211,13 @@ OD.define('performances', {
     (function revelerControle(n) {
       const b = __bascule.querySelector('[data-vue="controle"]');
       if (!b) return;
+      const bf = __bascule.querySelector('[data-vue="facturation"]');
+      if (bf && factAutorise()) {
+        bf.hidden = false; bf.style.display = '';
+        if (window.__OD_PERF_FACT_ATTENTE__) { window.__OD_PERF_FACT_ATTENTE__ = false; vue('facturation'); }
+      }
       if (controleAutorise()) {
-        b.hidden = false;
+        b.hidden = false; b.style.display = '';
         if (window.__OD_PERF_CG_ATTENTE__) { window.__OD_PERF_CG_ATTENTE__ = false; vue('controle'); }
         return;
       }
@@ -5023,8 +5228,9 @@ OD.define('performances', {
     try { window.__odPerfVue = vue; const W2 = (wwLib.getFrontWindow && wwLib.getFrontWindow()) || window; W2.__odPerfVue = vue; } catch (e) { window.__odPerfVue = vue; }
     let depart = window.__OD_PERF_VUE__ || 'ventes';
     try { const W3 = (wwLib.getFrontWindow && wwLib.getFrontWindow()) || window; if (W3.__OD_PERF_VUE__) depart = W3.__OD_PERF_VUE__; } catch (e) {}
-    try { const W = (wwLib.getFrontWindow && wwLib.getFrontWindow()) || window; const hs = W.location.hash || ''; if (/leads/i.test(hs)) depart = 'leads'; else if (/process/i.test(hs)) depart = 'process'; else if (/controle/i.test(hs)) depart = 'controle'; } catch (e) { if (/leads/i.test(location.hash || '')) depart = 'leads'; else if (/process/i.test(location.hash || '')) depart = 'process'; else if (/controle/i.test(location.hash || '')) depart = 'controle'; }
+    try { const W = (wwLib.getFrontWindow && wwLib.getFrontWindow()) || window; const hs = W.location.hash || ''; if (/leads/i.test(hs)) depart = 'leads'; else if (/process/i.test(hs)) depart = 'process'; else if (/controle/i.test(hs)) depart = 'controle'; else if (/facturation/i.test(hs)) depart = 'facturation'; } catch (e) { if (/leads/i.test(location.hash || '')) depart = 'leads'; else if (/process/i.test(location.hash || '')) depart = 'process'; else if (/controle/i.test(location.hash || '')) depart = 'controle'; }
     if (depart === 'controle' && !controleAutorise()) window.__OD_PERF_CG_ATTENTE__ = true;
+    if (depart === 'facturation' && !factAutorise()) window.__OD_PERF_FACT_ATTENTE__ = true;
     vue(depart);
   }
 
