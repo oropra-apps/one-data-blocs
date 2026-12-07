@@ -121,7 +121,7 @@
     }
     el.appendChild(root);
 
-    var S = { vue: null, tab: 'leads', filtre: 'tous', fiche: null, ouvert: null, mtab: 'lead', menu: false, modale: null, q: '', tout: false, vend: null, jours: 30, siteOuvert: null, charge: true, erreur: null };
+    var S = { vue: null, tab: 'leads', filtre: 'tous', fiche: null, ouvert: null, mtab: 'lead', menu: false, modale: null, q: '', tout: false, vend: null, jours: 30, siteOuvert: null, siteEquipe: null, charge: true, erreur: null };
     var M = { moi: null, nom: '', role: null, sites: [], chef: false, direction: false, equipe: [], L: [], E: [], P: null, pool: [], camp: [], cong: [], cx: {} };
 
     function rpc(nom, args) {
@@ -151,7 +151,14 @@
       });
     }
     function chargerEquipeLeads() {
-      return rpc('leads_v2_equipe', { p_id_site: null }).then(function (rows) { M.E = (rows || []).map(versLead); });
+      // Direction (plusieurs sites) : un site à la fois, celui qui reçoit le plus de leads par défaut.
+      var avant = M.direction && !M.sitesNoms ? rpc('leads_v2_pilotage', { p_jours: 30, p_sites: null }).then(function (p) {
+        M.sitesNoms = ((p && p.sites) || []).map(function (o) { return { id: String(o.id_site), nom: siteNom(o.site) }; });
+      }) : Promise.resolve();
+      return avant.then(function () {
+        if (M.direction && !S.siteEquipe && M.sitesNoms && M.sitesNoms.length) S.siteEquipe = M.sitesNoms[0].id;
+        return rpc('leads_v2_equipe', { p_id_site: M.direction && S.siteEquipe ? Number(S.siteEquipe) : null });
+      }).then(function (rows) { M.E = (rows || []).map(versLead); });
     }
     function chargerPilotage() {
       return rpc('leads_v2_pilotage', { p_jours: S.jours, p_sites: null }).then(function (p) { M.P = p || null; });
@@ -357,6 +364,7 @@
       var r = L().filter(retard).length, t = L().filter(nouveau).length, rl = L().filter(relance).length, rv = L().filter(function (l) { return l.st === 'rdv'; }).length;
       var chef = S.vue === 'chef', vsel = chef && S.vend ? (M.E.filter(function (x) { return x.idUser === S.vend; })[0] || {}).vendeur : null;
       return entete(chef ? (vsel ? 'Leads de ' + vsel : 'Leads de l\'équipe') : 'Mes leads', (chef ? plural(equipeStats().length, 'vendeur') : M.nom) + ' · ' + nomSites() + ' · 60 derniers jours')
+        + (chef && M.direction && M.sitesNoms ? '<label class="choix-vendeur">Site <select id="site-eq" class="od-input">' + M.sitesNoms.map(function (o) { return '<option value="' + o.id + '"' + (o.id === S.siteEquipe ? ' selected' : '') + '>' + esc(o.nom) + '</option>'; }).join('') + '</select></label>' : '')
         + (chef ? tableEquipe() : '')
         + '<p class="resume">Maintenant : <b>' + plural(t, 'nouveau lead', 'nouveaux leads') + '</b> à appeler, <b>' + plural(rl, 'relance') + '</b> à décider, <b>' + r + ' en retard</b>, <b>' + plural(rv, 'rendez-vous', 'rendez-vous') + '</b>.</p>'
         + '<div class="barre-liste">' + puces() + '<div class="legende-ct"><span><span class="ct-nouveau">Nouveau</span> jamais contacté</span><span><i class="ct-d ct-j"></i>joint</span><span><i class="ct-d ct-n"></i>pas joint</span><span><i class="ct-d ct-m"></i>message</span></div></div>'
@@ -839,6 +847,7 @@
     root.addEventListener('input', function (e) { if (e.target.id === 'q') { S.q = e.target.value; render(); } });
     root.addEventListener('change', function (e) {
       if (e.target.id === 'quand' && S.modale) { garderSaisie(); render(); }
+      if (e.target.id === 'site-eq') { S.siteEquipe = e.target.value; S.vend = null; S.filtre = 'tous'; S.fiche = null; tout(); }
     });
     function echap(e) {
       if (e.key !== 'Escape' || !root.isConnected) return;
