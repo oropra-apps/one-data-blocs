@@ -1,6 +1,11 @@
 // ============================================================================
 //  LEAD MANAGEMENT — module One Data (OD.define 'lead-mgmt')
-//  VERSION TEAM COLIN (v146) — déploiement CIBLÉ (publish-targets :
+//  VERSION TEAM COLIN (v147) — déploiement CIBLÉ (publish-targets :
+//  v147 (07/12/2026) : bascule vers le nouveau lead management (module 'leads')
+//    quand l'interrupteur leads_v2 du tenant est allumé pour l'utilisateur :
+//    vendeurs, chefs des ventes et direction des sites concernés. Éteint, rien
+//    ne change. Plateau, supervision et poste opérateur restent ici ;
+//    #ancien-lead dans l'adresse rouvre l'écran actuel.
 //  v146 (07/12/2026) : PLATEAU, ticket #50. À l'étape « Qualifié », choix
 //    Client : Particulier / Société, présélectionné sur la détection BACS.
 //    Un choix différent de la détection est enregistré (plateau_clientele_forcer)
@@ -823,12 +828,46 @@
       if (ROLES_PLATEAU.indexOf(role) !== -1 || apercu) {
         return lancerPosteFlux(el, ctx, u, { apercu: apercu, role: role });
       }
+      // v146 : nouveau lead management (refonte de décembre 2026), derrière
+      // l'interrupteur leads_v2 du tenant. Vendeurs, chefs des ventes et
+      // direction seulement ; le plateau, la supervision et le poste opérateur
+      // restent ici. #ancien-lead dans l'adresse rouvre l'écran actuel.
+      if (ROLES_LEADS_V2.indexOf(role) !== -1) {
+        var hashV2 = '';
+        try { hashV2 = frontWindow().location.hash || ''; } catch (e) {}
+        if (!/ancien-lead|supervision|poste-operateur/i.test(hashV2)) {
+          var v2 = false;
+          try { var ra = await ctx.supabase.rpc('leads_v2_actif'); v2 = !ra.error && ra.data === true; } catch (e) {}
+          if (v2) {
+            try {
+              await chargerLeadsV2();
+              return window.OD.modules.leads.mount(el, ctx);
+            } catch (e) { console.error('[lead-mgmt] nouveau lead management indisponible, écran actuel', e); }
+          }
+        }
+      }
       var poste = POSTE_DU_ROLE[role];
       if (poste) return posteSite(el, ctx, u, { poste: poste, role: role });
       var legacy = await chargerLegacy();
       return legacy.mount(el, ctx);
     }
   });
+
+  // v146 : charge le module 'leads' (manifeste du tenant) s'il n'est pas déjà là.
+  var ROLES_LEADS_V2 = [1, 2, 3, 4, 8];
+  function chargerLeadsV2() {
+    var OD = window.OD || {};
+    if (OD.modules && OD.modules.leads) return Promise.resolve();
+    var entree = OD.manifest && OD.manifest.leads;
+    if (!entree || entree.source !== 'cdn' || !entree.cdn_url) return Promise.reject(new Error("module 'leads' absent du manifeste"));
+    return new Promise(function (ok, ko) {
+      var sc = document.createElement('script');
+      sc.src = entree.cdn_url; sc.async = true;
+      sc.onload = function () { (OD.modules && OD.modules.leads) ? ok() : ko(new Error("module 'leads' chargé sans définition")); };
+      sc.onerror = function () { ko(new Error('chargement de leads.js impossible')); };
+      document.head.appendChild(sc);
+    });
+  }
 
 
   // ==========================================================================
