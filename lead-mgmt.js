@@ -1,6 +1,11 @@
 // ============================================================================
 //  LEAD MANAGEMENT — module One Data (OD.define 'lead-mgmt')
-//  VERSION TEAM COLIN (v145) — déploiement CIBLÉ (publish-targets :
+//  VERSION TEAM COLIN (v146) — déploiement CIBLÉ (publish-targets :
+//  v146 (07/12/2026) : PLATEAU, ticket #50. À l'étape « Qualifié », choix
+//    Client : Particulier / Société, présélectionné sur la détection BACS.
+//    Un choix différent de la détection est enregistré (plateau_clientele_forcer)
+//    avant le transfert : la clientèle forcée passe avant la détection partout
+//    (orientation part / pro, ex. Adrien = pros seulement à L'Haÿ).
 //  v145 (01/12/2026) : « En souffrance » : sur chaque vendeur, le dernier
 //    e-mail « Prévenir » envoyé par le chef (« e-mail envoyé aujourd'hui à
 //    18:01 · 3 envois aujourd'hui »), lu dans sa boîte. Demande de J. Faugeras.
@@ -1739,6 +1744,8 @@
       if (mien && actif) {
         var q = l.qualification || {};
         h += '<section><h3>Qualification</h3><div class="qf">'
+          + '<div class="q"><span>Client</span>' + chipGroup('q-client', ['Particulier', 'Société'], q.client || (D.cli === 'pro' ? 'Société' : 'Particulier'))
+            + (D.cliSociete ? '<small class="hint">BACS : ' + esc(D.cliSociete) + '</small>' : '') + '</div>'   // v146 : ticket #50
           + '<div class="q"><span>Projet</span>' + chipGroup('q-projet', ['Achat VN', 'Achat VO', 'Atelier', 'Simple information'], q.projet || (univ(l) === 'VO' || (!univ(l) && /VO|occasion/i.test(fb.type_demande || l.campagne || '')) ? 'Achat VO' : 'Achat VN')) + '</div>'
           + '<div class="q"><span>Modèle visé</span><input type="text" id="q-modele" value="' + esc(q.modele || fb.modele || l.modele || '') + '"></div>'
           + '<div class="q"><span>Échéance</span>' + chipGroup('q-echeance', ['Moins d\'un mois', '1 à 3 mois', '3 mois et plus'], q.echeance || '') + '</div>'
@@ -2113,6 +2120,7 @@
         if (!S.dr.fiche) { toast('Lead introuvable dans la copie BACS.', true); fermerDrawer(); return; }
       } catch (e) { toast(messageErreur(e), true); fermerDrawer(); return; }
       try { S.dr.soeurs = await rpc('plateau_soeurs', { p_sf_lead_id: sf }) || []; } catch (e) { if (S.dr) S.dr.soeurs = []; }   // v112
+      try { var cl = await rpc('plateau_clientele', { p_sf_lead_id: sf }) || {}; if (S.dr) { S.dr.cli = cl.clientele || 'part'; S.dr.cliSociete = cl.societe || null; } } catch (e) { if (S.dr) S.dr.cli = 'part'; }   // v146
       await chargerEnvois();
       renderDrawer();
       if (estMien(S.dr.fiche)) { chargerSites(); armerRenouvellement(); }
@@ -2132,7 +2140,7 @@
     function lireForm() {
       var g = function (s) { var x = $drawer.querySelector(s); return x ? x.value : null; };
       var r = function (n) { var x = $drawer.querySelector('input[name="' + n + '"]:checked'); return x ? x.value : null; };
-      return { projet: r('q-projet'), modele: g('#q-modele'), echeance: r('q-echeance'), reprise: r('q-reprise'),
+      return { client: r('q-client'), projet: r('q-projet'), modele: g('#q-modele'), echeance: r('q-echeance'), reprise: r('q-reprise'),
                financement: r('q-fin'), note: g('#q-note'), site: r('q-site'), vendeur: g('#q-vendeur') };
     }
     function renderDrawerPreserve() {
@@ -2140,7 +2148,7 @@
       var v = lireForm();
       if (v.projet || v.modele != null) {
         D.fiche.qualification = Object.assign({}, D.fiche.qualification || {}, {
-          projet: v.projet, modele: v.modele, echeance: v.echeance, reprise: v.reprise, financement: v.financement, note: v.note });
+          client: v.client, projet: v.projet, modele: v.modele, echeance: v.echeance, reprise: v.reprise, financement: v.financement, note: v.note });
       }
       if (v.site) D.site = Number(v.site);
       var vend = v.vendeur;
@@ -2194,7 +2202,9 @@
       var qualif = {};
       ['projet', 'modele', 'echeance', 'reprise', 'financement', 'note'].forEach(function (k) { if (v[k] && String(v[k]).trim()) qualif[k] = String(v[k]).trim(); });
       var soeurs = !!($drawer.querySelector('#x-soeurs') || {}).checked;   // v112
+      var cli = v.client === 'Société' ? 'pro' : 'part';   // v146 : ticket #50
       return geste(async function () {
+        if (cli !== (D.cli || 'part')) { await rpc('plateau_clientele_forcer', { p_sf_lead_id: D.sf, p_clientele: cli }); D.cli = cli; }
         var r = await rpc('plateau_qualifier', { p_sf_lead_id: D.sf, p_id_site: Number(v.site), p_qualif: qualif, p_id_user_cible: v.vendeur ? Number(v.vendeur) : null });
         if (soeurs && !(r && r.ok === false)) { try { await rpc('plateau_cloturer_soeurs', { p_sf_lead_id: D.sf, p_motif: 'Doublon' }); } catch (e) { toast('Les autres demandes du client n\'ont pas pu être closes : ' + messageErreur(e), true); } }
         var site = (D.sites || []).find(function (s) { return Number(s.id_site) === Number(v.site); });
