@@ -240,7 +240,7 @@
         id: String(r.id_lead), client: propre(r.nom) || 'Client sans nom', origine: r.source_libelle || r.source || 'Origine inconnue', source: r.source || '',
         vehicule: modeleAff(r.vehicule || ''), st: r.statut, ech: dt(r.echeance), cree: dt(r.arrive_le) || dt(r.recu_le), recu: dt(r.recu_le),
         ct: ct, contacte: !!r.contacte, statutLead: r.statut_lead, tel: r.telephone, mail: r.email, idClient: r.id_client, idSite: r.id_site,
-        site: siteNom(r.site), univers: r.univers || 'VN', message: r.message, sf: r.sf_lead_id, prop: r.proposition, rdvPasse: !!r.rdv_passe, closLe: dt(r.clos_le),
+        site: siteNom(r.site), univers: r.univers || 'VN', pro: r.clientele === 'pro', message: r.message, sf: r.sf_lead_id, prop: r.proposition, rdvPasse: !!r.rdv_passe, closLe: dt(r.clos_le),
         idUser: r.id_user != null ? String(r.id_user) : null, vendeur: propre(r.vendeur) || '', aSolder: !!r.a_solder
       };
     }
@@ -408,7 +408,7 @@
         + '<small>' + l.ct.length + ' · ' + court(der.q) + '</small></span>';
     }
     function sous(l) {
-      var bits = [l.univers, l.origine];
+      var bits = [l.univers + (l.pro ? ' · Société' : ''), l.origine];
       if (l.vehicule) bits.push(l.vehicule);
       if (l.aSolder) bits.push('contacté le ' + jm(l.cree) + ', sans suite : à solder');
       else if (l.st === 'a-traiter' && relance(l)) bits.push(l.ct.length ? 'dernier contact ' + court(l.ct[l.ct.length - 1].q) + ', suite à décider' : 'contacté, suite à décider');
@@ -727,13 +727,13 @@
         + (S.menu ? '<div class="menu-flottant">' + menu() + '</div>' : '') + '</div>';
       return '<div class="od-fiche-tete">' + bandeau(l) + '<div class="od-fiche-tete__ligne"><button type="button" class="od-btn od-btn--second od-btn--icone" data-a="retour" aria-label="Retour à la liste">' + ico('fleche') + '</button>'
         + '<h1 class="od-fiche-tete__nom">' + esc(l.client) + '</h1><span class="od-fiche-tete__id">#' + l.id + '</span>' + statut(l.st) + delai(l) + act + '</div>'
-        + '<p class="od-fiche-tete__meta">Univers <b>' + esc(l.univers) + '</b> · Vendeur <b>' + esc(vendeurDe(l)) + '</b> · Site <b>' + esc(l.site || '—') + '</b> · Source <b>' + esc(l.origine) + '</b></p></div>'
+        + '<p class="od-fiche-tete__meta">Univers <b>' + esc(l.univers) + '</b>' + (l.pro ? ' · Client <b>Société</b>' : '') + ' · Vendeur <b>' + esc(vendeurDe(l)) + '</b> · Site <b>' + esc(l.site || '—') + '</b> · Source <b>' + esc(l.origine) + '</b></p></div>'
         + '<div class="fiche-grille3"><div class="fiche-col">' + carteDemande(l) + carteCoord(l) + carteBacs(l) + '</div><div class="fiche-col">' + carteDelco(l) + carteGroupe(l) + '</div><div class="fiche-col">' + journal(l) + '</div></div>';
     }
     function ficheMobile(l) {
       var corps = S.mtab === 'journal' ? journal(l) : S.mtab === 'projet' ? carteDelco(l) + carteGroupe(l) + carteBacs(l) : carteDemande(l) + carteCoord(l);
       var actif = ouvert(l) && !apercu();
-      return '<div class="mfiche"><div class="od-mobile-hero"><div class="od-mobile-hero__haut"><button type="button" class="od-btn od-btn--icone" style="background:rgba(255,255,255,.16);color:#fff" data-a="retour" aria-label="Retour">' + ico('fleche') + '</button><div><p class="od-mobile-hero__nom">' + esc(l.client) + '</p><span class="od-mobile-hero__id">#' + l.id + ' · ' + esc(l.origine) + ' · ' + esc(l.univers) + '</span></div></div>'
+      return '<div class="mfiche"><div class="od-mobile-hero"><div class="od-mobile-hero__haut"><button type="button" class="od-btn od-btn--icone" style="background:rgba(255,255,255,.16);color:#fff" data-a="retour" aria-label="Retour">' + ico('fleche') + '</button><div><p class="od-mobile-hero__nom">' + esc(l.client) + '</p><span class="od-mobile-hero__id">#' + l.id + ' · ' + esc(l.origine) + ' · ' + esc(l.univers) + (l.pro ? ' · Société' : '') + '</span></div></div>'
         + '<dl class="od-mobile-hero__info"><dt>Statut</dt><dd>' + statut(l.st) + '</dd><dt>Délai</dt><dd>' + delai(l) + '</dd></dl>'
         + '<div class="od-onglets-hero" role="tablist">' + [['lead', 'Le lead'], ['projet', 'Le client'], ['journal', 'Journal']].map(function (t) { return '<button type="button" role="tab" data-a="mtab" data-v="' + t[0] + '" aria-selected="' + (S.mtab === t[0]) + '">' + t[1] + '</button>'; }).join('') + '</div></div>'
         + '<div class="od-mobile__corps">' + corps + '</div>'
