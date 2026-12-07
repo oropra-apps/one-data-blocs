@@ -1,5 +1,6 @@
 // ============================================================================
 //  PERFORMANCES ÉQUIPE — module One Data (OD.define)  v1
+//  v54 (07/12/2026) : flèches de mois centrées (icônes dessinées, plus de caractères ‹ ›).
 //  v53 (07/12/2026) : Commandes — flèches ‹ › de part et d'autre de la période :
 //    un clic passe au mois entier précédent ou suivant (mois en cours jusqu'à
 //    aujourd'hui ; pas de mois futur).
@@ -950,7 +951,8 @@ OD.define('performances', {
 #perf-root .pf-range:hover { border-color:#2a5ea9; }
 #perf-root .pf-range:disabled { opacity:.6; cursor:default; }
 #perf-root .pf-range-car { font-size:10px; color:#888780; }
-#perf-root .pf-mois { background:#fff; border:1px solid #ece9e1; border-radius:8px; width:28px; height:30px; font-family:inherit; font-size:15px; font-weight:800; color:#2a5ea9; cursor:pointer; line-height:1; padding:0; }
+#perf-root .pf-mois { background:#fff; border:1px solid #ece9e1; border-radius:10px; width:32px; height:32px; flex:0 0 32px; box-sizing:border-box; display:inline-flex; align-items:center; justify-content:center; color:#2a5ea9; cursor:pointer; padding:0; margin:0; }
+#perf-root .pf-mois svg { display:block; }
 #perf-root .pf-mois:hover { border-color:#2a5ea9; background:#f5f8fc; }
 #perf-root .pf-toggle { display:flex; border:1px solid var(--blue-lt); border-radius:6px; overflow:hidden; }
 #perf-root .pf-toggle button { padding:5px 12px; font-size:11px; border:none; cursor:pointer; background:#fff; color:var(--blue-dk); font-family:inherit; }
@@ -1450,9 +1452,9 @@ OD.define('performances', {
     html += '<div class="pf-bar">';
     html += '<span class="pf-label">Période</span>';
     // v53 : flèches mois précédent / suivant, comme dans Facturation.
-    html += '<button type="button" class="pf-mois" data-pf-mois="-1" aria-label="Mois précédent" title="Mois précédent">‹</button>';
+    html += '<button type="button" class="pf-mois" data-pf-mois="-1" aria-label="Mois précédent" title="Mois précédent"><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M10 3 5 8l5 5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>';
     html += '<button type="button" class="pf-range" id="pf-range">📅 ' + esc(periodResume(curDeb, curFin)) + ' <span class="pf-range-car">▾</span></button>';
-    html += '<button type="button" class="pf-mois" data-pf-mois="1" aria-label="Mois suivant" title="Mois suivant">›</button>';
+    html += '<button type="button" class="pf-mois" data-pf-mois="1" aria-label="Mois suivant" title="Mois suivant"><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="m6 3 5 5-5 5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>';
     html += '<span class="pf-sep"></span>';
     html += '<span class="pf-label">Type</span>';
     html += '<div class="pf-toggle">';
