@@ -1,5 +1,5 @@
 // ============================================================================
-//  v20 (07/12/2026) : boutons d'action en blanc sur fond plein (couleur du média).
+//  v24 (07/12/2026) : boutons d'action en blanc sur fond plein (couleur du média).
 //  FICHE CLIENT — SHELL — module One Data (OD.define)  v19
 //  v19 (26/11/2026) : bouton « Passer la main » (vendeurs et chefs des ventes) :
 //  inviter un collègue du site sur ce client avec une note, et lui confier le
