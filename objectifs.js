@@ -55,6 +55,18 @@
 //   - taux pré-remplis d'après les objectifs déjà enregistrés, sinon M-1.
 //   - tableau resserré (colonnes de 58 px) et coiffé de trois groupes :
 //     Commandes · Mix · Calculés par taux.
+//  objectifs-v15 (07/12/2026, Team Colin) — OBJECTIFS VN / OBJECTIFS VO :
+//   - deux onglets à la place du sélecteur VN + VO. Chaque onglet a ses
+//     colonnes : PHEV, VU, Kinto, Arval en VN ; en VO, les objectifs de
+//     pénétration (TFS, Easy, Roole, Roole dossier complet) se calculent sur
+//     l'objectif de commandes du vendeur avec les cibles de l'année. L'onglet
+//     s'ouvre sur l'univers du profil (VO pour un profil VO).
+//   - onglet VO › « Facturation par site » : objectif de véhicules VO
+//     facturés, site × mois (saisonnalité). Saisie mois par mois ou total
+//     annuel réparti selon le profil de l'année précédente, reprise N-1.
+//   - onglet VO › « Cibles » : taux de pénétration de l'année, pour le groupe
+//     et, au besoin, par site. Directeurs de groupe et administrateurs.
+//     SQL : obj_vo_lire, obj_vo_facturation_enregistrer, obj_vo_cible_enregistrer.
 //  objectifs-v14 (25/11/2026, Team Colin) — RETOUR DE LA DIRECTION :
 //   - Financement et Roole retirés de la page (le FI de Performances retombe
 //     sur la moitié des commandes hors loueurs ; Roole n'a plus d'objectif).
@@ -144,7 +156,7 @@ const REAL_FIELDS = IS_TC
       fi: 'financements_hors_loueur', roole: 'gravages_realises', accessoires: 'accessoires_ht', cmd_hl: 'commandes_hors_loueur' }
   : { commandes: 'commandes_realisees', financements: 'financements_realises', contrat_service: 'contrats_service_realises', waxoyl: 'waxoyls_realises', gravage: 'gravages_realises' }
 const FIELDS = OBJ_TABLE_FIELDS.concat(KPI_TABLE_FIELDS)
-const SECONDARY = IS_TC
+let SECONDARY = IS_TC
   ? [{ k: 'phev_ev', label: 'PHEV / EV' }, { k: 'vu', label: 'VU' }, { k: 'kinto', label: 'Kinto' }, { k: 'arval', label: 'Arval' }]
   : [{ k: 'financements', label: 'Financement' }, { k: 'contrat_service', label: 'CS' }, { k: 'waxoyl', label: 'Waxoyl' }, { k: 'gravage', label: 'Gravage' }]
 
@@ -214,19 +226,23 @@ window.__objState = state
 
 let data = [], realCur = {}, realM1 = {}, realOk = true, siteMeta = {}, userMeta = {}, originalSnap = {}, loading = false
 const MOIS_NOMS = ['Janvier', 'Février', 'Mars', 'Avril', 'Mai', 'Juin', 'Juillet', 'Août', 'Septembre', 'Octobre', 'Novembre', 'Décembre']
-const GKEYS = IS_TC
+let GKEYS = IS_TC
   ? [{ k: 'cde_total', label: 'Total', calc: true, grp: 'Commandes' }, { k: 'commandes', label: 'Part.', grp: 'Commandes' }, { k: 'pro', label: 'Pro', grp: 'Commandes' },
      { k: 'phev_ev', label: 'PHEV/EV', grp: 'Mix' }, { k: 'vu', label: 'VU', grp: 'Mix' }, { k: 'kinto', label: 'Kinto', grp: 'Mix' }, { k: 'arval', label: 'Arval', grp: 'Mix' },
      { k: 'accessoires', label: 'Access. €', grp: 'Accessoires HT' }]
   : [{ k: 'commandes', label: 'Commandes' }, { k: 'gravage', label: 'Gravages' }, { k: 'financements', label: 'Financements' }, { k: 'contrat_service', label: 'CS' }, { k: 'waxoyl', label: 'Waxoyl' }, { k: 'contacts_jour', label: 'Contacts/j' }]
-const KPIS_SUIVI = IS_TC
+let KPIS_SUIVI = IS_TC
   ? [{ k: 'cde_total', label: 'Commandes total', calc: true }, { k: 'commandes', label: 'Commandes particuliers' }, { k: 'pro', label: 'Commandes pro' }, { k: 'phev_ev', label: 'PHEV / EV' }, { k: 'vu', label: 'VU' }, { k: 'kinto', label: 'Kinto' }, { k: 'arval', label: 'Arval' },
      { k: 'accessoires', label: 'Accessoires HT', euro: true }]
   : [{ k: 'commandes', label: 'Commandes' }, { k: 'financements', label: 'Financements' }, { k: 'contrat_service', label: 'Contrat de service' }, { k: 'waxoyl', label: 'Waxoyl' }, { k: 'gravage', label: 'Gravage' }]
 
 // --- nombres / dates ---
 // Valeur d'un indicateur sur une ligne : « cde_total » = particuliers + pro.
-function valK(r, k) { return k === 'cde_total' ? num(r.commandes) + num(r.pro) : num(r[k]) }
+function valK(r, k) {
+  if (k === 'cde_total') return num(r.commandes) + num(r.pro)
+  if (k.indexOf('vo_') === 0) return Math.round((num(r.commandes) + num(r.pro)) * tauxVo(r.id_site, k.slice(3)) / 100)
+  return num(r[k])
+}
 function num(v) { if (v == null) return 0; if (typeof v === 'number') return isNaN(v) ? 0 : v; const n = parseFloat(String(v).replace(',', '.').trim()); return isNaN(n) ? 0 : n }
 function ymOf(a, m) { return a + '-' + String(m).padStart(2, '0') }
 function prevYM(a, m) { let y = a, mo = m - 1; if (mo === 0) { mo = 12; y-- } return { annee: y, mois: mo, ym: ymOf(y, mo) } }
@@ -464,7 +480,245 @@ function makeSelectors(doc) {
   const v = doc.createElement('select'); v.className = 'obj-sel-vnvo'; ss(v)
     ;[['VNVO', 'VN + VO'], ['VN', 'VN'], ['VO', 'VO']].forEach(function (o) { const op = doc.createElement('option'); op.value = o[0]; op.textContent = o[1]; if (o[0] === state.vnvo) op.selected = true; v.appendChild(op) })
   v.addEventListener('change', function () { state.vnvo = v.value; reset(); renderObj() })
+  if (IS_TC) {
+    // v15 : le mois n'a pas de sens pour la saisonnalité et les cibles (annuelles).
+    bar.appendChild(a); if (!(state.onglet === 'VO' && state.voSous !== 'vendeurs')) bar.appendChild(m)
+    const wrap = doc.createElement('div'); wrap.appendChild(makeOnglets(doc)); wrap.appendChild(bar); return wrap
+  }
   bar.appendChild(a); bar.appendChild(m); bar.appendChild(v); return bar
+}
+
+
+// ---- v15 : ONGLETS VN / VO (Team Colin) ---------------------------------------
+const GKEYS_VN = GKEYS, SECONDARY_VN = SECONDARY, KPIS_SUIVI_VN = KPIS_SUIVI
+const LIB_CIBLES = { tfs: 'TFS', easy: 'Easy', roole: 'Roole', roole_complet: 'Roole dossier complet', tis: 'TIS' }
+const AIDE_CIBLES = { tfs: '% des commandes VO financées par Toyota Financial Services', easy: '% des commandes VO en Easy (LOA)', roole: '% des commandes VO avec un pack Roole', roole_complet: '% des packs Roole au dossier complet', tis: '% des VO réalisés avec un TIS (calculé sur le réalisé, pas sur l’objectif)' }
+const GKEYS_VO = [{ k: 'cde_total', label: 'Total', calc: true, grp: 'Commandes' }, { k: 'commandes', label: 'Part.', grp: 'Commandes' }, { k: 'pro', label: 'Pro', grp: 'Commandes' },
+  { k: 'vo_tfs', label: 'TFS', calc: true, grp: 'Pénétrations (cibles VO)' }, { k: 'vo_easy', label: 'Easy', calc: true, grp: 'Pénétrations (cibles VO)' }, { k: 'vo_roole', label: 'Roole', calc: true, grp: 'Pénétrations (cibles VO)' },
+  { k: 'accessoires', label: 'Access. €', grp: 'Accessoires HT' }]
+const KPIS_SUIVI_VO = [{ k: 'cde_total', label: 'Commandes total', calc: true }, { k: 'commandes', label: 'Commandes particuliers' }, { k: 'pro', label: 'Commandes pro' }, { k: 'accessoires', label: 'Accessoires HT', euro: true }]
+let voData = null, voDraft = null, voCibles = null, voMsg = null, voErr = null
+function tauxVo(idSite, kpi) {
+  const C = (voData && voData.cibles) || []
+  const s = C.find(function (c) { return String(c.id_site) === String(idSite) && c.kpi === kpi })
+  if (s) return num(s.taux)
+  const g = C.find(function (c) { return Number(c.id_site) === 0 && c.kpi === kpi })
+  return g ? num(g.taux) : 0
+}
+function profilUnivers() { try { return String((userConnected && (userConnected.VN_VO || userConnected.vn_vo)) || '').toUpperCase() } catch (e) { return '' } }
+function appliquerOnglet() {
+  if (!IS_TC) return
+  if (state.onglet !== 'VN' && state.onglet !== 'VO') state.onglet = profilUnivers() === 'VO' ? 'VO' : 'VN'
+  if (!state.voSous) state.voSous = 'vendeurs'
+  state.vnvo = state.onglet
+  GKEYS = state.onglet === 'VO' ? GKEYS_VO : GKEYS_VN
+  SECONDARY = state.onglet === 'VO' ? [] : SECONDARY_VN
+  KPIS_SUIVI = state.onglet === 'VO' ? KPIS_SUIVI_VO : KPIS_SUIVI_VN
+}
+async function rpcObj(nom, corps) {
+  const jwt = getUserJwt()
+  const res = await fetch(SUPABASE_URL + '/rest/v1/rpc/' + nom, { method: 'POST', headers: { 'apikey': SUPABASE_KEY, 'Authorization': 'Bearer ' + (jwt || SUPABASE_KEY), 'Content-Type': 'application/json' }, body: JSON.stringify(corps || {}) })
+  let j = null; try { j = await res.json() } catch (e) { }
+  if (!res.ok) throw new Error((j && (j.message || j.hint)) || ('HTTP ' + res.status))
+  return j
+}
+async function chargerVo() {
+  if (!IS_TC || isVendeur) return
+  try { voData = await rpcObj('obj_vo_lire', { p_annee: state.annee }); voErr = null } catch (e) { voData = null; voErr = e.message || String(e) }
+  voDraft = null; voCibles = null
+}
+function makeOnglets(doc) {
+  const w = doc.createElement('div'); w.className = 'obj-onglets'
+  w.style.cssText = 'display:flex;flex-direction:column;align-items:center;gap:8px;margin-bottom:14px'
+  const l1 = doc.createElement('div'); l1.setAttribute('role', 'tablist'); l1.style.cssText = 'display:inline-flex;background:#eef3fb;border-radius:10px;padding:3px;gap:2px'
+  ;[['VN', 'Objectifs VN'], ['VO', 'Objectifs VO']].forEach(function (o) {
+    const b = doc.createElement('button'); b.type = 'button'; b.setAttribute('role', 'tab'); b.textContent = o[1]
+    const on = state.onglet === o[0]; b.setAttribute('aria-selected', on)
+    b.style.cssText = 'border:0;border-radius:8px;padding:8px 22px;font-size:13px;font-weight:700;cursor:pointer;font-family:inherit;background:' + (on ? '#2a5ea9' : 'transparent') + ';color:' + (on ? '#fff' : '#2a5ea9')
+    b.addEventListener('click', function () { if (state.onglet === o[0]) return; state.onglet = o[0]; appliquerOnglet(); state.cap = null; state.methode = 'manuel'; state.sel = { level: 'all', reseau: null, affaire: null, id_site: null, label: 'Tout le périmètre' }; renderObj() })
+    l1.appendChild(b)
+  })
+  w.appendChild(l1)
+  if (state.onglet === 'VO' && !isVendeur) {
+    const l2 = doc.createElement('div'); l2.style.cssText = 'display:inline-flex;gap:6px;flex-wrap:wrap;justify-content:center'
+    ;[['vendeurs', 'Commandes vendeurs'], ['facturation', 'Facturation par site'], ['cibles', 'Cibles de pénétration']].forEach(function (o) {
+      const b = doc.createElement('button'); b.type = 'button'; b.textContent = o[1]; const on = state.voSous === o[0]
+      b.style.cssText = 'border:0.5px solid ' + (on ? '#2a5ea9' : '#acc5e4') + ';border-radius:999px;padding:5px 14px;font-size:12px;font-weight:600;cursor:pointer;font-family:inherit;background:' + (on ? '#e3e9f3' : '#fff') + ';color:#1F4A85'
+      b.addEventListener('click', function () { state.voSous = o[0]; renderObj() })
+      l2.appendChild(b)
+    })
+    w.appendChild(l2)
+  }
+  return w
+}
+function msgVo(rootEl, doc) {
+  if (voErr) { const m = doc.createElement('div'); m.style.cssText = 'background:#fbeceb;color:#c0524f;border-radius:10px;padding:10px 14px;margin-bottom:12px;font-size:12px'; m.textContent = 'Erreur : ' + voErr; rootEl.appendChild(m) }
+  if (voMsg) { const m = doc.createElement('div'); m.style.cssText = 'background:#e4f4f0;color:#00997f;border-radius:10px;padding:10px 14px;margin-bottom:12px;font-size:12px;font-weight:600'; m.textContent = voMsg; rootEl.appendChild(m) }
+}
+function sitesVoGroupes() {
+  const S = (voData && voData.sites) || [], g = []
+  S.forEach(function (x) { const k = (x.reseau || '') + ' › ' + (x.affaire || ''); let G = g.find(function (y) { return y.k === k }); if (!G) { G = { k: k, reseau: x.reseau, affaire: x.affaire, sites: [] }; g.push(G) } G.sites.push(x) })
+  return g
+}
+function propreObj(s) { s = String(s || '').trim(); if (!s || s !== s.toUpperCase()) return s; return s.toLowerCase().replace(/(^|[\s\-'’])([a-zà-ÿ])/g, function (m, a, b) { return a + b.toUpperCase() }) }
+// --- Facturation par site : site × 12 mois ---
+function renderFacturationVo(rootEl, doc) {
+  msgVo(rootEl, doc)
+  if (!voData) { const m = doc.createElement('div'); m.style.cssText = 'text-align:center;padding:30px;color:#7a9cc4;font-size:12px'; m.textContent = voErr ? '' : 'Chargement…'; rootEl.appendChild(m); return }
+  const ecrit = !!voData.peut_ecrire
+  if (!voDraft) { voDraft = {}; (voData.facturation || []).forEach(function (f) { voDraft[f.id_site + '|' + f.mois] = num(f.objectif) }) }
+  const orig = {}; (voData.facturation || []).forEach(function (f) { orig[f.id_site + '|' + f.mois] = num(f.objectif) })
+  const prec = {}; (voData.precedente || []).forEach(function (f) { prec[f.id_site + '|' + f.mois] = num(f.objectif) })
+  const val = function (id, m) { return num(voDraft[id + '|' + m]) }
+  const modifs = Object.keys(voDraft).filter(function (k) { return num(voDraft[k]) !== num(orig[k]) })
+  const intro = doc.createElement('div'); intro.style.cssText = 'font-size:12px;color:#5b6f8c;margin:0 0 10px;line-height:1.5'
+  intro.innerHTML = '<b style="color:#1F4A85">Objectif de véhicules VO facturés, par site et par mois (' + state.annee + ').</b> Il sert au suivi « Performances › Facturation › VO ». '
+    + (ecrit ? 'Saisissez mois par mois, ou un total annuel dans la dernière colonne : il est réparti selon le profil du site en ' + (state.annee - 1) + ' (à défaut, celui de l’année affichée, puis celui de tout le périmètre, sinon à parts égales).' : 'Seuls les directeurs de groupe et les administrateurs modifient ces objectifs.')
+  rootEl.appendChild(intro)
+  const act = doc.createElement('div'); act.style.cssText = 'display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px'
+  if (ecrit) {
+    const bN1 = doc.createElement('button'); bN1.type = 'button'; bN1.textContent = 'Reprendre ' + (state.annee - 1); bN1.disabled = !(voData.precedente || []).length
+    bN1.style.cssText = 'font-size:12px;border:0.5px solid #acc5e4;background:#fff;color:#2a5ea9;border-radius:7px;padding:6px 12px;cursor:pointer;opacity:' + (bN1.disabled ? '.5' : '1')
+    bN1.title = bN1.disabled ? 'Pas d’objectifs saisis pour ' + (state.annee - 1) : 'Recopie les objectifs de ' + (state.annee - 1) + ' (à enregistrer ensuite)'
+    bN1.addEventListener('click', function () { (voData.precedente || []).forEach(function (f) { voDraft[f.id_site + '|' + f.mois] = num(f.objectif) }); voMsg = null; renderObj() })
+    act.appendChild(bN1)
+    const sp = doc.createElement('span'); sp.style.cssText = 'margin-left:auto;font-size:12px;color:' + (modifs.length ? '#d2941f' : '#8b99b0'); sp.textContent = modifs.length ? modifs.length + ' valeur(s) modifiée(s)' : 'Aucune modification'; act.appendChild(sp)
+    const bA = doc.createElement('button'); bA.type = 'button'; bA.textContent = 'Annuler'; bA.disabled = !modifs.length
+    bA.style.cssText = 'font-size:12px;border:0.5px solid #acc5e4;background:#fff;color:#2a5ea9;border-radius:7px;padding:6px 12px;cursor:pointer;opacity:' + (modifs.length ? '1' : '.5')
+    bA.addEventListener('click', function () { voDraft = null; voMsg = null; renderObj() }); act.appendChild(bA)
+    const bS = doc.createElement('button'); bS.type = 'button'; bS.textContent = 'Enregistrer'; bS.disabled = !modifs.length
+    bS.style.cssText = 'font-size:12px;font-weight:600;border:0;background:#2a5ea9;color:#fff;border-radius:7px;padding:6px 16px;cursor:pointer;opacity:' + (modifs.length ? '1' : '.5')
+    bS.addEventListener('click', async function () {
+      bS.disabled = true; bS.textContent = 'Enregistrement…'
+      try {
+        const lignes = modifs.map(function (k) { const p = k.split('|'); return { id_site: Number(p[0]), mois: Number(p[1]), objectif: num(voDraft[k]) } })
+        const n = await rpcObj('obj_vo_facturation_enregistrer', { p_annee: state.annee, p_lignes: lignes })
+        await chargerVo(); voMsg = n + ' objectif(s) enregistré(s).'
+      } catch (e) { voErr = e.message || String(e) }
+      renderObj()
+    }); act.appendChild(bS)
+  }
+  rootEl.appendChild(act)
+  const wrapT = doc.createElement('div'); wrapT.style.cssText = 'overflow-x:auto'
+  const t = doc.createElement('table'); t.style.cssText = 'width:100%;border-collapse:collapse;font-size:12px;min-width:980px'
+  const MOIS_C = ['Janv.', 'Févr.', 'Mars', 'Avr.', 'Mai', 'Juin', 'Juil.', 'Août', 'Sept.', 'Oct.', 'Nov.', 'Déc.']
+  const thd = doc.createElement('thead'); const trh = doc.createElement('tr')
+  ;['Site'].concat(MOIS_C).concat(['Année', ecrit ? 'Total à répartir' : null]).filter(Boolean).forEach(function (x, i) { const th = doc.createElement('th'); th.textContent = x; th.style.cssText = 'padding:6px 4px;font-size:10px;font-weight:800;letter-spacing:.04em;text-transform:uppercase;color:#8b99b0;text-align:' + (i ? 'center' : 'left') + ';border-bottom:1px solid #e3e9f3'; trh.appendChild(th) })
+  thd.appendChild(trh); t.appendChild(thd)
+  const tb = doc.createElement('tbody')
+  const cellNum = function (v, fort) { const td = doc.createElement('td'); td.style.cssText = 'padding:5px 4px;text-align:center;font-variant-numeric:tabular-nums;color:' + (fort ? '#1F4A85;font-weight:700' : '#5b6f8c'); td.textContent = v ? v.toLocaleString('fr-FR') : '—'; return td }
+  const totalGroupe = new Array(13).fill(0)
+  sitesVoGroupes().forEach(function (G) {
+    const trG = doc.createElement('tr'); const tdG = doc.createElement('td'); tdG.colSpan = ecrit ? 15 : 14; tdG.style.cssText = 'padding:10px 4px 4px;font-size:11px;font-weight:800;color:#2a5ea9;text-transform:uppercase;letter-spacing:.04em'; tdG.textContent = propreObj(G.reseau) + ' · ' + propreObj(G.affaire); trG.appendChild(tdG); tb.appendChild(trG)
+    const totAff = new Array(13).fill(0)
+    G.sites.forEach(function (x) {
+      const tr = doc.createElement('tr'); tr.style.cssText = 'border-bottom:0.5px solid #eef2f8'
+      const td0 = doc.createElement('td'); td0.style.cssText = 'padding:5px 4px;color:#1F4A85;font-weight:600;white-space:nowrap'; td0.textContent = propreObj(x.site); tr.appendChild(td0)
+      let tot = 0
+      for (let m = 1; m <= 12; m++) {
+        const v = val(x.id_site, m); tot += v; totAff[m - 1] += v; totalGroupe[m - 1] += v
+        const td = doc.createElement('td'); td.style.cssText = 'padding:3px 2px;text-align:center'
+        if (ecrit) {
+          const i = doc.createElement('input'); i.type = 'number'; i.min = '0'; i.step = '1'; i.value = v || ''
+          const chg = num(voDraft[x.id_site + '|' + m]) !== num(orig[x.id_site + '|' + m])
+          i.style.cssText = 'width:46px;box-sizing:border-box;text-align:center;border:0.5px solid ' + (chg ? '#d2941f' : '#cfe0f2') + ';border-radius:6px;padding:4px 2px;font-size:12px;color:#1F4A85;font-family:inherit;background:' + (chg ? '#fdf3de' : '#fff')
+          i.addEventListener('change', function () { voDraft[x.id_site + '|' + m] = Math.max(0, parseInt(i.value) || 0); voMsg = null; renderObj() })
+          td.appendChild(i)
+        } else td.textContent = v || '—'
+        tr.appendChild(td)
+      }
+      totAff[12] += tot; totalGroupe[12] += tot
+      tr.appendChild(cellNum(tot, true))
+      if (ecrit) {
+        const td = doc.createElement('td'); td.style.cssText = 'padding:3px 2px;text-align:center;white-space:nowrap'
+        const i = doc.createElement('input'); i.type = 'number'; i.min = '0'; i.placeholder = 'total'; i.style.cssText = 'width:60px;box-sizing:border-box;text-align:center;border:0.5px solid #acc5e4;border-radius:6px;padding:4px 2px;font-size:12px;color:#1F4A85;font-family:inherit'
+        const b = doc.createElement('button'); b.type = 'button'; b.textContent = 'Répartir'; b.style.cssText = 'margin-left:4px;font-size:11px;border:0;background:#00997f;color:#fff;border-radius:6px;padding:4px 8px;cursor:pointer'
+        b.addEventListener('click', function () {
+          const total = Math.max(0, parseInt(i.value) || 0); if (!total) return
+          // Profil : le site l'an dernier, sinon le site cette année, sinon tout
+          // le périmètre cette année ; un profil de moins de 6 mois remplis ne
+          // vaut pas une saisonnalité, on passe au suivant (puis parts égales).
+          const plein = function (P) { return P.filter(function (v) { return v > 0 }).length >= 6 }
+          let poids = []; for (let m = 1; m <= 12; m++) poids.push(num(prec[x.id_site + '|' + m]))
+          if (!plein(poids)) { poids = []; for (let m = 1; m <= 12; m++) poids.push(val(x.id_site, m)) }
+          if (!plein(poids)) { poids = []; for (let m = 1; m <= 12; m++) poids.push(((voData && voData.sites) || []).reduce(function (a, y) { return a + val(y.id_site, m) }, 0)) }
+          if (!plein(poids)) poids = new Array(12).fill(1)
+          const parts = allocate(total, poids)
+          for (let m = 1; m <= 12; m++) voDraft[x.id_site + '|' + m] = parts[m - 1]
+          voMsg = null; renderObj()
+        })
+        td.appendChild(i); td.appendChild(b); tr.appendChild(td)
+      }
+      tb.appendChild(tr)
+    })
+    if (G.sites.length > 1) {
+      const tr = doc.createElement('tr'); tr.style.cssText = 'background:#f5f8fc'
+      const td0 = doc.createElement('td'); td0.style.cssText = 'padding:5px 4px;color:#2a5ea9;font-weight:700'; td0.textContent = 'Total ' + propreObj(G.affaire); tr.appendChild(td0)
+      totAff.forEach(function (v, i) { tr.appendChild(cellNum(v, i === 12)) }); if (ecrit) tr.appendChild(doc.createElement('td')); tb.appendChild(tr)
+    }
+  })
+  const trT = doc.createElement('tr'); trT.style.cssText = 'background:#e3e9f3'
+  const tdT = doc.createElement('td'); tdT.style.cssText = 'padding:7px 4px;color:#1F4A85;font-weight:800'; tdT.textContent = 'Total du périmètre'; trT.appendChild(tdT)
+  totalGroupe.forEach(function (v, i) { trT.appendChild(cellNum(v, true)) }); if (ecrit) trT.appendChild(doc.createElement('td')); tb.appendChild(trT)
+  t.appendChild(tb); wrapT.appendChild(t); rootEl.appendChild(wrapT)
+}
+// --- Cibles de pénétration de l'année ---
+function renderCiblesVo(rootEl, doc) {
+  msgVo(rootEl, doc)
+  if (!voData) return
+  const ecrit = !!voData.peut_ecrire
+  const KS = ['tfs', 'easy', 'roole', 'roole_complet', 'tis']
+  if (!voCibles) { voCibles = {}; (voData.cibles || []).forEach(function (c) { voCibles[c.id_site + '|' + c.kpi] = num(c.taux) }) }
+  const orig = {}; (voData.cibles || []).forEach(function (c) { orig[c.id_site + '|' + c.kpi] = num(c.taux) })
+  const cles = {}; Object.keys(voCibles).concat(Object.keys(orig)).forEach(function (k) { cles[k] = 1 })
+  const modifs = Object.keys(cles).filter(function (k) { return voCibles[k] !== orig[k] })
+  const intro = doc.createElement('div'); intro.style.cssText = 'font-size:12px;color:#5b6f8c;margin:0 0 10px;line-height:1.5'
+  intro.innerHTML = '<b style="color:#1F4A85">Cibles de pénétration VO ' + state.annee + '.</b> L’objectif de chaque vendeur VO s’en déduit : cible × son objectif de commandes (TIS : cible × ses commandes réalisées). Une case de site vide reprend la cible du groupe.'
+    + (ecrit ? '' : ' Seuls les directeurs de groupe et les administrateurs les modifient.')
+  rootEl.appendChild(intro)
+  const t = doc.createElement('table'); t.style.cssText = 'border-collapse:collapse;font-size:12px;min-width:640px'
+  const trh = doc.createElement('tr'); ['', 'TFS', 'Easy', 'Roole', 'Roole dossier complet', 'TIS'].forEach(function (x, i) { const th = doc.createElement('th'); th.textContent = x; if (i) th.title = AIDE_CIBLES[KS[i - 1]]; th.style.cssText = 'padding:6px 8px;font-size:10px;font-weight:800;letter-spacing:.04em;text-transform:uppercase;color:#8b99b0;text-align:' + (i ? 'center' : 'left') + ';border-bottom:1px solid #e3e9f3'; trh.appendChild(th) })
+  t.appendChild(trh)
+  const ligne = function (idSite, lib, groupe) {
+    const tr = doc.createElement('tr'); tr.style.cssText = 'border-bottom:0.5px solid #eef2f8' + (groupe ? ';background:#f5f8fc' : '')
+    const td0 = doc.createElement('td'); td0.style.cssText = 'padding:6px 8px;white-space:nowrap;color:#1F4A85;font-weight:' + (groupe ? '800' : '600'); td0.textContent = lib; tr.appendChild(td0)
+    KS.forEach(function (k) {
+      const key = idSite + '|' + k, v = voCibles[key]
+      const td = doc.createElement('td'); td.style.cssText = 'padding:4px 6px;text-align:center'
+      if (ecrit) {
+        const i = doc.createElement('input'); i.type = 'number'; i.min = '0'; i.max = '100'; i.step = '1'; i.value = v == null ? '' : v
+        i.placeholder = groupe ? '' : String(tauxVo(0, k)); const chg = voCibles[key] !== orig[key]
+        i.style.cssText = 'width:58px;box-sizing:border-box;text-align:center;border:0.5px solid ' + (chg ? '#d2941f' : '#cfe0f2') + ';border-radius:6px;padding:4px;font-size:12px;color:#1F4A85;font-family:inherit;background:' + (chg ? '#fdf3de' : '#fff')
+        i.addEventListener('change', function () { const x = String(i.value).trim(); if (x === '') delete voCibles[key]; else voCibles[key] = Math.max(0, Math.min(100, num(x))); voMsg = null; renderObj() })
+        td.appendChild(i); const pc = doc.createElement('span'); pc.textContent = ' %'; pc.style.color = '#8b99b0'; td.appendChild(pc)
+      } else td.textContent = v == null ? (groupe ? '—' : '') : v + ' %'
+      tr.appendChild(td)
+    })
+    t.appendChild(tr)
+  }
+  ligne(0, 'Tout le groupe', true)
+  sitesVoGroupes().forEach(function (G) { G.sites.forEach(function (x) { ligne(x.id_site, propreObj(x.site), false) }) })
+  rootEl.appendChild(t)
+  if (ecrit) {
+    const act = doc.createElement('div'); act.style.cssText = 'display:flex;gap:8px;align-items:center;margin-top:12px'
+    const sp = doc.createElement('span'); sp.style.cssText = 'font-size:12px;color:' + (modifs.length ? '#d2941f' : '#8b99b0'); sp.textContent = modifs.length ? modifs.length + ' cible(s) modifiée(s)' : 'Aucune modification'; act.appendChild(sp)
+    const bA = doc.createElement('button'); bA.type = 'button'; bA.textContent = 'Annuler'; bA.disabled = !modifs.length; bA.style.cssText = 'margin-left:auto;font-size:12px;border:0.5px solid #acc5e4;background:#fff;color:#2a5ea9;border-radius:7px;padding:6px 12px;cursor:pointer'
+    bA.addEventListener('click', function () { voCibles = null; voMsg = null; renderObj() }); act.appendChild(bA)
+    const bS = doc.createElement('button'); bS.type = 'button'; bS.textContent = 'Enregistrer'; bS.disabled = !modifs.length; bS.style.cssText = 'font-size:12px;font-weight:600;border:0;background:#2a5ea9;color:#fff;border-radius:7px;padding:6px 16px;cursor:pointer;opacity:' + (modifs.length ? '1' : '.5')
+    bS.addEventListener('click', async function () {
+      bS.disabled = true; bS.textContent = 'Enregistrement…'
+      try {
+        const lignes = modifs.map(function (k) { const p = k.split('|'); return { id_site: Number(p[0]), kpi: p[1], taux: voCibles[k] == null ? null : voCibles[k] } })
+        await rpcObj('obj_vo_cible_enregistrer', { p_annee: state.annee, p_lignes: lignes })
+        await chargerVo(); voMsg = 'Cibles enregistrées : les objectifs VO des vendeurs et de Performances en tiennent compte.'
+      } catch (e) { voErr = e.message || String(e) }
+      renderObj()
+    }); act.appendChild(bS)
+    rootEl.appendChild(act)
+  }
+  const n = doc.createElement('div'); n.style.cssText = 'font-size:11px;color:#8b99b0;margin-top:10px'
+  n.textContent = 'Roole dossier complet : la cible est enregistrée, mais One Data ne reçoit pas encore l’information « dossier complet » ; elle ne peut donc pas encore être suivie.'
+  rootEl.appendChild(n)
 }
 
 // --- bandeau brouillon ---
@@ -630,6 +884,7 @@ function updateBalanceBar() {
 // --- édition cellule (brouillon, pas de PATCH) ---
 function makeEditableCell(r, field, doc) {
   const td = doc.createElement('td')
+  if (field.indexOf('vo_') === 0) { const kk = field.slice(3); td.style.cssText = 'padding:' + CELL_PAD + ';text-align:center;font-size:12px;font-weight:500;color:#3c8f7d;background:#f4fbf9;font-variant-numeric:tabular-nums'; td.title = 'Cible ' + (LIB_CIBLES[kk] || kk) + ' ' + tauxVo(r.id_site, kk) + ' % des commandes (Objectifs VO › Cibles)'; td.textContent = valK(r, field); return td }
   if (field === 'cde_total') { td.style.cssText = 'padding:' + CELL_PAD + ';text-align:center;font-size:12px;font-weight:700;color:#2a5ea9;background:#f5f8fc;font-variant-numeric:tabular-nums'; td.title = 'Particuliers + pro'; td.textContent = Math.round(valK(r, field)); return td }
   if (estDerive(field)) {
     const d = deriveDef(field), o = originalSnap[rowKey(r)], chg = o && num(o[field]) !== num(r[field])
@@ -921,6 +1176,8 @@ function renderObj() {
   rootEl.innerHTML = ''; rootEl.appendChild(makeSelectors(doc))
   if (loading) { const m = doc.createElement('div'); m.style.cssText = 'text-align:center;padding:30px;color:#7a9cc4;font-size:12px;font-style:italic'; m.textContent = 'Chargement des objectifs…'; rootEl.appendChild(m); return }
   if (isVendeur) { renderVendeur(rootEl, doc); return }
+  if (IS_TC && state.onglet === 'VO' && state.voSous === 'facturation') { renderFacturationVo(rootEl, doc); return }
+  if (IS_TC && state.onglet === 'VO' && state.voSous === 'cibles') { renderCiblesVo(rootEl, doc); return }
   if (canEdit) { const db = makeDirtyBar(doc); if (db) rootEl.appendChild(db) }
   if (canEdit && visibleRows().length && (doc.documentElement.clientWidth || (doc.defaultView || window).innerWidth) > 767) rootEl.appendChild(makeAtelier(doc))
   renderTree(rootEl, doc)
@@ -929,9 +1186,11 @@ function renderObj() {
 
 // --- boot ---
 async function boot() {
+  appliquerOnglet()
   loading = true; renderObj()
   try {
     await loadPerimeter();
+    await chargerVo();
     const ymCur = ymOf(state.annee, state.mois), ymPrev = prevYM(state.annee, state.mois).ym
     // fetchHierarchy n'est plus appelée : les noms viennent de la vue d'objectifs.
     const tasks = [fetchObjectifs(), fetchRealise(ymCur)]
