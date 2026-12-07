@@ -137,7 +137,7 @@ OD.define('historique', {
     ov.querySelector('.hi-ov-x').addEventListener('click', close);
     try {
       var res = await sb.from('v_contacts_client')
-        .select('id_ligne, date_contact, media, sens, statut, contenu_texte, agent, voip_recording_url, voip_summary, voip_duration_seconds, delivery_status, email_subject, email_snippet, email_body_html, email_has_attachments, attachments, canal_contact, resultat, dt_activation, note_chatgpt, origine_echange, vehicule_interet, phone_from')
+        .select('id_ligne, id_user, date_contact, media, sens, statut, contenu_texte, agent, voip_recording_url, voip_summary, voip_duration_seconds, delivery_status, email_subject, email_snippet, email_body_html, email_has_attachments, attachments, canal_contact, resultat, dt_activation, note_chatgpt, origine_echange, vehicule_interet, phone_from')
         .eq('id_cycle_com', idCycle).order('date_contact', { ascending: false });
       if (res.error) throw res.error;
       var rows = res.data || [];
@@ -145,7 +145,9 @@ OD.define('historique', {
       if (window.__oropraContactFilter) rows = window.__oropraContactFilter(rows);
       var body = ov.querySelector('.hi-ov-body');
       if (!rows.length) { body.innerHTML = '<div class="hi-ov-msg">Aucun échange sur ce cycle.</div>'; return; }
-      if (window.__oropraContactCard) body.innerHTML = '<div class="hi-ov-list">' + rows.map(window.__oropraContactCard).join('') + '</div>';
+      // 07/12/2026 : même rendu que l'onglet Contacts (fil par jour, couleurs par média, « + »).
+      if (window.__oropraContactFil) window.__oropraContactFil(body, rows);
+      else if (window.__oropraContactCard) body.innerHTML = '<div class="hi-ov-list">' + rows.map(window.__oropraContactCard).join('') + '</div>';
       else body.innerHTML = '<div class="hi-ov-msg">' + rows.length + ' échange(s).</div>';
     } catch (e) {
       console.error('[histo] modal', e);
@@ -189,7 +191,7 @@ OD.define('historique', {
     '.hi-msg{text-align:center;padding:44px 20px;color:#7a98c5;font-size:14px}' +
     '#hi-modal{position:fixed;inset:0;z-index:10000;display:flex;align-items:center;justify-content:center}' +
     '.hi-ov-bg{position:absolute;inset:0;background:rgba(20,40,80,.45)}' +
-    '.hi-ov-box{position:relative;background:#fff;border-radius:14px;width:min(760px,92vw);max-height:86vh;display:flex;flex-direction:column;box-shadow:0 24px 60px rgba(20,40,80,.35);overflow:hidden}' +
+    '.hi-ov-box{position:relative;background:#fff;border-radius:14px;width:min(920px,94vw);max-height:86vh;display:flex;flex-direction:column;box-shadow:0 24px 60px rgba(20,40,80,.35);overflow:hidden}' +
     '.hi-ov-hd{display:flex;align-items:center;justify-content:space-between;padding:14px 18px;background:#eef4fc;border-bottom:1px solid #dbe6f5;font-weight:800;color:#1F4A85;font-size:15px}' +
     '.hi-ov-x{border:none;background:none;font-size:24px;line-height:1;color:#5a7196;cursor:pointer;padding:0 4px}' +
     '.hi-ov-x:hover{color:#1F4A85}' +

@@ -1,4 +1,5 @@
 // CONTACTS — module One Data (OD.define) v1 (Lot B)
+// v17 (07/12/2026) : le même fil dans la modale des échanges d'un cycle (Historique).
 // v16 (07/12/2026) : nouveau rendu du fil (par jour, une ligne par échange,
 //   couleurs par média, « + » pour le détail, filtres et recherche). Voir ctLigne.
 // v15 (13/11/2026) : société et interlocuteur partagent leurs échanges. Sur la
@@ -500,7 +501,7 @@ OD.define('contacts', {
   var CT_MOIS = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre'];
   var ui = window.__contactsUi || (window.__contactsUi = { fam: null, q: '', auto: true, ouv: {} });
   var CT_CSS = '<style>'
-    + '#oropra-contacts-root{--ct-f:var(--font-sans,"Nunito Sans",-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif);font-family:var(--ct-f);color:#1F4A85}'
+    + '#oropra-contacts-root,.ct-hote{--ct-f:var(--font-sans,"Nunito Sans",-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif);font-family:var(--ct-f);color:#1F4A85}'
     + '.ct-msg{text-align:center;padding:44px 20px;color:#7a98c5;font-size:14px}.ct-err{color:#e24b4a}'
     + '.ct-barre{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;margin:2px 0 4px}'
     + '.ct-puces{display:flex;flex-wrap:wrap;gap:6px}'
@@ -776,6 +777,41 @@ OD.define('contacts', {
       var inp = root.querySelector('[data-ct=q]'); if (inp) { inp.focus(); try { inp.setSelectionRange(pos, pos); } catch (x) {} }
     });
   }
+
+  // v17 : le même fil pour la modale « Échanges du cycle » de l'onglet Historique
+  // (historique.js). Chaque modale a ses propres filtres et dépliages.
+  window.__oropraContactFil = function (el, rows) {
+    var u = { fam: null, q: '', auto: true, ouv: {} };
+    rows = (rows || []).slice();
+    function sous(fn) { var prev = ui; ui = u; try { return fn(); } finally { ui = prev; } }
+    function peindre() {
+      sous(function () {
+        rows.sort(function (a, b) { return ((ctDate(b) || 0) - (ctDate(a) || 0)); });
+        var vis = ctVisibles(rows), y = el.scrollTop;
+        el.innerHTML = CT_CSS + '<div class="ct-hote">' + ctBarre(rows) + (vis.length ? ctFil(vis)
+          : '<div class="ct-msg" style="padding:18px 20px">' + (u.fam && !u.fam.length ? 'Aucun m\u00e9dia choisi : cliquez sur une ou plusieurs pastilles.' : 'Aucun \u00e9change ne correspond.') + '</div>') + '</div>';
+        el.scrollTop = y;
+      });
+    }
+    el.addEventListener('click', function (e) {
+      var b = e.target.closest && e.target.closest('[data-ct]'); if (!b || !el.contains(b)) return;
+      var a = b.getAttribute('data-ct'), v = b.getAttribute('data-v');
+      if (a === 'ouv') u.ouv[v] = !u.ouv[v];
+      else if (a === 'fam') sous(function () { ctBasculeFam(v, rows); });
+      else if (a === 'auto') u.auto = !u.auto;
+      else return;
+      peindre();
+    });
+    el.addEventListener('input', function (e) {
+      if (!e.target || e.target.getAttribute('data-ct') !== 'q') return;
+      u.q = e.target.value; var pos = e.target.selectionStart; peindre();
+      var inp = el.querySelector('[data-ct=q]'); if (inp) { inp.focus(); try { inp.setSelectionRange(pos, pos); } catch (x) {} }
+    });
+    peindre();
+    window.__oropraLeadHydrate(sb, rows, peindre);
+    var ids = rows.filter(function (r) { return r.media === 'RAPPORT_VENDEUR' && !(window.__rpvRdv || {})[String(r.id_ligne)]; }).map(function (r) { return Number(r.id_ligne); }).filter(Boolean);
+    if (ids.length) sb.rpc('contacts_rdv_des_rpv', { p_ids: ids }).then(function (rr) { if (rr && !rr.error && rr.data) { Object.assign(window.__rpvRdv, rr.data); peindre(); } }, function () {});
+  };
 
   // expose le rendu d'une carte + le filtre média pour la modale Historique
   window.__oropraContactCard = renderItem;
