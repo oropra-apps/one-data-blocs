@@ -1,5 +1,8 @@
 // ============================================================================
 //  PERFORMANCES ÉQUIPE — module One Data (OD.define)  v1
+//  v55 (08/12/2026) : sélecteur de période commun (ticket #56) dans Commandes, Leads,
+//    Process et Contrôle de gestion : année, T1-T4, Q1-Q3, S1-S2, « Depuis 2023 »,
+//    flèches de mois ‹ › autour du calendrier. Plus de 7 / 30 / 90 jours ni 12 mois.
 //  v54 (07/12/2026) : flèches de mois centrées (icônes dessinées, plus de caractères ‹ ›).
 //  v53 (07/12/2026) : Commandes — flèches ‹ › de part et d'autre de la période :
 //    un clic passe au mois entier précédent ou suivant (mois en cours jusqu'à
@@ -1452,9 +1455,10 @@ OD.define('performances', {
     html += '<div class="pf-bar">';
     html += '<span class="pf-label">Période</span>';
     // v53 : flèches mois précédent / suivant, comme dans Facturation.
-    html += '<button type="button" class="pf-mois" data-pf-mois="-1" aria-label="Mois précédent" title="Mois précédent"><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M10 3 5 8l5 5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>';
-    html += '<button type="button" class="pf-range" id="pf-range">📅 ' + esc(periodResume(curDeb, curFin)) + ' <span class="pf-range-car">▾</span></button>';
-    html += '<button type="button" class="pf-mois" data-pf-mois="1" aria-label="Mois suivant" title="Mois suivant"><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="m6 3 5 5-5 5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>';
+    // v55 : sélecteur commun (année, T, Q, S, depuis 2023, ‹ calendrier ›).
+    ODP.css(doc);
+    html += ODP.barre(String(curDeb || '').slice(0, 10), String(curFin || '').slice(0, 10), 'pf',
+      '<button type="button" class="pf-range" id="pf-range">📅 ' + esc(periodResume(curDeb, curFin)) + ' <span class="pf-range-car">▾</span></button>');
     html += '<span class="pf-sep"></span>';
     html += '<span class="pf-label">Type</span>';
     html += '<div class="pf-toggle">';
@@ -2492,6 +2496,7 @@ OD.define('performances', {
     const rangeBtn = root.querySelector('#pf-range');
     if (rangeBtn) rangeBtn.addEventListener('click', () => openRangePickerPf(rangeBtn));
     // v53 : un clic décale d'un mois entier (le mois en cours s'arrête à aujourd'hui).
+    ODP.lier(root, 'pf', () => [String(getPeriode('deb') || '').slice(0, 10), String(getPeriode('fin') || '').slice(0, 10)], (a, z) => applyPeriodPf(a, z));
     root.querySelectorAll('[data-pf-mois]').forEach(b => b.addEventListener('click', () => {
       const cur = String(getPeriode('deb') || '').slice(0, 10);
       const base = cur ? new Date(cur + 'T12:00:00') : new Date();
@@ -2569,6 +2574,84 @@ OD.define('performances', {
   window.__renderPerf = render;
 
   function ymd(d) { const y = d.getFullYear(), m = String(d.getMonth() + 1).padStart(2, '0'), j = String(d.getDate()).padStart(2, '0'); return y + '-' + m + '-' + j; }
+
+  // --- v55 : SÉLECTEUR DE PÉRIODE COMMUN (ticket #56, Vethaahini) -----------------
+  // Même barre dans Commandes, Leads, Process et Contrôle de gestion :
+  // année (liste), trimestres T1-T4, quadrimestres Q1-Q3, semestres S1-S2,
+  // « Depuis 2023 », puis ‹ [calendrier] › qui décale d'un mois entier.
+  // Une période qui déborde sur l'avenir s'arrête à aujourd'hui.
+  const ODP = (function () {
+    const P = { T1: [1, 3], T2: [4, 6], T3: [7, 9], T4: [10, 12], Q1: [1, 4], Q2: [5, 8], Q3: [9, 12], S1: [1, 6], S2: [7, 12], A: [1, 12] };
+    const TITRES = { T1: '1er trimestre (janv.-mars)', T2: '2e trimestre (avr.-juin)', T3: '3e trimestre (juil.-sept.)', T4: '4e trimestre (oct.-déc.)',
+      Q1: '1er quadrimestre (janv.-avr.)', Q2: '2e quadrimestre (mai-août)', Q3: '3e quadrimestre (sept.-déc.)', S1: '1er semestre (janv.-juin)', S2: '2e semestre (juil.-déc.)' };
+    const auj = () => { const n = new Date(); n.setHours(12, 0, 0, 0); return ymd(n); };
+    const plafond = d => (d > auj() ? auj() : d);
+    function bornes(code, an) {
+      if (code === 'tout') return ['2023-01-01', auj()];
+      const m = P[code]; if (!m) return null;
+      return [an + '-' + String(m[0]).padStart(2, '0') + '-01', plafond(ymd(new Date(an, m[1], 0, 12)))];
+    }
+    function anDe(du) { const y = Number(String(du || '').slice(0, 4)); return y >= 2000 ? y : new Date().getFullYear(); }
+    function actif(du, au) {
+      if (!du || !au) return null;
+      if (du === '2023-01-01' && au === auj()) return 'tout';
+      const an = anDe(du);
+      for (const k of Object.keys(P)) { const b = bornes(k, an); if (b[0] === du && b[1] === au) return k; }
+      return null;
+    }
+    function barre(du, au, pre, dateHtml) {
+      const an = anDe(du), k = actif(du, au), cur = new Date().getFullYear(), futur = c => bornes(c, an)[0] > auj();
+      let ans = ''; for (let y = cur; y >= 2023; y--) ans += '<option value="' + y + '"' + (y === an ? ' selected' : '') + '>' + y + '</option>';
+      const b = c => '<button type="button" class="' + (k === c ? 'on' : '') + '" data-' + pre + '-odp="' + c + '"' + (futur(c) ? ' disabled' : '') + ' title="' + (TITRES[c] || '') + ' ' + an + '">' + c + '</button>';
+      return '<span class="odp">'
+        + '<select class="odp-an' + (k === 'A' ? ' on' : '') + '" data-' + pre + '-odp-an aria-label="Année" title="Toute l\'année (ou la même partie de l\'année choisie)">' + ans + '</select>'
+        + '<span class="odp-seg">' + ['T1', 'T2', 'T3', 'T4'].map(b).join('') + '</span>'
+        + '<span class="odp-seg">' + ['Q1', 'Q2', 'Q3'].map(b).join('') + '</span>'
+        + '<span class="odp-seg">' + ['S1', 'S2'].map(b).join('') + '</span>'
+        + '<span class="odp-seg"><button type="button" class="' + (k === 'tout' ? 'on' : '') + '" data-' + pre + '-odp="tout" title="Du 1er janvier 2023 à aujourd\'hui">Depuis 2023</button></span>'
+        + '<span class="odp-nav"><button type="button" class="odp-m" data-' + pre + '-odp-mois="-1" aria-label="Mois précédent" title="Mois précédent"><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M10 3 5 8l5 5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>'
+        + (dateHtml || '')
+        + '<button type="button" class="odp-m" data-' + pre + '-odp-mois="1" aria-label="Mois suivant" title="Mois suivant"' + (String(du || '').slice(0, 7) >= auj().slice(0, 7) ? ' disabled' : '') + '><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="m6 3 5 5-5 5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></button></span>'
+        + '</span>';
+    }
+    // lier(host, préfixe, () => [du, au] courant, (du, au) => appliquer)
+    function lier(host, pre, courant, appliquer) {
+      host.querySelectorAll('[data-' + pre + '-odp]').forEach(x => x.addEventListener('click', () => {
+        const [du] = courant(); const b = bornes(x.getAttribute('data-' + pre + '-odp'), anDe(du)); if (b) appliquer(b[0], b[1]);
+      }));
+      const sel = host.querySelector('[data-' + pre + '-odp-an]');
+      if (sel) sel.addEventListener('change', () => {
+        const [du, au] = courant(), an = Number(sel.value), k = actif(du, au);
+        let b = bornes(k && k !== 'tout' ? k : 'A', an);
+        if (b[0] > auj()) b = bornes('A', an);
+        appliquer(b[0], b[1]);
+      });
+      host.querySelectorAll('[data-' + pre + '-odp-mois]').forEach(x => x.addEventListener('click', () => {
+        const [du] = courant(); const base = du ? new Date(String(du).slice(0, 10) + 'T12:00:00') : new Date();
+        const d0 = new Date(base.getFullYear(), base.getMonth() + Number(x.getAttribute('data-' + pre + '-odp-mois')), 1, 12);
+        if (ymd(d0) > auj()) return;
+        appliquer(ymd(d0), plafond(ymd(new Date(d0.getFullYear(), d0.getMonth() + 1, 0, 12))));
+      }));
+    }
+    function css(d) {
+      d = d || document;
+      if (d.getElementById('odp-css')) return;
+      const st = d.createElement('style'); st.id = 'odp-css';
+      st.textContent = '.odp{display:inline-flex;align-items:center;gap:6px;flex-wrap:wrap}'
+        + '.odp-an{height:32px;border:1px solid #acc5e4;border-radius:8px;background:#fff;color:#2a5ea9;font:inherit;font-size:12px;font-weight:700;padding:0 6px;cursor:pointer}'
+        + '.odp-an.on{background:#2a5ea9;color:#fff;border-color:#2a5ea9}'
+        + '.odp-seg{display:inline-flex;border:1px solid #acc5e4;border-radius:8px;overflow:hidden}'
+        + '.odp-seg button{border:0;background:#fff;padding:6px 9px;font:inherit;font-size:12px;font-weight:700;color:#2a5ea9;cursor:pointer;line-height:18px}'
+        + '.odp-seg button + button{border-left:1px solid #acc5e4}'
+        + '.odp-seg button.on{background:#2a5ea9;color:#fff}'
+        + '.odp-seg button:disabled{color:#b8c7dc;cursor:default}'
+        + '.odp-nav{display:inline-flex;align-items:center;gap:4px}'
+        + '.odp-m{width:32px;height:32px;flex:0 0 32px;box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;background:#fff;border:1px solid #acc5e4;border-radius:8px;color:#2a5ea9;cursor:pointer;padding:0;margin:0}'
+        + '.odp-m:hover:not(:disabled){background:#eef4fb}.odp-m:disabled{color:#b8c7dc;cursor:default}';
+      (d.head || d.documentElement).appendChild(st);
+    }
+    return { barre, lier, bornes, css, actif };
+  })();
 
   async function bootstrap() {
     // La periode est TOUJOURS recalculee au montage : du 1er du mois en cours
@@ -2835,8 +2918,9 @@ OD.define('performances', {
       if (!host.isConnected) return;
       injecterCssLeads();
       const sites = (data && data.sites) || [];
-      let h = '<div class="pl-bar"><span class="pl-lbl">Période</span><div class="pl-seg">'
-        + PRESETS.map(p => '<button type="button" class="' + (!L.du && L.preset === p[0] ? 'on' : '') + '" data-pl-preset="' + p[0] + '">' + p[1] + '</button>').join('') + '</div>';
+      const [d0, f0] = periodeL();
+      ODP.css(doc);
+      let h = '<div class="pl-bar"><span class="pl-lbl">Période</span>' + ODP.barre(d0, f0, 'pl', DPL.bouton(d0, f0, 'data-pl-dp="1"', 'Choisir les dates'));
       if (sites.length > 1) {
         h += '<span class="pl-lbl">Périmètre</span><select class="pl-sel" data-pl-site><option value="">Tous mes sites</option>'
           + sites.map(s => '<option value="' + s.id_site + '"' + (String(L.site) === String(s.id_site) ? ' selected' : '') + '>' + e(propre(s.site)) + '</option>').join('') + '</select>';
@@ -2844,8 +2928,7 @@ OD.define('performances', {
       // v32 : filtre VN / VO
       h += '<span class="pl-lbl">Univers</span><div class="pl-seg">'
         + [['', 'VN + VO'], ['VN', 'VN'], ['VO', 'VO']].map(u => '<button type="button" class="' + ((L.univers || '') === u[0] ? 'on' : '') + '" data-pl-univ="' + u[0] + '">' + u[1] + '</button>').join('') + '</div>';
-      const [d, f] = periodeL();
-      h += '<span class="pl-per">' + DPL.bouton(d, f, 'data-pl-dp="1"', 'Choisir les dates') + '</span></div>';
+      h += '</div>';
       if (!charge) { host.innerHTML = h + '<div class="pl-vide">Chargement des indicateurs…</div>'; lier(); return; }
       if (erreur) { host.innerHTML = h + '<div class="pl-vide err">Les indicateurs n\'ont pas pu être chargés : ' + e(erreur) + '</div>'; lier(); return; }
       const k = data.kpi || {}, p = data.prec || {};
@@ -2882,7 +2965,7 @@ OD.define('performances', {
       lier();
     }
     function lier() {
-      host.querySelectorAll('[data-pl-preset]').forEach(b => b.addEventListener('click', () => { L.preset = b.getAttribute('data-pl-preset'); L.du = L.au = null; charger(); }));
+      ODP.lier(host, 'pl', periodeL, (a, z) => { L.du = a; L.au = z; charger(); });
       const bdp = host.querySelector('[data-pl-dp]');
       if (bdp) bdp.addEventListener('click', () => { const [d0] = periodeL(); DPL.ouvrir(bdp, d0, (a, z) => { L.du = a; L.au = z; charger(); }); });
       const s = host.querySelector('[data-pl-site]');
@@ -3145,12 +3228,12 @@ OD.define('performances', {
       injecterCssProcess();
       P.sel = P.sel || { level: 'all', key: null, label: 'Tout le périmètre' };
       P.exp = P.exp || {};
-      let h = '<div class="pl-bar"><span class="pl-lbl">Période</span><div class="pl-seg">'
-        + PRESETS.map(p => '<button type="button" class="' + (!P.du && P.preset === p[0] ? 'on' : '') + '" data-pp-preset="' + p[0] + '">' + p[1] + '</button>').join('') + '</div>';
+      const [d0, f0] = periodeP();
+      ODP.css(doc);
+      let h = '<div class="pl-bar"><span class="pl-lbl">Période</span>' + ODP.barre(d0, f0, 'pp', DPL ? DPL.bouton(d0, f0, 'data-pp-dp="1"', 'Choisir les dates') : '');
       h += '<span class="pl-lbl">Univers</span><div class="pl-seg">'
         + [['', 'VN + VO'], ['VN', 'VN'], ['VO', 'VO']].map(u => '<button type="button" class="' + ((P.univers || '') === u[0] ? 'on' : '') + '" data-pp-univ="' + u[0] + '">' + u[1] + '</button>').join('') + '</div>';
-      const [d, f] = periodeP();
-      h += '<span class="pl-per">' + (DPL ? DPL.bouton(d, f, 'data-pp-dp="1"', 'Choisir les dates') : '') + '</span></div>';
+      h += '</div>';
       h += '<div class="pp-regles"><b>La règle :</b> chaque client croisé par un vendeur — lead contacté, appel entrant de plus d\'1 minute, rendez-vous en concession — doit avoir un devis dans BACS. '
         + 'Un client sans devis est compté « sans devis » tant que le devis n\'est pas fait, même s\'il a été contacté hier : c\'est la liste à traiter.</div>';
       if (!charge) { host.innerHTML = h + '<div class="pl-vide">Chargement des indicateurs…</div>'; lier(); return; }
@@ -3183,7 +3266,7 @@ OD.define('performances', {
     }
 
     function lier() {
-      host.querySelectorAll('[data-pp-preset]').forEach(b => b.addEventListener('click', () => { P.preset = b.getAttribute('data-pp-preset'); P.du = P.au = null; charger(); }));
+      ODP.lier(host, 'pp', periodeP, (a, z) => { P.du = a; P.au = z; charger(); });
       const bdp = host.querySelector('[data-pp-dp]');
       if (bdp && DPL) bdp.addEventListener('click', () => { const [d0] = periodeP(); DPL.ouvrir(bdp, d0, (a, z) => { P.du = a; P.au = z; charger(); }); });
       host.querySelectorAll('[data-pp-univ]').forEach(b => b.addEventListener('click', () => { P.univers = b.getAttribute('data-pp-univ') || null; rendre(); }));
@@ -3319,7 +3402,7 @@ OD.define('performances', {
     // v51 : la même mécanique sert l'onglet Facturation (mode 'facturation'),
     // avec ses deux vues VO et VN et un état à part.
     const FACT = mode === 'facturation';
-    const G0 = () => ({ ctl: FACT ? null : 'stock_dbs', preset: '12m', du: null, au: null, etat: 'ouvertes', age: 0,
+    const G0 = () => ({ ctl: FACT ? null : 'stock_dbs', preset: 'annee', du: null, au: null, etat: 'ouvertes', age: 0,
       univers: '', site: null, siteLabel: '', q: '', code: '', tri: { k: 'age_j', dir: -1 }, page: 200 });
     const G = FACT ? (window.__OD_PERF_FACT__ = window.__OD_PERF_FACT__ || G0()) : (window.__OD_PERF_CG__ = window.__OD_PERF_CG__ || G0());
     if (!FACT && (G.ctl === 'vn' || G.ctl === 'vo_fact')) G.ctl = 'stock_dbs';
@@ -3661,9 +3744,8 @@ OD.define('performances', {
     }
     function rendreVop() {
       const [d, f] = periode();
-      let h = '<div class="pl-bar"><span class="pl-lbl">Factures du</span><div class="pl-seg">'
-        + PRESETS.map(p => '<button type="button" class="' + (!G.du && G.preset === p[0] ? 'on' : '') + '" data-cg-preset="' + p[0] + '">' + p[1] + '</button>').join('') + '</div>'
-        + (DPL ? DPL.bouton(d, f, 'data-cg-dp="1"', 'Choisir les dates') : '')
+      ODP.css(doc);
+      let h = '<div class="pl-bar"><span class="pl-lbl">Factures du</span>' + ODP.barre(d, f, 'cg', DPL ? DPL.bouton(d, f, 'data-cg-dp="1"', 'Choisir les dates') : '')
         + '<span class="pl-lbl">Catégorie</span><div class="pl-seg">'
         + [['VoP', 'VoP'], ['VoM', 'VoM'], ['CASSE', 'Casse'], ['GROUPE', 'Inter-groupe'], ['tout', 'Toutes']].map(x => '<button type="button" class="' + (G.cat === x[0] ? 'on' : '') + '" data-cg-cat="' + x[0] + '">' + x[1] + '</button>').join('') + '</div>'
         + '<input type="search" class="cg-q" data-cg-q placeholder="Client, VIN, n° de facture, vendeur…" value="' + e(G.q) + '">'
@@ -4716,9 +4798,8 @@ OD.define('performances', {
       if (G.ctl === 'vop') { host.innerHTML = h + rendreVop(); lier(); return; }
       if (G.ctl === 'primes') { host.innerHTML = h + rendrePrimes(); lier(); return; }
       const [d, f] = periode();
-      h += '<div class="pl-bar"><span class="pl-lbl">Commandes du</span><div class="pl-seg">'
-        + PRESETS.map(p => '<button type="button" class="' + (!G.du && G.preset === p[0] ? 'on' : '') + '" data-cg-preset="' + p[0] + '">' + p[1] + '</button>').join('') + '</div>'
-        + (DPL ? DPL.bouton(d, f, 'data-cg-dp="1"', 'Choisir les dates') : '')
+      ODP.css(doc);
+      h += '<div class="pl-bar"><span class="pl-lbl">Commandes du</span>' + ODP.barre(d, f, 'cg', DPL ? DPL.bouton(d, f, 'data-cg-dp="1"', 'Choisir les dates') : '')
         + '<span class="pl-lbl">État</span><div class="pl-seg">'
         + [['ouvertes', 'À traiter'], ['resolues', 'Corrigées'], ['toutes', 'Tout']].map(x => '<button type="button" class="' + (G.etat === x[0] ? 'on' : '') + '" data-cg-etat="' + x[0] + '">' + x[1] + '</button>').join('') + '</div>'
         + '<span class="pl-lbl">Univers</span><div class="pl-seg">'
@@ -4786,7 +4867,7 @@ OD.define('performances', {
     function lier() {
       const on = (sel, ev, fn) => host.querySelectorAll(sel).forEach(x => x.addEventListener(ev, fn));
       on('[data-cg-ctl]', 'click', ev => { const v = ev.currentTarget.getAttribute('data-cg-ctl'); if (v !== G.ctl) { G.ctl = v; G.sel.clear(); G.code = ''; G.tri = { k: 'age_j', dir: -1 }; G.page = 200; charger(); } });
-      on('[data-cg-preset]', 'click', ev => { G.preset = ev.currentTarget.getAttribute('data-cg-preset'); G.du = G.au = null; compteurs.stock_dbs = compteurs.financement = null; charger(); });
+      ODP.lier(host, 'cg', periode, (a, z) => { G.du = a; G.au = z; compteurs.stock_dbs = compteurs.financement = compteurs.vop = null; charger(); });
       const bdp = host.querySelector('[data-cg-dp]');
       if (bdp && DPL) bdp.addEventListener('click', () => { const [d0] = periode(); DPL.ouvrir(bdp, d0, (a, z) => { G.du = a; G.au = z; compteurs.stock_dbs = compteurs.financement = null; charger(); }); });
       on('[data-cg-etat]', 'click', ev => { G.etat = ev.currentTarget.getAttribute('data-cg-etat'); G.sel.clear(); charger(); });
