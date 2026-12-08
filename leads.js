@@ -1060,7 +1060,13 @@
       evs.forEach(function (e) { if (e.k === 'od' && / · /.test(e.quoi || '')) avecMotif[e.le + '|' + String(e.quoi).split(' · ')[0]] = 1; });
       evs = evs.filter(function (e) { return dt(e.le) && !(e.k === 'od' && !/ · /.test(e.quoi || '') && avecMotif[e.le + '|' + e.quoi]); }).sort(function (a, b) { return dt(b.le) - dt(a.le); });
       var now = maintenant(), avenir = evs.filter(function (e) { return dt(e.le) > now; }).reverse(), passe = evs.filter(function (e) { return dt(e.le) <= now; });
-      var vis = S.tout ? passe : passe.slice(0, 10);
+      // Tout ce qui s'est passé depuis l'arrivée du lead (la plus ancienne des demandes
+      // regroupées) est affiché ; seul l'historique antérieur attend « Voir tout ».
+      var debut = [l].concat(l.autres || []).reduce(function (m, x) { return x.cree && (!m || x.cree < m) ? x.cree : m; }, null);
+      var depuis = debut ? new Date(debut.getTime() - 3600000) : null;
+      var recents = depuis ? passe.filter(function (e) { return dt(e.le) >= depuis; }) : passe.slice(0, 10);
+      if (recents.length < 5) recents = passe.slice(0, Math.max(5, recents.length));
+      var vis = S.tout ? passe : recents;
       var fil = function (arr, prefixe) {
         var h = '', jour = '';
         arr.forEach(function (e) {
@@ -1074,7 +1080,7 @@
         + '<div class="od-journal__prochain">' + ico(l.st === 'rdv' ? 'rdv' : 'rappel') + esc(prochain(l)) + '</div>'
         + (!cx ? '<p class="m-aide">Lecture du dossier…</p>' : !evs.length ? '<p class="m-aide">Rien d\'autre que cette demande.</p>'
           : '<div class="ct-hote">' + fil(avenir, 'À venir · ') + fil(vis) + '</div>'
-          + (passe.length > 10 ? '<button type="button" class="od-btn od-btn--discret" data-a="tout">' + (S.tout ? 'Réduire' : 'Voir tout l\'historique (' + passe.length + ')') + '</button>' : ''))
+          + (passe.length > recents.length ? '<button type="button" class="od-btn od-btn--discret" data-a="tout">' + (S.tout ? 'Masquer l\'historique d\'avant ce lead' : 'Voir l\'historique d\'avant ce lead (' + (passe.length - recents.length) + ')') + '</button>' : ''))
         + '</div>';
     }
     function carteDemande(l) {
