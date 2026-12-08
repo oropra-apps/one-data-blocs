@@ -1,5 +1,8 @@
 // ============================================================================
 //  PERFORMANCES ÉQUIPE — module One Data (OD.define)  v1
+//  v56 (08/12/2026) : onglet Facturation (VO facturation, VN commandes et livraisons) :
+//    même sélecteur ; plusieurs mois = mois additionnés (réalisé et objectifs),
+//    carnet et cumuls d'année au dernier mois de la période.
 //  v55 (08/12/2026) : sélecteur de période commun (ticket #56) dans Commandes, Leads,
 //    Process et Contrôle de gestion : année, T1-T4, Q1-Q3, S1-S2, « Depuis 2023 »,
 //    flèches de mois ‹ › autour du calendrier. Plus de 7 / 30 / 90 jours ni 12 mois.
@@ -3854,19 +3857,74 @@ OD.define('performances', {
     //  AMC de la concession ; sous la concession, AMC rattachées au bon de
     //  commande (site et vendeur). Reste à faire = objectif − réalisé.
     //  Carnet : transmis à Toyota, sans AMC, non facturé dans le DMS.
+    // v56 : périodes de mois entiers (ticket #56) — l'onglet Facturation prend le
+    // sélecteur commun ; une période de plusieurs mois additionne les mois
+    // (réalisé et objectifs), le carnet et les cumuls d'année sont ceux du dernier mois.
+    const ymdF = d => ymdC(d);
+    function moisDe(du, au) {
+      const L = []; let a = Number(String(du).slice(0, 4)), m = Number(String(du).slice(5, 7));
+      const a1 = Number(String(au).slice(0, 4)), m1 = Number(String(au).slice(5, 7));
+      while (a < a1 || (a === a1 && m <= m1)) { L.push([a, m]); m++; if (m > 12) { m = 1; a++; } if (L.length > 60) break; }
+      return L;
+    }
+    function libPer(du, au) {
+      const L = moisDe(du, au), [a0, m0] = L[0], [a1, m1] = L[L.length - 1];
+      if (L.length === 1) return MOIS_L[m0 - 1] + ' ' + a0;
+      return MOIS_L[m0 - 1] + (a0 !== a1 ? ' ' + a0 : '') + ' → ' + MOIS_L[m1 - 1] + ' ' + a1;
+    }
+    function prorataPer(du, au) {
+      const L = moisDe(du, au), [a0, m0] = L[0], [a1, m1] = L[L.length - 1];
+      const p0 = new Date(a0, m0 - 1, 1, 12), p1 = new Date(a1, m1, 0, 12), auj = new Date(); auj.setHours(12, 0, 0, 0);
+      const tot = jOuvres(p0, p1);
+      if (auj < p0) return { pr: 0, restants: tot, tot };
+      if (auj > p1) return { pr: 1, restants: 0, tot };
+      const ec = jOuvres(p0, auj), dem = new Date(auj); dem.setDate(dem.getDate() + 1);
+      return { pr: tot ? ec / tot : 1, restants: dem <= p1 ? jOuvres(dem, p1) : 0, tot };
+    }
+    async function parMois(L, f) {
+      const out = [];
+      for (let i = 0; i < L.length; i += 6) out.push(...await Promise.all(L.slice(i, i + 6).map(f)));
+      return out;
+    }
+    function barreFact(S, pre) {
+      ODP.css(doc);
+      return ODP.barre(S.du, S.au, pre, '<b class="cg-vn-mois odp-lib">' + e(libPer(S.du, S.au)) + '</b>');
+    }
     const V = G.vn = G.vn || { a: null, m: null, univ: 'VN', dep: {} };
+    if (!V.du) { const n = new Date(); V.du = ymdF(new Date(n.getFullYear(), n.getMonth(), 1, 12)); V.au = ymdF(n); }
     let dataVn = null, chargeVn = false, erreurVn = null;
     const MOIS_L = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre'];
-    function moisVn() { const n = new Date(); return [V.a || n.getFullYear(), V.m || n.getMonth() + 1]; }
+    function moisVn() { const L = moisDe(V.du, V.au); return L[L.length - 1]; }
+    function fusionVn(list) {
+      const der = list[list.length - 1] || {}, L = new Map(), C = new Map(), S = new Map(), U = new Map();
+      list.forEach((d, i) => {
+        (d.lignes || []).forEach(l => {
+          const k = l.id_site + '|' + l.id_user;
+          const o = L.get(k) || Object.assign({}, l, { cdes: 0, obj_cdes: 0, livr: 0, carnet_mois: 0, carnet_retard: 0, carnet: 0 });
+          o.cdes += Number(l.cdes || 0); o.obj_cdes += Number(l.obj_cdes || 0); o.livr += Number(l.livr || 0);
+          if (i === list.length - 1) { o.carnet_mois = Number(l.carnet_mois || 0); o.carnet_retard = Number(l.carnet_retard || 0); o.carnet = Number(l.carnet || 0); }
+          L.set(k, o);
+        });
+        (d.concessions || []).forEach(c => {
+          const o = C.get(String(c.id_affaire)) || Object.assign({}, c, { obj_amc: null, amc: null });
+          if (c.obj_amc != null) o.obj_amc = Number(o.obj_amc || 0) + Number(c.obj_amc);
+          if (c.amc != null) o.amc = Number(o.amc || 0) + Number(c.amc);
+          C.set(String(c.id_affaire), o);
+        });
+        (d.sites || []).forEach(x => S.set(String(x.id_site), x));
+        (d.vendeurs || []).forEach(x => U.set(String(x.id_user), x));
+      });
+      return Object.assign({}, der, { lignes: [...L.values()], concessions: [...C.values()], sites: [...S.values()], vendeurs: [...U.values()] });
+    }
     async function chargerVn(t) {
       const [a, m] = moisVn();
       try {
-        const r = await sb.rpc('cg_vn_suivi', { p_annee: a, p_mois: m });
+        const res = await parMois(moisDe(V.du, V.au), ([aa, mm]) => sb.rpc('cg_vn_suivi', { p_annee: aa, p_mois: mm }));
         if (t !== jeton) return;
-        if (r.error) throw r.error;
-        dataVn = r.data || {}; chargeVn = true; erreurVn = null;
+        const ko = res.find(r => r.error); if (ko) throw ko.error;
+        dataVn = fusionVn(res.map(r => r.data || {})); chargeVn = true; erreurVn = null;
         const T = totVn(null);
-        if (a === new Date().getFullYear() && m === new Date().getMonth() + 1) compteurs.vn = T.cdes.toLocaleString('fr-FR') + ' cdes';
+        if (moisDe(V.du, V.au).length === 1 && a === new Date().getFullYear() && m === new Date().getMonth() + 1) compteurs.vn = T.cdes.toLocaleString('fr-FR') + ' cdes';
       } catch (x) { if (t !== jeton) return; erreurVn = (x && x.message) || String(x); chargeVn = true; }
       charge = true; rendre();
     }
@@ -3880,15 +3938,7 @@ OD.define('performances', {
       }).catch(() => {});
     }
     // Prorata du mois en jours ouvrés (lundi-samedi) : 1 pour un mois terminé.
-    function prorataVn() {
-      const [a, m] = moisVn();
-      const m0 = new Date(a, m - 1, 1, 12), m1 = new Date(a, m, 0, 12), auj = new Date(); auj.setHours(12, 0, 0, 0);
-      if (auj < m0) return { pr: 0, restants: jOuvres(m0, m1), tot: jOuvres(m0, m1) };
-      if (auj > m1) return { pr: 1, restants: 0, tot: jOuvres(m0, m1) };
-      const tot = jOuvres(m0, m1), ec = jOuvres(m0, auj);
-      const dem = new Date(auj); dem.setDate(dem.getDate() + 1);
-      return { pr: tot ? ec / tot : 1, restants: dem <= m1 ? jOuvres(dem, m1) : 0, tot };
-    }
+    function prorataVn() { return prorataPer(V.du, V.au); }
     const siteVn = id => ((dataVn && dataVn.sites) || []).find(x => String(x.id_site) === String(id)) || {};
     const vendVn = id => ((dataVn && dataVn.vendeurs) || []).find(x => String(x.id_user) === String(id)) || {};
     // Agrégat d'une liste de lignes (site × vendeur) ; ids = sites (null = tout), user = un vendeur.
@@ -3955,11 +4005,9 @@ OD.define('performances', {
     function rendreVn() {
       const [a, m] = moisVn();
       const P0 = prorataVn();
-      let h = '<div class="pl-bar"><span class="pl-lbl">Mois</span>'
-        + '<button type="button" class="cg-btn" data-vn-mois="-1" aria-label="Mois précédent">‹</button>'
-        + '<b class="cg-vn-mois">' + MOIS_L[m - 1] + ' ' + a + '</b>'
-        + '<button type="button" class="cg-btn" data-vn-mois="1" aria-label="Mois suivant">›</button>'
-        + '<span class="cg-outils"><button type="button" class="cg-btn" data-vn-xls="mois" title="Commandes BACS VN du mois, avec livraison souhaitée, date et code AMC">⇩ Excel · commandes VN du mois</button><button type="button" class="cg-btn" data-vn-xls="carnet" title="Commandes VN transmises à Toyota, sans AMC et non facturées">⇩ Excel · carnet non livré</button></span></div>';
+      const unMoisVn = moisDe(V.du, V.au).length === 1;
+      let h = '<div class="pl-bar"><span class="pl-lbl">Période</span>' + barreFact(V, 'vn')
+        + '<span class="cg-outils"><button type="button" class="cg-btn" data-vn-xls="mois" title="Commandes BACS VN de la période, avec livraison souhaitée, date et code AMC">⇩ Excel · commandes VN ' + (unMoisVn ? 'du mois' : 'de la période') + '</button><button type="button" class="cg-btn" data-vn-xls="carnet" title="Commandes VN transmises à Toyota, sans AMC et non facturées">⇩ Excel · carnet non livré</button></span></div>';
       h += '<div class="pp-regles cg-regle"><b>Les règles :</b> <b>commandes</b> = bons de commande BACS validés, transmis ou clôturés de l\'univers VN (VD/VK compris, sauf ceux des vendeurs VO), comme dans Performances, contre l\'objectif VN de la page Objectifs (particuliers + pro). <b>Livraisons</b> = AMC Toyota du mois, contre l\'objectif AMC de la concession fixé par Toyota. <b>Reste à faire</b> = objectif − réalisé, et ce qu\'il faut faire par jour ouvré restant (lundi-samedi). <b>Carnet</b> = commandes transmises à Toyota, sans AMC et non facturées dans le DMS : « livrable » si la livraison souhaitée tombe au plus tard ce mois-ci.</div>';
       if (toast) h += '<div class="cg-toast">' + toast + '</div>';
       if (!chargeVn) return h + '<div class="pl-vide">Chargement des commandes et livraisons…</div>';
@@ -4000,12 +4048,15 @@ OD.define('performances', {
       h += '<p class="pl-note pied">Commandes : BACS. Livraisons et objectifs AMC : portail Toyota « Suivi Performance Commerciale », relevé toutes les heures (dernière mise à jour ' + e(dateFr(dataVn.amc_maj)) + ') ; Lexus n\'est pas couvert. Rythme attendu : ' + (P0.pr < 1 ? Math.round(100 * P0.pr) + ' % du mois écoulé en jours ouvrés' : 'mois terminé') + '.</p>';
       return h;
     }
-    async function exporterVn(btn, quoi, univ, mois) {
+    async function exporterVn(btn, quoi, univ, per) {
       // v52 : l'univers est celui de l'onglet (VN ici, VO depuis Facturation › VO).
+      // v56 : toute la période choisie (mois entiers).
       univ = univ || 'VN';
-      const [a, m] = mois || moisVn();
-      const deb = a + '-' + String(m).padStart(2, '0') + '-01';
+      per = per || V;
+      const Lm = moisDe(per.du, per.au), [a0, m0] = Lm[0], [a, m] = Lm[Lm.length - 1];
+      const deb = a0 + '-' + String(m0).padStart(2, '0') + '-01';
       const fin = ymdC(new Date(a, m, 0, 12));
+      const suf = Lm.length === 1 ? a + '-' + String(m).padStart(2, '0') : deb.slice(0, 7) + '_' + fin.slice(0, 7);
       btn.disabled = true; const lib = btn.textContent; btn.textContent = '⇩ Préparation…';
       try {
         const r = await sb.rpc('cg_commandes_export', quoi === 'carnet'
@@ -4014,18 +4065,14 @@ OD.define('performances', {
         if (r.error) throw r.error;
         btn.disabled = false; btn.textContent = lib;
         const u = univ === 'tout' ? 'VN_VO' : univ;
-        await envoyerXls(btn, r.data || [], quoi === 'carnet' ? 'carnet_non_livre_' + u + '_' + ymdC(new Date()) + '.xlsx' : 'commandes_BACS_' + u + '_' + a + '-' + String(m).padStart(2, '0') + '.xlsx', quoi === 'carnet' ? 'Carnet non livré' : 'Commandes BACS');
+        await envoyerXls(btn, r.data || [], quoi === 'carnet' ? 'carnet_non_livre_' + u + '_' + ymdC(new Date()) + '.xlsx' : 'commandes_BACS_' + u + '_' + suf + '.xlsx', quoi === 'carnet' ? 'Carnet non livré' : 'Commandes BACS');
       } catch (x) {
         btn.disabled = false; btn.textContent = lib;
         toast = 'L\'export a échoué : ' + e((x && x.message) || x); rendre(); setTimeout(() => { toast = ''; rendre(); }, 6000);
       }
     }
     function lierVn(on) {
-      on('[data-vn-mois]', 'click', ev => {
-        const d = Number(ev.currentTarget.getAttribute('data-vn-mois')); let [a, m] = moisVn();
-        m += d; if (m < 1) { m = 12; a--; } if (m > 12) { m = 1; a++; }
-        V.a = a; V.m = m; chargeVn = false; charger();
-      });
+      ODP.lier(host, 'vn', () => [V.du, V.au], (a, z) => { V.du = a; V.au = z; chargeVn = false; charger(); });
       on('[data-vn-xls]', 'click', ev => exporterVn(ev.currentTarget, ev.currentTarget.getAttribute('data-vn-xls')));
       on('[data-vn-dep]', 'click', ev => { ev.stopPropagation(); const k = ev.currentTarget.getAttribute('data-vn-dep'); V.dep[k] = ev.currentTarget.getAttribute('aria-expanded') !== 'true'; rendre(); });
     }
@@ -4038,21 +4085,42 @@ OD.define('performances', {
     //  deux ; TIS = VIN présent dans les justificatifs TIS VO de Toyota.
     const F = G.vf = G.vf || { a: null, m: null, regle: 'vop', dep: {} };
     let dataVf = null, chargeVf = false, erreurVf = null;
-    function moisVf() {
-      const n = new Date();
-      // Par défaut le dernier mois clos les 5 premiers jours du mois, sinon le mois en cours.
-      if (!F.a) { const d = new Date(n); if (d.getDate() <= 5) d.setMonth(d.getMonth() - 1); F.a = d.getFullYear(); F.m = d.getMonth() + 1; }
-      return [F.a, F.m];
+    // Par défaut le dernier mois clos les 5 premiers jours du mois, sinon le mois en cours.
+    if (!F.du) {
+      const n = new Date(), d = new Date(n.getFullYear(), n.getMonth() - (n.getDate() <= 5 ? 1 : 0), 1, 12);
+      F.du = ymdF(d); const f = new Date(d.getFullYear(), d.getMonth() + 1, 0, 12); F.au = ymdF(f > n ? n : f);
+    }
+    function moisVf() { const L = moisDe(F.du, F.au); return L[L.length - 1]; }
+    function fusionVf(list) {
+      const der = list[list.length - 1] || {}, L = new Map(), O = new Map(), S = new Map();
+      const M = ['nb_m', 'easy_m', 'credit_m', 'tis_m'], A = ['nb_a', 'easy_a', 'credit_a', 'tis_a'];
+      list.forEach((d, i) => {
+        const dernier = i === list.length - 1;
+        (d.lignes || []).forEach(l => {
+          const k = l.id_site + '|' + l.vendeur;
+          const o = L.get(k) || Object.assign({}, l, { nb_m: 0, easy_m: 0, credit_m: 0, tis_m: 0, nb_a: 0, easy_a: 0, credit_a: 0, tis_a: 0 });
+          M.forEach(x => { o[x] += Number(l[x] || 0); });
+          if (dernier) A.forEach(x => { o[x] = Number(l[x] || 0); });
+          L.set(k, o);
+        });
+        (d.objectifs || []).forEach(x => {
+          const o = O.get(String(x.id_site)) || Object.assign({}, x, { obj_m: 0, obj_a: 0, obj_an: 0 });
+          o.obj_m += Number(x.obj_m || 0);
+          if (dernier) { o.obj_a = Number(x.obj_a || 0); o.obj_an = Number(x.obj_an || 0); }
+          O.set(String(x.id_site), o);
+        });
+        (d.sites || []).forEach(x => S.set(String(x.id_site), x));
+      });
+      return Object.assign({}, der, { lignes: [...L.values()], objectifs: [...O.values()], sites: [...S.values()] });
     }
     async function chargerVoFact(t) {
-      const [a, m] = moisVf();
       try {
-        const r = await sb.rpc('perf_facturation_vo', { p_annee: a, p_mois: m, p_regle: F.regle });
+        const res = await parMois(moisDe(F.du, F.au), ([aa, mm]) => sb.rpc('perf_facturation_vo', { p_annee: aa, p_mois: mm, p_regle: F.regle }));
         if (t !== jeton) return;
-        if (r.error) throw r.error;
-        dataVf = r.data || {}; chargeVf = true; erreurVf = null;
+        const ko = res.find(r => r.error); if (ko) throw ko.error;
+        dataVf = fusionVf(res.map(r => r.data || {})); chargeVf = true; erreurVf = null;
         const T = totVf(null);
-        compteurs.vo_fact = T.nb_m.toLocaleString('fr-FR') + ' VH en ' + MOIS_L[m - 1] + (T.obj_m ? ' · ' + Math.round(100 * T.nb_m / T.obj_m) + ' % de l\'objectif' : '');
+        compteurs.vo_fact = T.nb_m.toLocaleString('fr-FR') + ' VH en ' + libPer(F.du, F.au) + (T.obj_m ? ' · ' + Math.round(100 * T.nb_m / T.obj_m) + ' % de l\'objectif' : '');
       } catch (x) { if (t !== jeton) return; erreurVf = (x && x.message) || String(x); chargeVf = true; }
       charge = true; rendre();
     }
@@ -4071,12 +4139,7 @@ OD.define('performances', {
       });
       return o;
     }
-    function prorataVf() {
-      const [a, m] = moisVf();
-      const m0 = new Date(a, m - 1, 1, 12), m1 = new Date(a, m, 0, 12), auj = new Date(); auj.setHours(12, 0, 0, 0);
-      if (auj > m1) return 1; if (auj < m0) return 0;
-      const tot = jOuvres(m0, m1); return tot ? jOuvres(m0, auj) / tot : 1;
-    }
+    function prorataVf() { return prorataPer(F.du, F.au).pr; }
     const pctVf = (a, b) => b ? Math.round(100 * a / b) + ' %' : '<span class="pl-na">—</span>';
     function pillVf(v, o) {
       if (!(o > 0)) return '<span class="pl-na">—</span>';
@@ -4112,21 +4175,19 @@ OD.define('performances', {
     function rendreVoFact() {
       const [a, m] = moisVf();
       const pr = prorataVf();
-      let h = '<div class="pl-bar"><span class="pl-lbl">Mois</span>'
-        + '<button type="button" class="cg-btn" data-vf-mois="-1" aria-label="Mois précédent">‹</button>'
-        + '<b class="cg-vn-mois">' + MOIS_L[m - 1] + ' ' + a + '</b>'
-        + '<button type="button" class="cg-btn" data-vf-mois="1" aria-label="Mois suivant">›</button>'
+      const lp = libPer(F.du, F.au), unMois = moisDe(F.du, F.au).length === 1;
+      let h = '<div class="pl-bar"><span class="pl-lbl">Période</span>' + barreFact(F, 'vf')
         + '<span class="pl-lbl">Véhicules comptés</span><div class="pl-seg">'
         + REGLES_VF.map(x => '<button type="button" class="' + (F.regle === x[0] ? 'on' : '') + '" data-vf-regle="' + x[0] + '" title="' + e(x[2]) + '">' + x[1] + '</button>').join('') + '</div>'
-        + '<span class="cg-outils"><button type="button" class="cg-btn" data-vf-xls title="Le tableau ci-dessous, au format du suivi de facturation VO">⇩ Excel · facturation</button><button type="button" class="cg-btn" data-vf-cmd title="Commandes BACS VO du mois, avec livraison souhaitée">⇩ Excel · commandes VO du mois</button></span></div>';
+        + '<span class="cg-outils"><button type="button" class="cg-btn" data-vf-xls title="Le tableau ci-dessous, au format du suivi de facturation VO">⇩ Excel · facturation</button><button type="button" class="cg-btn" data-vf-cmd title="Commandes BACS VO de la période, avec livraison souhaitée">⇩ Excel · commandes VO ' + (unMois ? 'du mois' : 'de la période') + '</button></span></div>';
       if (toast) h += '<div class="cg-toast">' + toast + '</div>';
       if (!chargeVf) return h + '<div class="pl-vide">Chargement de la facturation VO…</div>';
       if (erreurVf) return h + '<div class="pl-vide err">La facturation VO n\'a pas pu être chargée : ' + e(erreurVf) + '</div>';
       const T = totVf(null);
       const cibleTis = Number(dataVf.cible_tis || 0);
       h += '<div class="pl-tiles">'
-        + tuile('Facturés en ' + MOIS_L[m - 1], T.nb_m.toLocaleString('fr-FR') + (T.obj_m ? ' <small>/ ' + T.obj_m.toLocaleString('fr-FR') + '</small>' : ''), T.obj_m ? Math.round(100 * T.nb_m / T.obj_m) + ' % de l\'objectif' + (pr < 1 ? ' · attendu à date ' + Math.round(T.obj_m * pr).toLocaleString('fr-FR') : '') : 'pas d\'objectif saisi', T.obj_m ? (T.nb_m >= T.obj_m * pr ? 'ok' : 'warn') : '')
-        + tuile('Reste à facturer', T.obj_m ? Math.max(0, T.obj_m - T.nb_m).toLocaleString('fr-FR') : '—', T.obj_m ? (T.nb_m >= T.obj_m ? 'objectif atteint' : 'pour atteindre l\'objectif du mois') : '', T.obj_m && T.nb_m >= T.obj_m ? 'ok' : '')
+        + tuile('Facturés en ' + lp, T.nb_m.toLocaleString('fr-FR') + (T.obj_m ? ' <small>/ ' + T.obj_m.toLocaleString('fr-FR') + '</small>' : ''), T.obj_m ? Math.round(100 * T.nb_m / T.obj_m) + ' % de l\'objectif' + (pr < 1 ? ' · attendu à date ' + Math.round(T.obj_m * pr).toLocaleString('fr-FR') : '') : 'pas d\'objectif saisi', T.obj_m ? (T.nb_m >= T.obj_m * pr ? 'ok' : 'warn') : '')
+        + tuile('Reste à facturer', T.obj_m ? Math.max(0, T.obj_m - T.nb_m).toLocaleString('fr-FR') : '—', T.obj_m ? (T.nb_m >= T.obj_m ? 'objectif atteint' : 'pour atteindre l\'objectif ' + (unMois ? 'du mois' : 'de la période')) : '', T.obj_m && T.nb_m >= T.obj_m ? 'ok' : '')
         + tuile('Cumul ' + a, T.nb_a.toLocaleString('fr-FR') + (T.obj_a ? ' <small>/ ' + T.obj_a.toLocaleString('fr-FR') + '</small>' : ''), T.obj_a ? Math.round(100 * T.nb_a / T.obj_a) + ' % de l\'objectif à fin ' + MOIS_L[m - 1] + ' · objectif de l\'année ' + T.obj_an.toLocaleString('fr-FR') : '', T.obj_a ? (T.nb_a >= T.obj_a ? 'ok' : 'warn') : '')
         + tuile('Pénétration financement', T.nb_m ? Math.round(100 * (T.easy_m + T.credit_m) / T.nb_m) + ' %' : '—', 'Easy ' + pctVf(T.easy_m, T.nb_m) + ' · crédit ' + pctVf(T.credit_m, T.nb_m) + ' · année ' + pctVf(T.easy_a + T.credit_a, T.nb_a), '')
         + tuile('TIS', T.nb_m ? Math.round(100 * T.tis_m / T.nb_m) + ' %' : '—', (cibleTis ? 'cible ' + cibleTis + ' % · ' : '') + 'année ' + pctVf(T.tis_a, T.nb_a), cibleTis && T.nb_m ? (100 * T.tis_m / T.nb_m >= cibleTis ? 'ok' : 'warn') : '')
@@ -4149,7 +4210,7 @@ OD.define('performances', {
       ligne(racine, 0);
       const th = '<th class="l">Nb VH / objectif</th><th>% obj.</th><th>% Easy</th><th>% crédit</th><th>Pénétr. fin.</th><th>% TIS</th>';
       h += carte('Par plaque, concession et site', 'Le chevron déplie marques, affaires, sites puis vendeurs (vendeur DBS de la facture ; les objectifs sont fixés par site). Objectifs : Objectifs › VO › Facturation par site.',
-        '<div class="pl-tw"><table class="pl-t cg-sites cg-pert cg-vf"><thead><tr><th></th><th colspan="6" class="cg-vf-g">Mois — ' + MOIS_L[m - 1] + '</th><th colspan="6" class="cg-vf-g">Année — cumul à fin ' + MOIS_L[m - 1] + '</th></tr><tr><th class="l">Périmètre</th>' + th + th + '</tr></thead><tbody>' + t + '</tbody></table></div>');
+        '<div class="pl-tw"><table class="pl-t cg-sites cg-pert cg-vf"><thead><tr><th></th><th colspan="6" class="cg-vf-g">' + (unMois ? 'Mois' : 'Période') + ' — ' + e(lp) + '</th><th colspan="6" class="cg-vf-g">Année — cumul à fin ' + MOIS_L[m - 1] + '</th></tr><tr><th class="l">Périmètre</th>' + th + th + '</tr></thead><tbody>' + t + '</tbody></table></div>');
       h += '<p class="pl-note pied">Factures VO du DMS (avoirs exclus), datées à la facture ; dernière facture reçue le ' + e(dateFr(dataVf.maj)) + '. Règle de comptage : ' + e((REGLES_VF.find(x => x[0] === F.regle) || REGLES_VF[0])[2]) + ' Easy = LOA ; pénétration financement = Easy + crédit. TIS : VIN présent dans les justificatifs TIS VO du portail Toyota.</p>';
       return h;
     }
@@ -4168,17 +4229,14 @@ OD.define('performances', {
         if (L.length > 1) rows.push(ligne([propre(L[0].reseau), ''], 'Total ' + propre(L[0].affaire), totVf(L.map(x => x.id_site))));
       });
       rows.push(ligne(['', ''], 'Total groupe', totVf(null)));
-      envoyerXls(btn, rows, 'facturation_VO_' + a + '-' + String(m).padStart(2, '0') + '.xlsx', 'Facturation VO');
+      const Lm = moisDe(F.du, F.au);
+      envoyerXls(btn, rows, 'facturation_VO_' + (Lm.length === 1 ? a + '-' + String(m).padStart(2, '0') : F.du.slice(0, 7) + '_' + F.au.slice(0, 7)) + '.xlsx', 'Facturation VO');
     }
     function lierVoFact(on) {
-      on('[data-vf-mois]', 'click', ev => {
-        const d = Number(ev.currentTarget.getAttribute('data-vf-mois')); let [a, m] = moisVf();
-        m += d; if (m < 1) { m = 12; a--; } if (m > 12) { m = 1; a++; }
-        F.a = a; F.m = m; chargeVf = false; charger();
-      });
+      ODP.lier(host, 'vf', () => [F.du, F.au], (a, z) => { F.du = a; F.au = z; chargeVf = false; charger(); });
       on('[data-vf-regle]', 'click', ev => { F.regle = ev.currentTarget.getAttribute('data-vf-regle'); chargeVf = false; charger(); });
       on('[data-vf-xls]', 'click', ev => exportVoFact(ev.currentTarget));
-      on('[data-vf-cmd]', 'click', ev => exporterVn(ev.currentTarget, 'mois', 'VO', moisVf()));
+      on('[data-vf-cmd]', 'click', ev => exporterVn(ev.currentTarget, 'mois', 'VO', F));
       on('[data-vf-dep]', 'click', ev => { ev.stopPropagation(); const k = ev.currentTarget.getAttribute('data-vf-dep'); F.dep[k] = ev.currentTarget.getAttribute('aria-expanded') !== 'true'; rendre(); });
     }
 
