@@ -905,7 +905,13 @@
     var FIL_T = { bacs: 'BACS', vroom: 'Vroom Team', od: 'Suivi du lead', appel: 'Appel', msg: 'Message', rdv: 'Rendez-vous', atelier: 'Atelier', affaire: 'Affaire' };
     var ODLIB = { attribue: 'attribué', contacte: 'contacté', perdu: 'perdu', converti: 'converti en client', rejete: 'écarté' };
     function filClient(cx) {
-      var vusOd = {};
+      var vusOd = {}, attrPar = {};
+      // 08/12 : une attribution par le chef des ventes s'écrit en deux lignes à la même seconde :
+      // « → attribue » au nom du vendeur qui reçoit le lead, et « attribue → attribue · attribution »
+      // au nom du chef. On n'en garde qu'une : « Attribué à <vendeur> », par <chef>.
+      (cx.fil || []).forEach(function (e) {
+        if (e.k === 'od' && / → attribue · attribution$/.test(e.quoi || '')) attrPar[String(e.le || '').slice(0, 19)] = e.par;
+      });
       return (cx.fil || []).filter(function (e) {
         if (e.k !== 'od') return true;
         if (e.__od !== undefined) return e.__od;   // déjà traité (filClient est rappelé à chaque rendu)
@@ -917,9 +923,13 @@
         if (m[2] === 'recu' && m[1] === '?') { e.quoi = 'Lead reçu'; return true; }
         // 08/12 : « contacté » retiré (l'appel ou le message est déjà dans le journal, et la
         // détection automatique de contact l'écrivait en double) ; une seule ligne par étape.
+        if (m[3] === 'retour_pool') { e.quoi = 'Rendu au Pool'; return true; }
         if (m[1] === m[2] || !ODLIB[m[2]] || m[2] === 'contacte' || m[3] === 'bacs' || m[3] === 'hors_perimetre' || m[3] === 'plateau') return false;
+        var chef = m[2] === 'attribue' && !m[3] ? attrPar[String(e.le || '').slice(0, 19)] : null;
+        if (chef) { e.quoi = 'Attribué à ' + propre(e.par || 'un vendeur'); e.par = chef; }
         var cleOd = m[2] + '|' + String(e.le || '').slice(0, 16); if (vusOd[cleOd]) return false; vusOd[cleOd] = 1;
-        e.quoi = m[2] === 'attribue' ? (m[3] === 'prise' ? 'Lead pris en charge' : 'Lead attribué')
+        if (chef) return true;
+        e.quoi = m[2] === 'attribue' ? (m[3] === 'prise' ? 'Pris dans le Pool' : 'Lead attribué')
           : 'Lead ' + ODLIB[m[2]] + (m[3] && !/^(joint|prise)$/.test(m[3]) ? ' · ' + m[3].replace(/_/g, ' ') : '');
         return true;
       }
