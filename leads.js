@@ -426,7 +426,8 @@
         + (top ? '<span class="cp-prl">' + prismeSvg(16) + '<span><b>PRISME by One Data</b> : parmi les ' + top + ' % de clients du groupe les plus susceptibles d\'acheter un véhicule dans les 6 mois'
           + (inf.prisme_profil ? ' · profil « ' + esc(inf.prisme_profil) + ' »' : '') + (inf.prisme_moment ? ' · ' + esc(inf.prisme_moment) : '') + '.</span></span>' : '')
         + (rais ? '<span class="cp-rs">' + rais + '</span>' : '') + (faits ? '<span class="cp-f">' + esc(faits) + '</span>' : '') + '</span>'
-        + '<button type="button" class="od-btn od-btn--second" data-a="prendre" data-v="' + esc('camp:' + o.id_rapport) + '">Je prends</button></div>';
+        + '<span class="lf-act">' + (M.chef ? '<button type="button" class="od-btn od-btn--second" data-a="attribuer-camp" data-v="' + esc(o.id_rapport) + '">Attribuer…</button>' : '')
+        + '<button type="button" class="od-btn od-btn--second" data-a="prendre" data-v="' + esc('camp:' + o.id_rapport) + '">Je prends</button></span></div>';
     }
     function chargerEquipe() {
       // Collègues des sites de l'utilisateur, par la même lecture que « Passer la main ».
@@ -706,7 +707,7 @@
             + '<span class="ligne-file__pied">' + statut('a-prendre') + '</span></div>'; }).join('');
       } else {
         var noms = {}; M.camp.forEach(function (o) { noms[o.campagne] = (noms[o.campagne] || 0) + 1; });
-        info = Object.keys(noms).map(function (c) { return '« ' + c + ' » : ' + plural(noms[c], 'client'); }).join(' · ') + '. Classés par indice de priorité. Un client pris arrive dans « Mes leads » : premier appel dans l\'heure, sinon il retourne dans la campagne.';
+        info = Object.keys(noms).map(function (c) { return '« ' + c + ' » : ' + plural(noms[c], 'client'); }).join(' · ') + '. Classés par indice de priorité. Un client pris arrive dans « Mes leads » : premier appel dans l\'heure, sinon il retourne dans la campagne.' + (M.chef ? ' « Attribuer… » le confie à un vendeur, prévenu aussitôt.' : '');
         var CF = S.cf || (S.cf = { seg: 'tous', prisme: false, q: '', mod: '', tri: 'prio' });
         var infO = function (o) { return M.campInf[o.id_rapport] || {}; };
         var modO = function (o) { var v = (infO(o).vehicules || [])[0]; return v && v.modele ? (String(v.marque || '').toUpperCase() === 'LEXUS' ? 'Lexus' : (v.marque || '')) + ' ' + v.modele : ''; };
@@ -976,6 +977,7 @@
         // 08/12 : « contacté » retiré (l'appel ou le message est déjà dans le journal, et la
         // détection automatique de contact l'écrivait en double) ; une seule ligne par étape.
         if (m[3] === 'retour_pool') { e.quoi = 'Rendu au Pool'; return true; }
+        if (m[3] === 'campagne_attribuee') { e.quoi = 'Attribué depuis les campagnes'; return true; }
         if (m[1] === m[2] || !ODLIB[m[2]] || m[2] === 'contacte' || m[3] === 'bacs' || m[3] === 'hors_perimetre' || m[3] === 'plateau') return false;
         var chef = m[2] === 'attribue' && !m[3] ? attrPar[String(e.le || '').slice(0, 19)] : null;
         if (chef) { e.quoi = 'Attribué à ' + propre(e.par || 'un vendeur'); e.par = chef; }
@@ -1309,7 +1311,7 @@
           + '<label class="m-case"><input type="checkbox" id="confier"' + (m.confier !== false ? ' checked' : '') + '> Lui confier le suivi : le lead passe dans sa liste</label>'
           + pied('Passer la main', m.vers != null && m.motif != null);
       } else if (m.type === 'attribuer') {
-        titre = 'Attribuer à'; p = (m.client ? m.client + ' · ' : '') + 'le vendeur reçoit le lead et le délai de premier appel démarre.';
+        titre = 'Attribuer à'; p = (m.client ? m.client + ' · ' : '') + (m.rap ? 'le client devient un lead du vendeur, prévenu par notification, e-mail et sur son téléphone. Premier appel dans l\'heure, sinon il retourne dans la campagne.' : 'le vendeur reçoit le lead et le délai de premier appel démarre.');
         h = '<label class="pm-rech">' + ico('loupe') + '<input id="pm-q" class="od-input" type="search" placeholder="Rechercher un vendeur" value="' + esc(m.q || '') + '" aria-label="Rechercher un vendeur"></label>'
           + (!m.ctx ? '<p class="m-aide">Chargement des vendeurs…</p>' : '<div class="pm-liste pm-liste--groupes" role="radiogroup">' + listeAttribution(m) + '</div>')
           + pied('Attribuer', m.vers != null);
@@ -1346,10 +1348,13 @@
           }).join('');
       }).join('');
     }
-    function ouvrirAttribution(idLead) {
-      var o = M.pool.filter(function (x) { return String(x.id_lead) === String(idLead); })[0] || {};
-      var m = S.modale = { type: 'attribuer', lead: idLead, vers: null, site: o.id_site, client: propre(o.nom) || '', noms: {}, q: '' };
-      rpc('passer_main_contexte', { p_id_client: null, p_id_lead: Number(idLead), p_id_rapport: null }).then(function (c) {
+    // 08/12 : le chef attribue aussi un client de campagne (ticket J. Faugeras) : campagne_attribuer.
+    function ouvrirAttribution(idLead, idRap) {
+      var o = idRap ? (M.camp.filter(function (x) { return String(x.id_rapport) === String(idRap); })[0] || {})
+        : (M.pool.filter(function (x) { return String(x.id_lead) === String(idLead); })[0] || {});
+      var m = S.modale = { type: 'attribuer', lead: idLead, rap: idRap || null, vers: null, site: o.id_site, client: propre(idRap ? o.client_nom : o.nom) || '', noms: {}, q: '' };
+      (idRap ? rpc('passer_main_contexte', { p_id_client: o.id_client != null ? Number(o.id_client) : null, p_id_lead: null, p_id_rapport: null })
+        : rpc('passer_main_contexte', { p_id_client: null, p_id_lead: Number(idLead), p_id_rapport: null })).then(function (c) {
         m.ctx = c || { collegues: [] };
         var ids = (m.ctx.collegues || []).map(function (x) { return x.id_user; });
         if (!ids.length) return;
@@ -1412,6 +1417,12 @@
           p_id_leads: [Number(l.id)], p_confier: m.confier !== false, p_motif: PM_MOTIFS[m.motif][0], p_note: note, p_id_rapports: null })
           .then(function (r) { if (r && r.ok === false) throw new Error(r.motif || r.message || 'Refusé'); var qui = ((c.collegues || []).filter(function (x) { return String(x.id_user) === String(m.vers); })[0] || {}).nom;
             return apres(m.confier !== false ? 'Suivi confié à ' + propre(qui || 'votre collègue') : propre(qui || 'Votre collègue') + ' est invité sur ce client', m.confier === false); }).catch(echec);
+      }
+      if (m.type === 'attribuer' && m.rap) {
+        return rpc('campagne_attribuer', { p_id_rapport: Number(m.rap), p_id_user: Number(m.vers) }).then(function (r) {
+          if (r && r.ok === false) throw new Error(r.motif || 'Refusé');
+          S.ouvert = 'camp'; return apres(propre((r && r.vers_nom) || 'Le vendeur') + ' a le client dans ses leads et en est prévenu');
+        }).catch(echec);
       }
       if (m.type === 'attribuer') {
         return rpc('poste_attribuer', { p_id_lead: Number(m.lead), p_id_user: Number(m.vers) }).then(function (r) { if (r && r.ok === false) throw new Error(r.motif || 'Refusé'); S.ouvert = 'pool'; return apres('Lead attribué'); }).catch(echec);
@@ -1569,6 +1580,7 @@
         return;
       }
       else if (a === 'attribuer') ouvrirAttribution(v);
+      else if (a === 'attribuer-camp') ouvrirAttribution(null, v);
       else if (a === 'appeler') {
         e.stopPropagation();
         var la = trouve(v); if (!la) return;
