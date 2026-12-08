@@ -259,11 +259,12 @@
       Object.keys(g).forEach(function (k) {
         var ls = g[k];
         if (ls.length === 1) { out.push(ls[0]); return; }
-        ls.sort(function (a, b) { return RG[a.st] - RG[b.st] || (a.ech && b.ech ? a.ech - b.ech : a.ech ? -1 : b.ech ? 1 : 0) || (b.cree || 0) - (a.cree || 0); });
+        ls.sort(function (a, b) { return (a.aSolder ? 1 : 0) - (b.aSolder ? 1 : 0) || RG[a.st] - RG[b.st] || (a.ech && b.ech ? a.ech - b.ech : a.ech ? -1 : b.ech ? 1 : 0) || (b.cree || 0) - (a.cree || 0); });
         var p = ls[0], vus = {};
         p.autres = ls.slice(1);
         p.ct = ls.reduce(function (t, l) { return t.concat(l.ct); }, []).filter(function (c) { var c2 = c.k + c.q.getTime(); if (vus[c2]) return false; vus[c2] = 1; return true; }).sort(function (a, b) { return a.q - b.q; });
         p.contacte = ls.some(function (l) { return l.contacte; });
+        p.aSolder = ls.every(function (l) { return l.aSolder; });
         out.push(p);
       });
       return out.sort(function (a, b) { return (b.recu || 0) - (a.recu || 0); });
