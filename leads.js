@@ -241,7 +241,7 @@
         vehicule: modeleAff(r.vehicule || ''), st: r.statut, ech: dt(r.echeance), cree: dt(r.arrive_le) || dt(r.recu_le), recu: dt(r.recu_le),
         ct: ct, contacte: !!r.contacte, statutLead: r.statut_lead, tel: r.telephone, mail: r.email, idClient: r.id_client, idSite: r.id_site,
         site: siteNom(r.site), univers: r.univers || 'VN', pro: r.clientele === 'pro', message: r.message, sf: r.sf_lead_id, prop: r.proposition, rdvPasse: !!r.rdv_passe, closLe: dt(r.clos_le),
-        idUser: r.id_user != null ? String(r.id_user) : null, vendeur: propre(r.vendeur) || '', aSolder: !!r.a_solder
+        idUser: r.id_user != null ? String(r.id_user) : null, idCycle: r.id_cycle != null ? Number(r.id_cycle) : null, vendeur: propre(r.vendeur) || '', aSolder: !!r.a_solder
       };
     }
     // 08/12 : un client revenu par un autre canal (ou dont la marque renvoie la même
@@ -941,40 +941,71 @@
         + (montrerAp ? '<p class="ech-ap' + (inb ? ' ech-ap--cli' : '') + '">' + esc(apercuTxt.length > 160 ? apercuTxt.slice(0, 160) + '…' : apercuTxt) + '</p>' : '')
         + corps + '</div></li>';
     }
+    // 08/12 : le journal du lead EST le fil de l'onglet Contacts de la fiche client
+    // (module contacts, window.__oropraContactFil) : mêmes lignes, couleurs, « Demande
+    // reçue » avec le véhicule, « Rendez-vous posé », « ↙ Client », « + », filtres.
+    // Il porte sur le(s) cycle(s) du lead (toutes les demandes regroupées) et commence
+    // au lead initial : rien d'antérieur.
+    var CT_COLS = 'id_ligne, id_user, date_contact, media, sens, statut, contenu_texte, agent, voip_recording_url, voip_summary, voip_duration_seconds, delivery_status, email_subject, email_snippet, email_body_html, email_has_attachments, attachments, canal_contact, resultat, dt_activation, note_chatgpt, origine_echange, vehicule_interet, phone_from';
+    var ctPret = null;
+    function assurerContacts() {
+      if (window.__oropraContactFil) return Promise.resolve();
+      if (ctPret) return ctPret;
+      var OD = window.OD || {};
+      var monterCt = function () {
+        var def = OD.modules && OD.modules.contacts;
+        if (!def || !def.mount) throw new Error('module contacts absent');
+        // Montage discret : seul le rendu du fil (__oropraContactFil) nous sert.
+        var hote = document.createElement('div'); hote.style.display = 'none'; hote.setAttribute('data-od-contacts-fil', '1');
+        document.body.appendChild(hote);
+        def.mount(hote, ctx);
+        if (!window.__oropraContactFil) throw new Error('fil Contacts indisponible');
+      };
+      ctPret = new Promise(function (ok, ko) {
+        if (OD.modules && OD.modules.contacts) { try { monterCt(); ok(); } catch (e) { ko(e); } return; }
+        var e = OD.manifest && OD.manifest.contacts;
+        if (!e || !e.cdn_url) return ko(new Error("module 'contacts' absent du manifeste"));
+        var sc = document.createElement('script'); sc.src = e.cdn_url; sc.async = true;
+        sc.onload = function () { try { monterCt(); ok(); } catch (x) { ko(x); } };
+        sc.onerror = function () { ko(new Error('chargement de contacts.js impossible')); };
+        document.head.appendChild(sc);
+      }).catch(function (e) { ctPret = null; throw e; });
+      return ctPret;
+    }
+    function debutLead(l) { return [l].concat(l.autres || []).reduce(function (m, x) { return x.cree && (!m || x.cree < m) ? x.cree : m; }, null); }
+    function chargerFil(l) {
+      M.fil = M.fil || {};
+      if (!l || M.fil[l.id]) return;
+      var cycles = [l].concat(l.autres || []).map(function (x) { return x.idCycle; }).filter(Boolean)
+        .filter(function (c, i, t) { return t.indexOf(c) === i; });
+      M.fil[l.id] = { etat: 'charge' };
+      if (!cycles.length) { M.fil[l.id] = { etat: 'vide' }; return; }
+      var d0 = debutLead(l), depuis = d0 ? new Date(d0.getTime() - 3600000) : null;
+      Promise.all([assurerContacts(), sb.from('v_contacts_client').select(CT_COLS).in('id_cycle_com', cycles).order('date_contact', { ascending: false })])
+        .then(function (r) {
+          var res = r[1]; if (res.error) throw res.error;
+          var rows = res.data || [];
+          return (window.__odSignRows ? window.__odSignRows(sb, rows) : Promise.resolve()).then(function () {
+            if (window.__oropraContactFilter) rows = window.__oropraContactFilter(rows);
+            if (depuis) rows = rows.filter(function (x) { var q = x.date_contact ? new Date(x.date_contact) : null; return !q || isNaN(q) || q >= depuis; });
+            if (!rows.length) { M.fil[l.id] = { etat: 'vide' }; return; }
+            var el = document.createElement('div'); el.className = 'jl-fil';
+            window.__oropraContactFil(el, rows);
+            M.fil[l.id] = { etat: 'ok', el: el };
+          });
+        })
+        .catch(function (e) { console.error('[leads] journal', e); M.fil[l.id] = { etat: 'err' }; })
+        .then(function () { if (S.fiche) render(); });
+    }
     function journal(l) {
-      var cx = M.cx[l.id];
-      var evs = cx ? filClient(cx) : [], ms = M.msg[l.id];
-      // 08/12 : réception du lead avec sa source ; étapes des autres demandes regroupées sur la ligne
-      evs.forEach(function (e) { if (e.quoi === 'Lead reçu') e.quoi = 'Lead reçu · ' + l.origine; });
-      (l.autres || []).forEach(function (a) {
-        var cxa = M.cx[a.id]; if (!cx || !cxa) return;
-        evs = evs.concat(filClient(cxa).filter(function (e) { return e.k === 'od' || e.k === 'bacs' || e.k === 'vroom'; })
-          .map(function (e) { return e.quoi === 'Lead reçu' ? Object.assign({}, e, { quoi: 'Lead reçu · ' + a.origine }) : e; }));
-      });
-      // Vroom Team : seules la qualification et la transmission restent
-      evs = evs.filter(function (e) {
-        if (e.k === 'vroom') return /qualifi/i.test(e.quoi || '');
-        if ((e.k === 'bacs' || e.k === 'od') && /vroom/i.test(e.par || '')) return false;
-        return true;
-      });
-      if (cx && Array.isArray(ms)) {
-        // Les échanges détaillés remplacent les lignes « Appel » / « Message » du fil.
-        evs = evs.filter(function (e) { return e.k !== 'appel' && e.k !== 'msg'; })
-          .concat(ms.map(function (m, i) { return { le: m.le, k: m.k, par: m.sens === 'out' ? m.par : null, m: m, i: i }; }));
-      }
-      evs = evs.sort(function (a, b) { return (dt(b.le) || 0) - (dt(a.le) || 0); });
-      // Tout depuis le lead initial (le plus ancien des demandes regroupées), rien d'antérieur
-      var debut = [l].concat(l.autres || []).reduce(function (m, x) { return x.cree && (!m || x.cree < m) ? x.cree : m; }, null);
-      if (debut) { var depuis = new Date(debut.getTime() - 3600000); evs = evs.filter(function (e) { var q = dt(e.le); return !q || q >= depuis; }); }
-      var vis = evs;
+      chargerFil(l);
+      var f = (M.fil || {})[l.id] || {};
       return '<div class="od-carte"><h2 class="od-carte__titre">Journal du lead</h2>'
         + '<div class="od-journal__prochain">' + ico(l.st === 'rdv' ? 'rdv' : 'rappel') + esc(prochain(l)) + '</div>'
-        + (!cx ? '<p class="m-aide">Lecture du dossier…</p>' : !evs.length ? '<p class="m-aide">Rien d\'autre que cette demande.</p>'
-          : '<ol class="od-journal">' + vis.map(function (e) {
-            var q = dt(e.le), quoi = String(e.quoi || '').replace(/^(BACS|One Data) : /, '');
-            if (e.m) return echange(e, q);
-            return '<li class="od-journal__evt' + (e.k === 'od' || e.k === 'bacs' ? ' od-journal__evt--auto' : '') + '"><span class="od-journal__point" style="background:' + (FIL_K[e.k] || '#acc5e4') + '"></span><div><div class="od-journal__haut"><span class="od-journal__type">' + esc(FIL_T[e.k] || 'Événement') + '</span><span class="od-journal__quand">' + esc((q ? jm(q) + ' · ' + hm(q) : '') + (e.par ? ' · ' + propre(e.par) : '')) + '</span></div><p class="od-journal__note">' + esc(quoi) + '</p></div></li>';
-          }).join('') + '</ol>')
+        + (f.etat === 'ok' ? '<div data-jl="' + l.id + '"></div>'
+          : f.etat === 'vide' ? '<p class="m-aide">Aucun échange depuis l\'arrivée du lead.</p>'
+          : f.etat === 'err' ? '<p class="m-aide">Journal indisponible pour le moment.</p>'
+          : '<p class="m-aide">Lecture des échanges…</p>')
         + '</div>';
     }
     function carteDemande(l) {
@@ -1089,6 +1120,7 @@
     // 08/12 : « À savoir » et le journal sont demandés dès le survol de la ligne :
     // à l'ouverture de la fiche, ils sont souvent déjà là.
     function precharger(l) {
+      if (l && L().indexOf(l) !== -1) chargerFil(l);
       if (l && l.autres) l.autres.forEach(function (a) { precharger(a); });
       if (l && !M.cx[l.id]) {
         M.cx[l.id] = null;
@@ -1227,7 +1259,7 @@
       S.modale = null; S.menu = false;
       if (!garderFiche) S.fiche = null;
       if (msg) toast(msg);
-      var id = S.fiche; if (id) { delete M.cx[id]; delete M.msg[id]; }
+      var id = S.fiche; if (id) { delete M.cx[id]; delete M.msg[id]; if (M.fil) delete M.fil[id]; }
       return rafraichir().then(function () { if (S.fiche && !trouve(S.fiche)) S.fiche = null; if (S.fiche) ouvrirFiche(S.fiche); render(); });
     }
     function echec(e) { if (S.modale) { S.modale.envoi = false; S.modale.err = messageErreur(e); render(); } else toast(messageErreur(e), true); }
@@ -1341,6 +1373,7 @@
       else if (S.vue === 'direction') root.innerHTML = '<div class="shell shell--plein"><main class="page">' + corps() + '</main></div>' + modale();
       else root.innerHTML = '<div class="shell"><div class="colg">' + files() + '</div><main class="page">' + corps() + '</main></div>' + panneau() + modale();
       if (focusQ) { var q = root.querySelector('#' + focusQ); if (q) { q.focus(); try { q.setSelectionRange(pos, pos); } catch (e) {} } }
+      root.querySelectorAll('[data-jl]').forEach(function (ph) { var f = (M.fil || {})[ph.getAttribute('data-jl')]; if (f && f.el) ph.appendChild(f.el); });
       var pan = root.querySelector('.od-panneau'), voile = root.querySelector('.voile');
       if (pan) {
         pan.style.visibility = 'hidden'; if (voile) voile.style.visibility = 'hidden';
