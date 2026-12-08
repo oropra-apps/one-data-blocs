@@ -484,7 +484,7 @@
       ['nouveaux', 'Nouveaux', nouveau],
       ['relancer', 'À relancer', relance],
       ['a-rappeler', 'À rappeler', function (l) { return aRappeler(l); }],
-      ['rdv', 'Rendez-vous', function (l) { return l.st === 'rdv'; }],
+      ['rdv', 'Rendez-vous', function (l) { return l.st === 'rdv' && !l.aSolder; }],
       ['retard', 'En retard', retard],
       ['a-solder', 'À solder', aSolder],
       ['gagne', 'Gagné', function (l) { return l.st === 'gagne'; }],
@@ -714,7 +714,7 @@
         if (nouveau(l)) v.nouveaux++;
         if (relance(l)) v.relances++;
         if (aRappeler(l)) v.rappels++;
-        if (l.st === 'rdv') v.rdv++;
+        if (l.st === 'rdv' && !l.aSolder) v.rdv++;
         if (retard(l)) v.retard++;
         if (l.st === 'gagne') v.gagnes++;
         if (l.st === 'perdu') v.perdus++;
