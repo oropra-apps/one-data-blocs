@@ -2614,7 +2614,7 @@ OD.define('performances', {
         + '<span class="odp-seg"><button type="button" class="' + (k === 'tout' ? 'on' : '') + '" data-' + pre + '-odp="tout" title="Du 1er janvier 2023 à aujourd\'hui">Depuis 2023</button></span>'
         + '<span class="odp-nav"><button type="button" class="odp-m" data-' + pre + '-odp-mois="-1" aria-label="Mois précédent" title="Mois précédent"><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M10 3 5 8l5 5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>'
         + (dateHtml || '')
-        + '<button type="button" class="odp-m" data-' + pre + '-odp-mois="1" aria-label="Mois suivant" title="Mois suivant"' + (String(du || '').slice(0, 7) >= auj().slice(0, 7) ? ' disabled' : '') + '><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="m6 3 5 5-5 5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></button></span>'
+        + '<button type="button" class="odp-m" data-' + pre + '-odp-mois="1" aria-label="Mois suivant" title="Mois suivant"' + (String(au || du || '').slice(0, 7) >= auj().slice(0, 7) ? ' disabled' : '') + '><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="m6 3 5 5-5 5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></button></span>'
         + '</span>';
     }
     // lier(host, préfixe, () => [du, au] courant, (du, au) => appliquer)
@@ -2630,8 +2630,11 @@ OD.define('performances', {
         appliquer(b[0], b[1]);
       });
       host.querySelectorAll('[data-' + pre + '-odp-mois]').forEach(x => x.addEventListener('click', () => {
-        const [du] = courant(); const base = du ? new Date(String(du).slice(0, 10) + 'T12:00:00') : new Date();
-        const d0 = new Date(base.getFullYear(), base.getMonth() + Number(x.getAttribute('data-' + pre + '-odp-mois')), 1, 12);
+        // ‹ : le mois avant le début de la période ; › : le mois après sa fin.
+        const [du, au] = courant(), sens = Number(x.getAttribute('data-' + pre + '-odp-mois'));
+        const ref = sens > 0 ? (au || du) : du;
+        const base = ref ? new Date(String(ref).slice(0, 10) + 'T12:00:00') : new Date();
+        const d0 = new Date(base.getFullYear(), base.getMonth() + sens, 1, 12);
         if (ymd(d0) > auj()) return;
         appliquer(ymd(d0), plafond(ymd(new Date(d0.getFullYear(), d0.getMonth() + 1, 0, 12))));
       }));
@@ -4091,34 +4094,13 @@ OD.define('performances', {
       F.du = ymdF(d); const f = new Date(d.getFullYear(), d.getMonth() + 1, 0, 12); F.au = ymdF(f > n ? n : f);
     }
     function moisVf() { const L = moisDe(F.du, F.au); return L[L.length - 1]; }
-    function fusionVf(list) {
-      const der = list[list.length - 1] || {}, L = new Map(), O = new Map(), S = new Map();
-      const M = ['nb_m', 'easy_m', 'credit_m', 'tis_m'], A = ['nb_a', 'easy_a', 'credit_a', 'tis_a'];
-      list.forEach((d, i) => {
-        const dernier = i === list.length - 1;
-        (d.lignes || []).forEach(l => {
-          const k = l.id_site + '|' + l.vendeur;
-          const o = L.get(k) || Object.assign({}, l, { nb_m: 0, easy_m: 0, credit_m: 0, tis_m: 0, nb_a: 0, easy_a: 0, credit_a: 0, tis_a: 0 });
-          M.forEach(x => { o[x] += Number(l[x] || 0); });
-          if (dernier) A.forEach(x => { o[x] = Number(l[x] || 0); });
-          L.set(k, o);
-        });
-        (d.objectifs || []).forEach(x => {
-          const o = O.get(String(x.id_site)) || Object.assign({}, x, { obj_m: 0, obj_a: 0, obj_an: 0 });
-          o.obj_m += Number(x.obj_m || 0);
-          if (dernier) { o.obj_a = Number(x.obj_a || 0); o.obj_an = Number(x.obj_an || 0); }
-          O.set(String(x.id_site), o);
-        });
-        (d.sites || []).forEach(x => S.set(String(x.id_site), x));
-      });
-      return Object.assign({}, der, { lignes: [...L.values()], objectifs: [...O.values()], sites: [...S.values()] });
-    }
     async function chargerVoFact(t) {
       try {
-        const res = await parMois(moisDe(F.du, F.au), ([aa, mm]) => sb.rpc('perf_facturation_vo', { p_annee: aa, p_mois: mm, p_regle: F.regle }));
+        // Un seul appel pour toute la période (perf_facturation_vo_periode).
+        const r = await sb.rpc('perf_facturation_vo_periode', { p_deb: F.du.slice(0, 8) + '01', p_fin: F.au, p_regle: F.regle });
         if (t !== jeton) return;
-        const ko = res.find(r => r.error); if (ko) throw ko.error;
-        dataVf = fusionVf(res.map(r => r.data || {})); chargeVf = true; erreurVf = null;
+        if (r.error) throw r.error;
+        dataVf = r.data || {}; chargeVf = true; erreurVf = null;
         const T = totVf(null);
         compteurs.vo_fact = T.nb_m.toLocaleString('fr-FR') + ' VH en ' + libPer(F.du, F.au) + (T.obj_m ? ' · ' + Math.round(100 * T.nb_m / T.obj_m) + ' % de l\'objectif' : '');
       } catch (x) { if (t !== jeton) return; erreurVf = (x && x.message) || String(x); chargeVf = true; }
