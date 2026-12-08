@@ -1050,6 +1050,8 @@
     function journal(l) {
       var cx = M.cx[l.id];
       var evs = cx ? filClient(cx) : [], ms = M.msg[l.id];
+      // Étapes des autres demandes regroupées sur cette ligne (dont la demande initiale)
+      (l.autres || []).forEach(function (a) { var cxa = M.cx[a.id]; if (cx && cxa) evs = evs.concat(filClient(cxa).filter(function (e) { return e.k === 'od' || e.k === 'bacs' || e.k === 'vroom'; })); });
       if (cx && Array.isArray(ms)) {
         // Les échanges détaillés remplacent les lignes « Appel » / « Message » du fil.
         evs = evs.filter(function (e) { return e.k !== 'appel' && e.k !== 'msg'; })
@@ -1195,6 +1197,7 @@
     // 08/12 : « À savoir » et le journal sont demandés dès le survol de la ligne :
     // à l'ouverture de la fiche, ils sont souvent déjà là.
     function precharger(l) {
+      if (l && l.autres) l.autres.forEach(function (a) { precharger(a); });
       if (l && !M.cx[l.id]) {
         M.cx[l.id] = null;
         M.cxEnCours = M.cxEnCours || {};
