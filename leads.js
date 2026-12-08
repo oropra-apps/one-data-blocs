@@ -1203,7 +1203,7 @@
         M.cxEnCours = M.cxEnCours || {};
         if (M.cxEnCours[l.id]) return;
         M.cxEnCours[l.id] = 1;
-        rpc('poste_lead_contexte', { p_id_lead: Number(l.id), p_id_site: null }).then(function (cx) { M.cx[l.id] = cx || {}; if (S.fiche === l.id) render(); })
+        rpc('poste_lead_contexte', { p_id_lead: Number(l.id), p_id_site: null }).then(function (cx) { M.cx[l.id] = cx || {}; if (S.fiche) render(); })
           .catch(function () { M.cx[l.id] = { fil: [] }; if (S.fiche === l.id) render(); })
           .then(function () { delete M.cxEnCours[l.id]; });
       }
