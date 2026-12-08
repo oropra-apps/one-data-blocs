@@ -1,5 +1,16 @@
 // ============================================================================
-//  TOP NAV — module One Data (OD.define)  v52 — DÉPÔT D'UN EXPORT DMS
+//  TOP NAV — module One Data (OD.define)  v53 — CHARGEMENT SANS SECOUSSES
+//  v53 (08/12/2026) : la page ne « tremble » plus pendant le chargement
+//    (mesures faites sur l'accueil Team Colin) :
+//    · la barre de défilement prend sa place dès le départ (scrollbar-gutter) :
+//      plus de saut de 15 px vers la gauche quand elle apparaît ;
+//    · la sous-barre (fiche client, recherche, site) a une hauteur fixe : elle
+//      oscillait entre 114 et 116 px à chaque montage de la recherche ;
+//    · la nav n'est plus reconstruite quand rien n'a changé (elle l'était 3 fois
+//      au chargement, avec démontage / remontage de la recherche) ;
+//    · le bandeau de l'accueil (#dash-root .drail) ne passe plus sur deux
+//      lignes le temps que le périmètre arrive (il perdait 40 px ensuite).
+//      Règle posée ici : la source du tableau de bord v65 n'est pas au dépôt.
 //  v52 (03/12/2026) : croix de fermeture des fenêtres (Mon compte, dépôt)
 //    centrée dans son bouton ; textes des boutons centrés (la feuille de
 //    style de l'hôte alignait les boutons à gauche).
@@ -198,7 +209,7 @@ OD.define('topnav', {
   const wwLib = window.wwLib;
   const doc = __anchor.ownerDocument || wwLib.getFrontDocument();
   const ROOT_ID = 'nav-root';
-  const NAV_VER = 52; // <- numéro de version (témoin de chargement)
+  const NAV_VER = 53; // <- numéro de version (témoin de chargement)
 
   // ------------------------------------------------------------- favicon
   // Posée une fois par chargement de l'app ; les balises existantes (icônes
@@ -566,7 +577,10 @@ OD.define('topnav', {
 /* v41 : champ de recherche, centré entre le client et le site. L'emplacement
    prend toute la place libre ; le champ lui-même est borné à 520 px par le
    module. Vide (module absent), il ne prend aucune place visible. */
-.od-rech-slot{flex:1 1 auto;min-width:0;display:flex;justify-content:center;padding:0 16px}
+.od-rech-slot{flex:1 1 auto;min-width:0;display:flex;justify-content:center;padding:0 16px;min-height:36px}
+.od-sub-inner{box-sizing:border-box;min-height:52px}
+html{scrollbar-gutter:stable}
+@media (min-width:1100px){#dash-root .drail{flex-wrap:nowrap}#dash-root .drail>*{flex-shrink:0}#dash-root .drail .dperim-w{flex:0 1 auto;min-width:0}#dash-root .drail .dperim-btn{max-width:100%;min-width:0}#dash-root .drail .dperim-btn .cn{overflow:hidden;text-overflow:ellipsis;min-width:0}}
 .od-rech-slot:empty,.od-rech-slot>#od-recherche:empty{padding:0}
 .od-rech-slot+.od-site{margin-left:0}
 .od-site>button{display:inline-flex;align-items:center;gap:7px;background:#fff;border:1px solid #d6e2f2;cursor:pointer;font:inherit;font-size:13px;font-weight:600;color:#2a5ea9;padding:7px 11px;border-radius:9px}
@@ -699,7 +713,7 @@ OD.define('topnav', {
         (it.acces ? ' data-acces="' + it.acces + '" style="display:none"' : '') + '>' + esc(it.t) + extra + '</a>';
     });
 
-    r.innerHTML = STYLE +
+    var __navHtml = STYLE +
       '<div class="od-nav">' +
         '<div class="od-bar"><div class="od-bar-inner">' +
           '<div class="od-logo" data-page="' + (__appels ? P.client : P.accueil) + '">' + (LOGO_URL ? '<img class="od-logo-img" src="' + LOGO_URL + '" alt="Oropra">' : 'Oropra') + '</div>' +
@@ -741,6 +755,11 @@ OD.define('topnav', {
         '</div></div>' +
       '</div>';
 
+    // v53 : rien n'a changé depuis le dernier rendu -> on ne touche pas au DOM
+    // (reconstruire démonte la recherche et l'historique, et fait sauter la page).
+    if (r.__odNavHtml === __navHtml && r.querySelector('#onedata-nav-css')) { r.setAttribute('data-nav-ver', String(NAV_VER)); return; }
+    r.__odNavHtml = __navHtml;
+    r.innerHTML = __navHtml;
     bind();
     r.setAttribute('data-nav-ver', String(NAV_VER));
     // v38 : le préparateur n'a que la page d'accueil.
