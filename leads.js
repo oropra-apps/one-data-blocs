@@ -1066,17 +1066,26 @@
     function ouvrirFiche(id) {
       S.fiche = String(id); S.mtab = 'lead'; S.tout = false; S.menu = false;
       try { window.scrollTo(0, 0); } catch (e) {}
-      var l = trouve(id);
+      precharger(trouve(id));
+      S.ouv = {};
+    }
+    // 08/12 : « À savoir » et le journal sont demandés dès le survol de la ligne :
+    // à l'ouverture de la fiche, ils sont souvent déjà là.
+    function precharger(l) {
       if (l && !M.cx[l.id]) {
+        M.cx[l.id] = null;
+        M.cxEnCours = M.cxEnCours || {};
+        if (M.cxEnCours[l.id]) return;
+        M.cxEnCours[l.id] = 1;
         rpc('poste_lead_contexte', { p_id_lead: Number(l.id), p_id_site: null }).then(function (cx) { M.cx[l.id] = cx || {}; if (S.fiche === l.id) render(); })
-          .catch(function () { M.cx[l.id] = { fil: [] }; if (S.fiche === l.id) render(); });
+          .catch(function () { M.cx[l.id] = { fil: [] }; if (S.fiche === l.id) render(); })
+          .then(function () { delete M.cxEnCours[l.id]; });
       }
       if (l && !M.msg[l.id]) {
         M.msg[l.id] = 'charge';
         rpc('leads_v2_messages', { p_id_lead: Number(l.id) }).then(function (r) { M.msg[l.id] = Array.isArray(r) ? r : []; if (S.fiche === l.id) render(); })
           .catch(function () { M.msg[l.id] = null; });
       }
-      S.ouv = {};
     }
 
     // ── Fenêtres ─────────────────────────────────────────────────────────────
@@ -1448,6 +1457,13 @@
     });
     root.addEventListener('keydown', function (e) {
       if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('[role="button"][data-a]')) { e.preventDefault(); e.target.click(); }
+    });
+    var survol = null;
+    root.addEventListener('pointerover', function (e) {
+      var r = e.target.closest && e.target.closest('.od-ligne[data-a="fiche"], .od-carte-lead[data-a="fiche"]');
+      if (!r || S.fiche) return;
+      clearTimeout(survol);
+      survol = setTimeout(function () { precharger(trouve(r.getAttribute('data-v'))); }, 150);
     });
     root.addEventListener('input', function (e) {
       if (e.target.id === 'q') { S.q = e.target.value; render(); }
