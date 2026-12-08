@@ -1,5 +1,9 @@
 // ============================================================================
-//  TOP NAV — module One Data (OD.define)  v54 — CHARGEMENT SANS SECOUSSES
+//  TOP NAV — module One Data (OD.define)  v55 — CHARGEMENT SANS SECOUSSES
+//  v55 (08/12/2026) : au premier affichage de la session, les titres du menu
+//    n'apparaissent qu'une fois leurs pastilles arrivées (vers 1,8 s après
+//    l'ouverture de la page) : ils
+//    glissaient de 10 à 20 px à chaque pastille (Leads, Campagnes, Delco).
 //  v54 (08/12/2026) : la recherche et les titres ne font plus d'aller-retour
 //    au chargement (mesuré sur l'accueil Team Colin) :
 //    · la nav n'est plus reconstruite quand rien n'a changé : la reconstruction
@@ -210,7 +214,7 @@ OD.define('topnav', {
   const wwLib = window.wwLib;
   const doc = __anchor.ownerDocument || wwLib.getFrontDocument();
   const ROOT_ID = 'nav-root';
-  const NAV_VER = 54; // <- numéro de version (témoin de chargement)
+  const NAV_VER = 55; // <- numéro de version (témoin de chargement)
 
   // ------------------------------------------------------------- favicon
   // Posée une fois par chargement de l'app ; les balises existantes (icônes
@@ -498,7 +502,8 @@ OD.define('topnav', {
 .od-bar-inner{display:flex;align-items:center;gap:8px;padding:9px var(--od-gutter);position:relative;max-width:var(--od-maxw);margin:0 auto}
 .od-logo{display:flex;align-items:center;gap:8px;cursor:pointer;flex:0 0 auto;margin-right:14px;font-weight:800;font-size:21px;color:#1F4A85;letter-spacing:-.5px}
 .od-logo-img{height:44px;width:auto;max-width:min(190px,46vw);object-fit:contain;display:block}
-.od-menus{display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:6px;flex:1 1 auto;min-width:0}
+.od-menus{display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:6px;flex:1 1 auto;min-width:0;transition:opacity .2s}
+.od-menus.od-menus--att{opacity:0}
 .od-m{position:relative}
 .od-m>button{display:flex;align-items:center;gap:6px;background:none;border:none;cursor:pointer;font:inherit;font-size:14px;font-weight:600;color:#1F4A85;padding:10px 18px;border-radius:9px;transition:background .15s,color .15s;white-space:nowrap}
 .od-m>button:hover{background:#f2f6fc;color:#2a5ea9}
@@ -713,12 +718,16 @@ OD.define('topnav', {
         (it.acces ? ' data-acces="' + it.acces + '" style="display:none"' : '') + '>' + esc(it.t) + extra + '</a>';
     });
 
+    // v55 : rendu dans les 2,5 premières secondes de la page = pastilles pas encore arrivées
+    var __navTot = (typeof performance !== 'undefined' && performance.now() < 2500);
     var __navHtml = STYLE +
       '<div class="od-nav">' +
         '<div class="od-bar"><div class="od-bar-inner">' +
           '<div class="od-logo" data-page="' + (__appels ? P.client : P.accueil) + '">' + (LOGO_URL ? '<img class="od-logo-img" src="' + LOGO_URL + '" alt="Oropra">' : 'Oropra') + '</div>' +
           '<button class="od-burger" data-burger>' + I.burger + '</button>' +
-          '<div class="od-menus">' + menusHtml +
+          // v55 : au tout premier affichage de la session, les titres attendent leurs pastilles
+          // (Leads, Delco…) avant d'apparaître, au lieu de glisser à chaque pastille qui arrive.
+          '<div class="od-menus' + (__navTot ? ' od-menus--att' : '') + '">' + menusHtml +
             (__appels ? '<div id="od-lead-appel" data-od-module="lead-appel"></div>' : '') +
             // Delco réservé à l'encadrement et aux fonctions support (07/10/2026) :
             // pas de lien pour les vendeurs (4) ni les secrétaires (9). La base
@@ -760,6 +769,8 @@ OD.define('topnav', {
     if (r.__odNavHtml === __navHtml && r.querySelector('#onedata-nav-css')) { r.setAttribute('data-nav-ver', String(NAV_VER)); return; }
     r.__odNavHtml = __navHtml;
     r.innerHTML = __navHtml;
+    if (__navTot) setTimeout(function () { try { var mm = root() && root().querySelector('.od-menus--att'); if (mm) mm.classList.remove('od-menus--att'); } catch (e) {} },
+                             Math.max(150, 1800 - performance.now()));
     bind();
     r.setAttribute('data-nav-ver', String(NAV_VER));
     // v38 : le préparateur n'a que la page d'accueil.
