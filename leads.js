@@ -1066,9 +1066,9 @@
       // regroupées) est affiché ; seul l'historique antérieur attend « Voir tout ».
       var debut = [l].concat(l.autres || []).reduce(function (m, x) { return x.cree && (!m || x.cree < m) ? x.cree : m; }, null);
       var depuis = debut ? new Date(debut.getTime() - 3600000) : null;
-      var recents = depuis ? passe.filter(function (e) { return dt(e.le) >= depuis; }) : passe.slice(0, 10);
-      if (recents.length < 5) recents = passe.slice(0, Math.max(5, recents.length));
-      var vis = S.tout ? passe : recents;
+      // Le journal commence au lead initial : rien d'antérieur (atelier, anciennes affaires…).
+      var vis = depuis ? passe.filter(function (e) { return dt(e.le) >= depuis; }) : passe;
+      avenir = avenir.filter(function (e) { return e.k !== 'atelier' && e.k !== 'affaire'; });
       var fil = function (arr, prefixe) {
         var h = '', jour = '';
         arr.forEach(function (e) {
@@ -1082,7 +1082,7 @@
         + '<div class="od-journal__prochain">' + ico(l.st === 'rdv' ? 'rdv' : 'rappel') + esc(prochain(l)) + '</div>'
         + (!cx ? '<p class="m-aide">Lecture du dossier…</p>' : !evs.length ? '<p class="m-aide">Rien d\'autre que cette demande.</p>'
           : '<div class="ct-hote">' + fil(avenir, 'À venir · ') + fil(vis) + '</div>'
-          + (passe.length > recents.length ? '<button type="button" class="od-btn od-btn--discret" data-a="tout">' + (S.tout ? 'Masquer l\'historique d\'avant ce lead' : 'Voir l\'historique d\'avant ce lead (' + (passe.length - recents.length) + ')') + '</button>' : ''))
+          )
         + '</div>';
     }
     function carteDemande(l) {
