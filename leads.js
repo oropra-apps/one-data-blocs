@@ -1130,7 +1130,7 @@
       return '<div class="od-menu" role="menu">'
         + (l.tel ? '<button type="button" class="od-menu__item" role="menuitem" data-a="canal" data-v="sms">' + ico('sms') + 'Envoyer un SMS</button>' : '')
         + '<button type="button" class="od-menu__item" role="menuitem" data-a="modale" data-v="passer">' + ico('transfert') + 'Passer la main</button>'
-        + (pre ? '<button type="button" class="od-menu__item" role="menuitem" data-a="modale" data-v="pool">' + ico('pool') + 'Rendre au Pool</button>' : '')
+        + (pre ? '<button type="button" class="od-menu__item" role="menuitem" data-a="modale" data-v="pool">' + ico('pool') + (l.source === 'campagne' ? 'Rendre à la campagne' : 'Rendre au Pool') + '</button>' : '')
         + '<div class="od-menu__sep"></div>'
         + (clore ? '<button type="button" class="od-menu__item od-menu__item--perte" role="menuitem" data-a="modale" data-v="perdu">' + ico('perdu') + 'Clôturer : perdu</button>'
           : '<button type="button" class="od-menu__item" role="menuitem" data-a="fiche-client">' + ico('perdu') + 'Clôturer depuis la fiche client</button>')
@@ -1242,8 +1242,11 @@
         h = '<div class="od-puces m-puces">' + PERDU.map(function (c, i) { return puce('choix', i, m.c) + esc(c[1]) + '</button>'; }).join('') + '</div>'
           + lab('Commentaire') + '<textarea id="note" class="od-input" placeholder="Facultatif">' + esc(m.note || '') + '</textarea>' + pied('Clôturer', m.c != null);
       } else if (m.type === 'pool') {
-        titre = 'Rendre au Pool'; p = 'Le lead retourne dans le Pool : le premier collègue disponible le prend. Le journal le suit.';
-        h = lab('Pourquoi') + '<div class="od-puces m-puces">' + POOL.map(function (c, i) { return puce('choix', i, m.c) + esc(c) + '</button>'; }).join('') + '</div>' + pied('Rendre au Pool', m.c != null);
+        // 08/12 : un lead né d'une campagne retourne dans sa campagne, pas dans le Pool
+        var camp = l && l.source === 'campagne';
+        titre = camp ? 'Rendre à la campagne' : 'Rendre au Pool';
+        p = camp ? 'Le client retourne dans la campagne : un collègue pourra le prendre. Il quitte vos leads.' : 'Le lead retourne dans le Pool : le premier collègue disponible le prend. Le journal le suit.';
+        h = lab('Pourquoi') + '<div class="od-puces m-puces">' + POOL.map(function (c, i) { return puce('choix', i, m.c) + esc(c) + '</button>'; }).join('') + '</div>' + pied(titre, m.c != null);
       } else if (m.type === 'passer') {
         titre = 'Passer la main'; p = l.client + ' · un collègue, un motif et une note de contexte. Le collègue est prévenu.';
         var cs = (m.ctx && m.ctx.collegues) || null;
@@ -1349,7 +1352,7 @@
       }
       if (m.type === 'pool') {
         return idsDe(l).reduce(function (pr, id) { return pr.then(function () { return rpc('poste_rendre', { p_id_lead: Number(id), p_motif: POOL[m.c] }).then(function (r) { if (r && r.ok === false) throw new Error(r.motif || 'Refusé'); }); }); }, Promise.resolve())
-          .then(function () { return apres(l.client + ' est rendu au Pool'); }).catch(echec);
+          .then(function () { return apres(l.client + (l.source === 'campagne' ? ' est rendu à la campagne' : ' est rendu au Pool')); }).catch(echec);
       }
       if (m.type === 'passer') {
         var c = m.ctx || {};
