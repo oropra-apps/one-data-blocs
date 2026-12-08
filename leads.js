@@ -877,17 +877,27 @@
 
     // ── Fiche ────────────────────────────────────────────────────────────────
     var FIL_K = { bacs: '#acc5e4', vroom: '#2a5ea9', od: '#7a9cc4', appel: '#60AEDF', msg: '#F5A623', rdv: '#E05252', atelier: '#fac055', affaire: '#085041' };
-    var FIL_T = { bacs: 'BACS', vroom: 'Vroom Team', od: 'One Data', appel: 'Appel', msg: 'Message', rdv: 'Rendez-vous', atelier: 'Atelier', affaire: 'Affaire' };
+    var FIL_T = { bacs: 'BACS', vroom: 'Vroom Team', od: 'Suivi du lead', appel: 'Appel', msg: 'Message', rdv: 'Rendez-vous', atelier: 'Atelier', affaire: 'Affaire' };
     var ODLIB = { attribue: 'attribué', contacte: 'contacté', perdu: 'perdu', converti: 'converti en client', rejete: 'écarté' };
     function filClient(cx) {
+      var vusOd = {};
       return (cx.fil || []).filter(function (e) {
         if (e.k !== 'od') return true;
+        if (e.__od !== undefined) return e.__od;   // déjà traité (filClient est rappelé à chaque rendu)
+        e.__od = garderOd(e);
+        return e.__od;
+      });
+      function garderOd(e) {
         var m = /One Data : (\S+) → (\S+)(?: · (.*))?$/.exec(e.quoi || ''); if (!m) return true;
         if (m[2] === 'recu' && m[1] === '?') { e.quoi = 'Lead reçu'; return true; }
-        if (m[1] === m[2] || !ODLIB[m[2]] || m[3] === 'bacs' || m[3] === 'hors_perimetre' || m[3] === 'plateau') return false;
-        e.quoi = 'Lead ' + ODLIB[m[2]] + (m[3] && !/^(joint|prise)$/.test(m[3]) ? ' · ' + m[3].replace(/_/g, ' ') : '');
+        // 08/12 : « contacté » retiré (l'appel ou le message est déjà dans le journal, et la
+        // détection automatique de contact l'écrivait en double) ; une seule ligne par étape.
+        if (m[1] === m[2] || !ODLIB[m[2]] || m[2] === 'contacte' || m[3] === 'bacs' || m[3] === 'hors_perimetre' || m[3] === 'plateau') return false;
+        var cleOd = m[2] + '|' + String(e.le || '').slice(0, 16); if (vusOd[cleOd]) return false; vusOd[cleOd] = 1;
+        e.quoi = m[2] === 'attribue' ? (m[3] === 'prise' ? 'Lead pris en charge' : 'Lead attribué')
+          : 'Lead ' + ODLIB[m[2]] + (m[3] && !/^(joint|prise)$/.test(m[3]) ? ' · ' + m[3].replace(/_/g, ' ') : '');
         return true;
-      });
+      }
     }
     function prochain(l) {
       if (!ouvert(l)) return 'Lead clos' + (l.closLe ? ' le ' + jm(l.closLe) : '');
