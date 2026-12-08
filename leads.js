@@ -963,6 +963,7 @@
       });
       // Vroom Team : seules la qualification et la transmission restent
       evs = evs.filter(function (e) {
+        if (e.k === 'atelier' || e.k === 'affaire') return false;   // pas d'atelier ni d'affaires dans le journal du lead
         if (e.k === 'vroom') return /qualifi/i.test(e.quoi || '');
         if ((e.k === 'bacs' || e.k === 'od') && /vroom/i.test(e.par || '')) return false;
         return true;
