@@ -921,6 +921,7 @@
       return (cx.fil || []).filter(function (e) {
         if (e.k !== 'od') return true;
         var m = /One Data : (\S+) → (\S+)(?: · (.*))?$/.exec(e.quoi || ''); if (!m) return true;
+        if (m[2] === 'recu' && m[1] === '?') { e.quoi = 'Lead reçu'; return true; }
         if (m[1] === m[2] || !ODLIB[m[2]] || m[3] === 'bacs' || m[3] === 'hors_perimetre' || m[3] === 'plateau') return false;
         e.quoi = 'Lead ' + ODLIB[m[2]] + (m[3] && !/^(joint|prise)$/.test(m[3]) ? ' · ' + m[3].replace(/_/g, ' ') : '');
         return true;
@@ -1051,7 +1052,8 @@
       var cx = M.cx[l.id];
       var evs = cx ? filClient(cx) : [], ms = M.msg[l.id];
       // Étapes des autres demandes regroupées sur cette ligne (dont la demande initiale)
-      (l.autres || []).forEach(function (a) { var cxa = M.cx[a.id]; if (cx && cxa) evs = evs.concat(filClient(cxa).filter(function (e) { return e.k === 'od' || e.k === 'bacs' || e.k === 'vroom'; })); });
+      evs.forEach(function (e) { if (e.quoi === 'Lead reçu') e.quoi = 'Lead reçu · ' + l.origine; });
+      (l.autres || []).forEach(function (a) { var cxa = M.cx[a.id]; if (cx && cxa) evs = evs.concat(filClient(cxa).filter(function (e) { return e.k === 'od' || e.k === 'bacs' || e.k === 'vroom'; }).map(function (e) { if (e.quoi === 'Lead reçu') e.quoi = 'Lead reçu · ' + a.origine; return e; })); });
       if (cx && Array.isArray(ms)) {
         // Les échanges détaillés remplacent les lignes « Appel » / « Message » du fil.
         evs = evs.filter(function (e) { return e.k !== 'appel' && e.k !== 'msg'; })
