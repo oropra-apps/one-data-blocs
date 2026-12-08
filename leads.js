@@ -734,9 +734,12 @@
         return '<tr class="eq-l' + (sel ? ' eq-l--sel' : '') + (tous ? ' eq-l--tous' : '') + '" data-a="vend" data-v="' + (tous ? '' : esc(v.id)) + '" tabindex="0" role="button" aria-pressed="' + sel + '">'
           + '<th scope="row" title="' + esc(tous ? 'Toute l\'équipe' : v.nom) + '">' + esc(tous ? 'Toute l\'équipe' : v.nom) + (!tous && v.id === String(M.moi) ? ' <small>(vous)</small>' : '') + '</th>'
           + '<td>' + nb(v.ouverts, 'ouverts', vid) + '</td><td>' + nb(v.nouveaux, 'nouveaux', vid) + '</td><td>' + nb(v.rappels, 'a-rappeler', vid) + '</td><td>' + nb(v.rdv, 'rdv', vid) + '</td>'
-          + '<td>' + nb(v.retard, 'retard', vid) + '</td>' + (T.solder ? '<td>' + nb(v.solder, 'a-solder', vid) + '</td>' : '') + '</tr>';
+          + '<td>' + nb(v.retard, 'retard', vid) + '</td>' + (T.solder ? '<td>' + nb(v.solder, 'a-solder', vid) + '</td>' : '')
+          // 08/12 (ticket #54) : « Prévenir » repris de l'écran actuel (En souffrance) :
+          // le vendeur reçoit notification, e-mail du chef et alerte téléphone pour ses leads en retard.
+          + (M.chef ? '<td>' + (!tous && v.retard && v.id !== '?' && v.id !== String(M.moi) ? '<button type="button" class="od-btn od-btn--second" data-a="prevenir" data-v="' + esc(v.id) + '" title="Envoyer à ' + esc(v.nom) + ' la liste de ses leads en retard (notification, e-mail, téléphone)">Prévenir</button>' : '') + '</td>' : '') + '</tr>';
       };
-      return '<div class="od-carte eq"><div class="eq-defil"><table class="eq-t"><thead><tr><th scope="col">Vendeur</th><th scope="col">Tous</th><th scope="col">Nouveaux</th><th scope="col">À rappeler</th><th scope="col">Rendez-vous</th><th scope="col">En retard</th>' + (T.solder ? '<th scope="col">À solder</th>' : '') + '</tr></thead><tbody>'
+      return '<div class="od-carte eq"><div class="eq-defil"><table class="eq-t"><thead><tr><th scope="col">Vendeur</th><th scope="col">Tous</th><th scope="col">Nouveaux</th><th scope="col">À rappeler</th><th scope="col">Rendez-vous</th><th scope="col">En retard</th>' + (T.solder ? '<th scope="col">À solder</th>' : '') + (M.chef ? '<th scope="col" aria-label="Prévenir"></th>' : '') + '</tr></thead><tbody>'
         + ligneE(T, true) + V.map(function (v) { return ligneE(v, false); }).join('') + '</tbody></table></div>'
         + '<p class="eq-aide">Cliquez un vendeur pour ne voir que ses leads, ou un chiffre pour voir ces leads-là. Vous pouvez relancer, clôturer ou réattribuer les leads de l\'équipe. Les leads gagnés et perdus sont dans l\'onglet Historique, et les taux de transformation dans Performances.</p></div>';
     }
@@ -1513,6 +1516,27 @@
           var nid = r && (r.id_lead || (src === 'pool' ? id : null));
           return apres(src === 'camp' ? 'Client à vous : premier appel dans l\'heure (sinon il retourne dans la campagne)' : 'Lead à vous : premier appel dans l\'heure', false).then(function () { if (nid && trouve(nid)) { ouvrirFiche(nid); render(); } });
         }).catch(function (er) { toast(messageErreur(er), true); rafraichir(); });
+        return;
+      }
+      else if (a === 'prevenir') {
+        e.stopPropagation();
+        var pids = []; M.E.forEach(function (x) { if (x.idUser === v && retard(x)) pids = pids.concat(idsDe(x)); });
+        if (!pids.length) return;
+        el.disabled = true;
+        rpc('poste_prevenir_vendeur', { p_id_user: Number(v), p_ids: pids.map(Number) }).then(function (r) {
+          if (r && r.ok === false) throw new Error(r.motif || 'Impossible de prévenir ce vendeur.');
+          var mailOk = !!(r && r.email_id && r.envoi_serveur);
+          var envoi = r && r.email_id && !r.envoi_serveur
+            ? sb.functions.invoke('email-send', { body: { email_id: r.email_id } }).then(function (se) { mailOk = !se.error; }, function () { mailOk = false; })
+            : Promise.resolve();
+          return envoi.then(function () {
+            var canaux = ['notification One Data'];
+            if (mailOk) canaux.push('e-mail');
+            if (r && r.push) canaux.push('téléphone');
+            toast('Vendeur prévenu : ' + canaux.join(', '));
+            el.disabled = false;
+          });
+        }).catch(function (er) { el.disabled = false; toast(messageErreur(er), true); });
         return;
       }
       else if (a === 'attribuer') ouvrirAttribution(v);
