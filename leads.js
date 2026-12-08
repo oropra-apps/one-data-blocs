@@ -657,7 +657,7 @@
             + '<span class="ligne-file__pied">' + statut('a-prendre') + '</span></div>'; }).join('');
       } else {
         var noms = {}; M.camp.forEach(function (o) { noms[o.campagne] = (noms[o.campagne] || 0) + 1; });
-        info = Object.keys(noms).map(function (c) { return '« ' + c + ' » : ' + plural(noms[c], 'client'); }).join(' · ') + '. Classés par indice de priorité. Un client pris se traite dans l\'heure ; il apparaît dans vos relances de campagne.';
+        info = Object.keys(noms).map(function (c) { return '« ' + c + ' » : ' + plural(noms[c], 'client'); }).join(' · ') + '. Classés par indice de priorité. Un client pris arrive dans « Mes leads » : premier appel dans l\'heure, sinon il retourne dans la campagne.';
         var CF = S.cf || (S.cf = { seg: 'tous', prisme: false, q: '', mod: '', tri: 'prio' });
         var infO = function (o) { return M.campInf[o.id_rapport] || {}; };
         var modO = function (o) { var v = (infO(o).vehicules || [])[0]; return v && v.modele ? (String(v.marque || '').toUpperCase() === 'LEXUS' ? 'Lexus' : (v.marque || '')) + ' ' + v.modele : ''; };
@@ -929,7 +929,7 @@
         if (chef) { e.quoi = 'Attribué à ' + propre(e.par || 'un vendeur'); e.par = chef; }
         var cleOd = m[2] + '|' + String(e.le || '').slice(0, 16); if (vusOd[cleOd]) return false; vusOd[cleOd] = 1;
         if (chef) return true;
-        e.quoi = m[2] === 'attribue' ? (m[3] === 'prise' ? 'Pris dans le Pool' : 'Lead attribué')
+        e.quoi = m[2] === 'attribue' ? (m[3] === 'prise' ? 'Pris dans le Pool' : m[3] === 'campagne' ? 'Pris dans les campagnes' : 'Lead attribué')
           : 'Lead ' + ODLIB[m[2]] + (m[3] && !/^(joint|prise)$/.test(m[3]) ? ' · ' + m[3].replace(/_/g, ' ') : '');
         return true;
       }
@@ -1505,9 +1505,10 @@
         var q = src === 'pool' ? rpc('poste_prendre', { p_id_lead: Number(id) }) : src === 'cong' ? rpc('poste_congelateur_prendre', { p_sf: id }) : rpc('campagne_prendre', { p_id_rapport: Number(id) });
         q.then(function (r) {
           if (r && r.ok === false) throw new Error(r.motif || r.message || 'Déjà pris par un collègue');
-          S.ouvert = src === 'camp' ? 'camp' : null;
+          // 08/12 : un client de campagne pris devient un lead de « Mes leads » (premier appel dans l'heure)
+          S.ouvert = null;
           var nid = r && (r.id_lead || (src === 'pool' ? id : null));
-          return apres(src === 'camp' ? 'Client pris : il est dans vos relances de campagne' : 'Lead à vous : premier appel dans l\'heure', false).then(function () { if (nid && trouve(nid)) { ouvrirFiche(nid); render(); } });
+          return apres(src === 'camp' ? 'Client à vous : premier appel dans l\'heure (sinon il retourne dans la campagne)' : 'Lead à vous : premier appel dans l\'heure', false).then(function () { if (nid && trouve(nid)) { ouvrirFiche(nid); render(); } });
         }).catch(function (er) { toast(messageErreur(er), true); rafraichir(); });
         return;
       }

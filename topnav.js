@@ -1,16 +1,17 @@
 // ============================================================================
-//  TOP NAV — module One Data (OD.define)  v53 — CHARGEMENT SANS SECOUSSES
-//  v53 (08/12/2026) : la page ne « tremble » plus pendant le chargement
-//    (mesures faites sur l'accueil Team Colin) :
-//    · la barre de défilement prend sa place dès le départ (scrollbar-gutter) :
-//      plus de saut de 15 px vers la gauche quand elle apparaît ;
-//    · la sous-barre (fiche client, recherche, site) a une hauteur fixe : elle
-//      oscillait entre 114 et 116 px à chaque montage de la recherche ;
-//    · la nav n'est plus reconstruite quand rien n'a changé (elle l'était 3 fois
-//      au chargement, avec démontage / remontage de la recherche) ;
-//    · le bandeau de l'accueil (#dash-root .drail) ne passe plus sur deux
-//      lignes le temps que le périmètre arrive (il perdait 40 px ensuite).
-//      Règle posée ici : la source du tableau de bord v65 n'est pas au dépôt.
+//  TOP NAV — module One Data (OD.define)  v54 — CHARGEMENT SANS SECOUSSES
+//  v54 (08/12/2026) : la recherche et les titres ne font plus d'aller-retour
+//    au chargement (mesuré sur l'accueil Team Colin) :
+//    · la nav n'est plus reconstruite quand rien n'a changé : la reconstruction
+//      vers 1,5 s démontait la recherche et l'historique des clients, la
+//      recherche sautait de 245 px puis revenait, et la pastille Delco
+//      disparaissait / réapparaissait (les titres du menu bougeaient avec) ;
+//    · le bloc « dernier client consulté + historique » et le bouton du site
+//      ont une largeur fixe : leur contenu qui arrive ne pousse plus la
+//      recherche (elle bougeait à chaque nom chargé) ;
+//    · la sous-barre a une hauteur fixe (elle oscillait entre 114 et 116 px).
+//  v53 (essai du 08/12, retiré) : place de la barre de défilement réservée et
+//    bandeau de l'accueil sur une ligne — jugé pire, abandonné.
 //  v52 (03/12/2026) : croix de fermeture des fenêtres (Mon compte, dépôt)
 //    centrée dans son bouton ; textes des boutons centrés (la feuille de
 //    style de l'hôte alignait les boutons à gauche).
@@ -209,7 +210,7 @@ OD.define('topnav', {
   const wwLib = window.wwLib;
   const doc = __anchor.ownerDocument || wwLib.getFrontDocument();
   const ROOT_ID = 'nav-root';
-  const NAV_VER = 53; // <- numéro de version (témoin de chargement)
+  const NAV_VER = 54; // <- numéro de version (témoin de chargement)
 
   // ------------------------------------------------------------- favicon
   // Posée une fois par chargement de l'app ; les balises existantes (icônes
@@ -579,8 +580,7 @@ OD.define('topnav', {
    module. Vide (module absent), il ne prend aucune place visible. */
 .od-rech-slot{flex:1 1 auto;min-width:0;display:flex;justify-content:center;padding:0 16px;min-height:36px}
 .od-sub-inner{box-sizing:border-box;min-height:52px}
-html{scrollbar-gutter:stable}
-@media (min-width:1100px){#dash-root .drail{flex-wrap:nowrap}#dash-root .drail>*{flex-shrink:0}#dash-root .drail .dperim-w{flex:0 1 auto;min-width:0}#dash-root .drail .dperim-btn{max-width:100%;min-width:0}#dash-root .drail .dperim-btn .cn{overflow:hidden;text-overflow:ellipsis;min-width:0}}
+@media (min-width:1025px){.od-client{flex:0 0 240px;width:240px;min-width:0}.od-client-btn{min-width:0;max-width:200px}.od-client-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}.od-site{flex:0 0 150px;display:flex;justify-content:flex-end}}
 .od-rech-slot:empty,.od-rech-slot>#od-recherche:empty{padding:0}
 .od-rech-slot+.od-site{margin-left:0}
 .od-site>button{display:inline-flex;align-items:center;gap:7px;background:#fff;border:1px solid #d6e2f2;cursor:pointer;font:inherit;font-size:13px;font-weight:600;color:#2a5ea9;padding:7px 11px;border-radius:9px}
