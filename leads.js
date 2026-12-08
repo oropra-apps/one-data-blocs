@@ -1053,7 +1053,15 @@
       var evs = cx ? filClient(cx) : [], ms = M.msg[l.id];
       // Étapes des autres demandes regroupées sur cette ligne (dont la demande initiale)
       evs.forEach(function (e) { if (e.quoi === 'Lead reçu') e.quoi = 'Lead reçu · ' + l.origine; });
+      // Vroom Team : seules la qualification et la transmission au vendeur restent ;
+      // ses autres actions (pas joint, rappels, statuts BACS qu'elle a changés…) sont masquées.
+      var vroomGarde = function (e) {
+        if (e.k === 'vroom') return /qualifi/i.test(e.quoi || '');
+        if ((e.k === 'bacs' || e.k === 'od') && /vroom/i.test(e.par || '')) return false;
+        return true;
+      };
       (l.autres || []).forEach(function (a) { var cxa = M.cx[a.id]; if (cx && cxa) evs = evs.concat(filClient(cxa).filter(function (e) { return e.k === 'od' || e.k === 'bacs' || e.k === 'vroom'; }).map(function (e) { if (e.quoi === 'Lead reçu') e.quoi = 'Lead reçu · ' + a.origine; return e; })); });
+      evs = evs.filter(vroomGarde);
       if (cx && Array.isArray(ms)) {
         // Les échanges détaillés remplacent les lignes « Appel » / « Message » du fil.
         evs = evs.filter(function (e) { return e.k !== 'appel' && e.k !== 'msg'; })
