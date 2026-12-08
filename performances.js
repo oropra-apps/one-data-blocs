@@ -1,5 +1,8 @@
 // ============================================================================
 //  PERFORMANCES ÉQUIPE — module One Data (OD.define)  v1
+//  v58 (08/12/2026) : Facturation › « Suivi labels VO » entre VO et VN : le
+//    reporting des primes VO Toyota (labels et TIS) du contrôle de gestion,
+//    rubrique VO seule. Mêmes droits que les primes (cg_primes_autorise).
 //  v56 (08/12/2026) : onglet Facturation (VO facturation, VN commandes et livraisons) :
 //    même sélecteur ; plusieurs mois = mois additionnés (réalisé et objectifs),
 //    carnet et cumuls d'année au dernier mois de la période.
@@ -3459,7 +3462,7 @@ OD.define('performances', {
     async function charger(silencieux) {
       const t = ++jeton; if (!silencieux) { charge = false; erreur = null; rendre(); }
       if (G.ctl === 'primes' && primesOk === false) G.ctl = 'stock_dbs';
-      if (G.ctl === 'primes') return chargerPrimes(t);
+      if (G.ctl === 'primes' || G.ctl === 'labels') return chargerPrimes(t);
       if (G.ctl === 'vn') return chargerVn(t);
       if (G.ctl === 'vo_fact') return chargerVoFact(t);
       const [d, f] = periode();
@@ -4229,12 +4232,13 @@ OD.define('performances', {
     //  la VN a en plus un bonus/malus CO2 semestriel.
     // Phase de test : la base dit qui voit l'onglet (cg_primes_autorise).
     let primesOk = null;
-    (FACT ? Promise.resolve({ data: false }) : sb.rpc('cg_primes_autorise')).then(r => {
+    sb.rpc('cg_primes_autorise').then(r => {
       primesOk = !r.error && r.data === true;
       if (!primesOk && G.ctl === 'primes') { G.ctl = 'stock_dbs'; charger(); return; }
+      if (!primesOk && G.ctl === 'labels') { G.ctl = 'vo_fact'; charger(); return; }
       if (primesOk) compterPrimes();
       rendre();
-    }).catch(() => { primesOk = false; if (G.ctl === 'primes') { G.ctl = 'stock_dbs'; charger(); } });
+    }).catch(() => { primesOk = false; if (G.ctl === 'primes') { G.ctl = 'stock_dbs'; charger(); } if (G.ctl === 'labels') { G.ctl = 'vo_fact'; charger(); } });
     const P = G.pr = G.pr || { annee: null, cat: '', ce: null, onglet: '', t: 0, inel: false, q: '', page: 200, ouvert: {} };
     let dataPer = null;   // v49 : répartition site / vendeur (cg_primes_perimetre)
     P.dep = P.dep || {};
@@ -4269,7 +4273,7 @@ OD.define('performances', {
         if (rp && rp.error) console.warn('[perf] répartition des primes', rp.error);
         dataPr = r.data || {}; chargePr = true; erreurPr = null;
         if (!P.annee) P.annee = dataPr.annee;
-        if (dataPr.annee === new Date().getFullYear()) compteurs.primes = kEur(totalAnnee(null, null));
+        if (dataPr.annee === new Date().getFullYear()) { compteurs.primes = kEur(totalAnnee(null, null)); compteurs.labels = kEur(totalCat('VO', null)) + ' de primes VO'; }
       } catch (x) { if (t !== jeton) return; erreurPr = (x && x.message) || String(x); chargePr = true; }
       charge = true; rendre();
     }
@@ -4278,7 +4282,7 @@ OD.define('performances', {
       sb.rpc('cg_primes', { p_annee: null }).then(x => {
         if (x.error || !x.data) return;
         if (!dataPr) { dataPr = x.data; chargePr = true; if (!P.annee) P.annee = x.data.annee; }
-        const sauf = dataPr; dataPr = x.data; compteurs.primes = kEur(totalAnnee(null, null)); dataPr = sauf; rendre();
+        const sauf = dataPr; dataPr = x.data; compteurs.primes = kEur(totalAnnee(null, null)); compteurs.labels = kEur(totalCat('VO', null)) + ' de primes VO'; dataPr = sauf; rendre();
       }).catch(() => {});
     }
 
@@ -4375,8 +4379,8 @@ OD.define('performances', {
       if (annees.indexOf(an) < 0) annees.unshift(an);
       h += '<div class="pl-bar"><span class="pl-lbl">Année</span><select class="pl-sel" data-pr-annee>'
         + annees.sort((a, b) => b - a).map(a => '<option value="' + a + '"' + (a === an ? ' selected' : '') + '>' + a + '</option>').join('') + '</select>'
-        + '<span class="pl-lbl">Rubrique</span><div class="pl-seg">'
-        + [['', 'Toutes'], ['VN', 'VN'], ['VO', 'VO'], ['APV', 'APV']].map(x => '<button type="button" class="' + (P.cat === x[0] ? 'on' : '') + '" data-pr-cat="' + x[0] + '">' + x[1] + '</button>').join('') + '</div>'
+        + (FACT ? '' : '<span class="pl-lbl">Rubrique</span><div class="pl-seg">'
+        + [['', 'Toutes'], ['VN', 'VN'], ['VO', 'VO'], ['APV', 'APV']].map(x => '<button type="button" class="' + (P.cat === x[0] ? 'on' : '') + '" data-pr-cat="' + x[0] + '">' + x[1] + '</button>').join('') + '</div>')
         + '<span class="pl-lbl">Concession</span><select class="pl-sel" data-pr-ce><option value="">Tout le groupe (Toyota)</option>'
         + ((dataPr && dataPr.concessions) || []).map(c => '<option value="' + e(c.code_ce) + '"' + (P.ce === c.code_ce ? ' selected' : '') + '>' + e(c.libelle) + ' · ' + e(c.code_ce) + '</option>').join('') + '</select>'
         + '<span class="cg-outils"><button type="button" class="cg-btn" data-pr-info title="D\'où viennent ces chiffres">ⓘ</button><button type="button" class="cg-btn" data-pr-xls>⇩ Excel</button></span></div>';
@@ -4405,7 +4409,7 @@ OD.define('performances', {
       }
 
       // Sommaire : une pastille par volet, allumée quand il est ouvert.
-      h += '<nav class="pr-somm" aria-label="Volets">' + VOLETS.map(v => '<button type="button" class="' + (P.vol[v[0]] ? 'on' : '') + '" data-pr-somm="' + v[0] + '">' + v[1] + '</button>').join('')
+      h += '<nav class="pr-somm" aria-label="Volets">' + VOLETS.filter(v => v[0] !== 'inelig' || !P.cat || P.cat === 'VN').map(v => '<button type="button" class="' + (P.vol[v[0]] ? 'on' : '') + '" data-pr-somm="' + v[0] + '">' + v[1] + '</button>').join('')
         + '<span class="pr-somm-a"><button type="button" data-pr-tous="1">Tout déplier</button><button type="button" data-pr-tous="0">Tout replier</button></span></nav>';
 
       if (vide) {
@@ -4827,8 +4831,10 @@ OD.define('performances', {
       if (FACT) {
         let hf = '<div class="cg-ctl cg-ctl2" role="tablist">'
           + '<button type="button" class="' + (G.ctl === 'vo_fact' ? 'on' : '') + '" data-cg-ctl="vo_fact"><b>VO · facturation</b><span>' + (compteurs.vo_fact == null ? 'véhicules facturés contre l\'objectif' : compteurs.vo_fact) + '</span></button>'
+          + (primesOk ? '<button type="button" class="' + (G.ctl === 'labels' ? 'on' : '') + '" data-cg-ctl="labels"><b>Suivi labels VO</b><span>' + (compteurs.labels == null ? 'primes VO Toyota : labels et TIS' : compteurs.labels) + '</span></button>' : '')
           + '<button type="button" class="' + (G.ctl === 'vn' ? 'on' : '') + '" data-cg-ctl="vn"><b>VN · commandes et livraisons</b><span>' + (compteurs.vn == null ? 'reste à faire et carnet' : compteurs.vn) + '</span></button></div>';
-        host.innerHTML = hf + (G.ctl === 'vn' ? rendreVn() : rendreVoFact()); lier(); return;
+        if (G.ctl === 'labels') P.cat = 'VO';
+        host.innerHTML = hf.replace('cg-ctl2', primesOk ? 'cg-ctl3' : 'cg-ctl2') + (G.ctl === 'vn' ? rendreVn() : G.ctl === 'labels' ? rendrePrimes() : rendreVoFact()); lier(); return;
       }
       let h = '<div class="cg-ctl" role="tablist">'
         + '<button type="button" class="' + (G.ctl === 'stock_dbs' ? 'on' : '') + '" data-cg-ctl="stock_dbs"><b>Commandes non saisies dans DBS</b><span>' + (nS == null ? '…' : nS) + '</span></button>'
@@ -5155,6 +5161,7 @@ OD.define('performances', {
 .cg-noeud{display:flex;align-items:center;gap:6px}
 .cg-vn-mois{min-width:120px;text-align:center;color:#1F4A85;text-transform:capitalize}
 .cg-ctl2{grid-template-columns:repeat(2,minmax(220px,1fr))}
+.cg-ctl3{grid-template-columns:repeat(3,minmax(200px,1fr))}
 .cg-vf th.cg-vf-g{text-align:center;color:#1F4A85;border-bottom:2px solid #acc5e4}
 .cg-vf td,.cg-vf th{white-space:nowrap}
 .cg-chev{flex:0 0 22px;width:22px;height:22px;border:1px solid #acc5e4;border-radius:6px;background:#fff;color:#1F4A85;font-size:11px;line-height:1;cursor:pointer;padding:0}
