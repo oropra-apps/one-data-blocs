@@ -979,13 +979,15 @@
     }
     var ST_FIL = { recu: 'reçu', resolu: 'rattaché au client', attribue: 'attribué', contacte: 'contacté', rdv: 'rendez-vous posé', converti: 'converti',
       clos: 'clos', perdu: 'perdu', gagne: 'gagné', vendu: 'vendu', pool: 'remis au Pool', rendu: 'rendu au Pool', abandonne: 'abandonné' };
+    var MOTIF_FIL = { contact_detecte: 'contact repéré automatiquement (appel ou message)', accueil_creneau_client: 'créneau de rappel donné par le client (accueil automatique)',
+      prise: 'pris par le vendeur', joint: 'client joint', joint_rdv: 'client joint, rendez-vous fixé', pas_joint: 'client pas joint', attribution: 'attribué', transfert: 'transmis par la Vroom Team' };
     // Un événement du dossier (BACS, One Data, Vroom Team, RDV, atelier, affaire) → ligne du fil
     function ctEvt(e) {
       var d = String(e.quoi || ''), m, o = { f: 'LEAD', t: '', q: e.par ? propre(e.par) : '', ap: '', det: '' };
       if (e.k === 'od') {
         m = d.match(/^One Data : (.*?) → (.*?)(?: · (.*))?$/);
         o.t = m ? ((m[1] === '?' || !m[1]) && m[2] === 'recu' ? 'Lead reçu' : 'Lead ' + (ST_FIL[m[2]] || m[2])) : d.replace(/^One Data : /, '');
-        o.ap = m && m[3] ? esc(m[3]) : '';
+        o.ap = m && m[3] ? esc(MOTIF_FIL[m[3]] || m[3].replace(/_/g, ' ')) : '';
       } else if (e.k === 'bacs' || e.k === 'vroom') {
         var i = d.indexOf(' · ');
         o.t = (i > 0 ? d.slice(0, i) : d).replace(/^Vroom Team : /, 'Vroom Team · ').replace(/^BACS : /, 'BACS · ');
@@ -1053,7 +1055,10 @@
         evs = evs.filter(function (e) { return e.k !== 'appel' && e.k !== 'msg'; })
           .concat(ms.map(function (m, i) { return { le: m.le, k: m.k, par: m.sens === 'out' ? m.par : null, m: m, i: i }; }));
       }
-      evs = evs.filter(function (e) { return dt(e.le); }).sort(function (a, b) { return dt(b.le) - dt(a.le); });
+      // Une transition notée deux fois au même instant (sans puis avec motif) ne s'affiche qu'une fois.
+      var avecMotif = {};
+      evs.forEach(function (e) { if (e.k === 'od' && / · /.test(e.quoi || '')) avecMotif[e.le + '|' + String(e.quoi).split(' · ')[0]] = 1; });
+      evs = evs.filter(function (e) { return dt(e.le) && !(e.k === 'od' && !/ · /.test(e.quoi || '') && avecMotif[e.le + '|' + e.quoi]); }).sort(function (a, b) { return dt(b.le) - dt(a.le); });
       var now = maintenant(), avenir = evs.filter(function (e) { return dt(e.le) > now; }).reverse(), passe = evs.filter(function (e) { return dt(e.le) <= now; });
       var vis = S.tout ? passe : passe.slice(0, 10);
       var fil = function (arr, prefixe) {
