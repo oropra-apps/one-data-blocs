@@ -1,5 +1,10 @@
 // ============================================================================
 //  PERFORMANCES ÉQUIPE — module One Data (OD.define)  v1
+//  v59 (09/12/2026) : page « Management › Reporting » (vue reporting, #reporting) :
+//    catalogue des rapports (reporting_catalogue, favoris), cadre commun avec
+//    export PDF de l'écran et Excel des données détaillées. Performances ne
+//    garde que Commandes et Leads ; #facturation, #process et #controle
+//    ouvrent le rapport correspondant. Export Excel ajouté à Process.
 //  v58 (08/12/2026) : Facturation › « Suivi labels VO » entre VO et VN : le
 //    reporting des primes VO Toyota (labels et TIS) du contrôle de gestion,
 //    rubrique VO seule. Mêmes droits que les primes (cg_primes_autorise).
@@ -244,7 +249,8 @@ OD.define('performances', {
     const d0 = __anchor.ownerDocument || document;
     __anchor.innerHTML = '';
     __bascule = d0.createElement('div'); __bascule.className = 'pl-bascule'; __bascule.setAttribute('role', 'tablist');
-    __bascule.innerHTML = '<button type="button" role="tab" data-vue="ventes">Commandes</button><button type="button" role="tab" data-vue="facturation" hidden style="display:none">Facturation</button><button type="button" role="tab" data-vue="leads">Leads</button><button type="button" role="tab" data-vue="process">Process</button><button type="button" role="tab" data-vue="controle" hidden style="display:none">Contrôle de gestion</button>';
+    // v59 : Facturation, Process et Contrôle de gestion sont passés dans Management › Reporting.
+    __bascule.innerHTML = '<button type="button" role="tab" data-vue="ventes">Commandes</button><button type="button" role="tab" data-vue="leads">Leads</button>';
     __ventesHote = d0.createElement('div');
     __leadsHote = d0.createElement('div'); __leadsHote.className = 'pl-root';
     __processHote = d0.createElement('div'); __processHote.className = 'pl-root';
@@ -3242,6 +3248,8 @@ OD.define('performances', {
       let h = '<div class="pl-bar"><span class="pl-lbl">Période</span>' + ODP.barre(d0, f0, 'pp', DPL ? DPL.bouton(d0, f0, 'data-pp-dp="1"', 'Choisir les dates') : '');
       h += '<span class="pl-lbl">Univers</span><div class="pl-seg">'
         + [['', 'VN + VO'], ['VN', 'VN'], ['VO', 'VO']].map(u => '<button type="button" class="' + ((P.univers || '') === u[0] ? 'on' : '') + '" data-pp-univ="' + u[0] + '">' + u[1] + '</button>').join('') + '</div>';
+      // v59 : export des données du rapport (repris par le bouton Excel du Reporting)
+      h += '<button type="button" data-pp-xls title="Clients croisés, devis et relances par vendeur, sur la période et l\'univers choisis" style="display:none">⇩ Excel · par vendeur</button>';
       h += '</div>';
       h += '<div class="pp-regles"><b>La règle :</b> chaque client croisé par un vendeur — lead contacté, appel entrant de plus d\'1 minute, rendez-vous en concession — doit avoir un devis dans BACS. '
         + 'Un client sans devis est compté « sans devis » tant que le devis n\'est pas fait, même s\'il a été contacté hier : c\'est la liste à traiter.</div>';
@@ -3274,7 +3282,36 @@ OD.define('performances', {
       lier();
     }
 
+    async function exporterP(btn) {
+      if (!data) return;
+      const { S, U } = idx();
+      const rows = (data.cellules || []).filter(dansUnivers).map(c => {
+        const s = S[String(c.id_site)] || {}, u = U[String(c.id_user)] || {};
+        return { 'Réseau': propre(reseauDe(s)), 'Affaire': propre(affaireDe(s)), 'Site': propre(s.site || ''), 'Vendeur': propre(u.nom || ('#' + c.id_user)),
+          'Univers': c.uv || '', 'Clients croisés': Number(c.croises || 0), 'Avec devis': Number(c.avec_devis || 0), 'Sans devis': Number(c.sans_devis || 0),
+          'Taux de devis': c.croises ? Math.round(1000 * Number(c.avec_devis || 0) / Number(c.croises)) / 10 : null,
+          'Devis faits': Number(c.devis || 0), 'Devis sans relance': Number(c.sans_relance || 0) };
+      });
+      if (!rows.length) return;
+      const [d0, f0] = periodeP();
+      btn.disabled = true;
+      try {
+        if (!SUPABASE_KEY) SUPABASE_KEY = getSupabaseKey();
+        const jwt = await getUserJwt();
+        const res = await fetch(SUPABASE_URL + '/functions/v1/export-xslx', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'apikey': SUPABASE_KEY, 'Authorization': 'Bearer ' + (jwt || SUPABASE_KEY) },
+          body: JSON.stringify({ rows, fileName: 'respect_des_process_' + (P.univers || 'VN_VO') + '_' + d0 + '_' + f0 + '.xlsx', sheetName: 'Process', expiresIn: 300 })
+        });
+        const j = await res.json();
+        if (!res.ok || !j.url) throw new Error(j.error || ('HTTP ' + res.status));
+        const a = doc.createElement('a'); a.href = j.url; a.target = '_blank'; a.rel = 'noopener';
+        doc.body.appendChild(a); a.click(); a.remove();
+      } catch (x) { console.error('[perf] export process', x); }
+      btn.disabled = false;
+    }
     function lier() {
+      const bx = host.querySelector('[data-pp-xls]'); if (bx) bx.addEventListener('click', () => exporterP(bx));
       ODP.lier(host, 'pp', periodeP, (a, z) => { P.du = a; P.au = z; charger(); });
       const bdp = host.querySelector('[data-pp-dp]');
       if (bdp && DPL) bdp.addEventListener('click', () => { const [d0] = periodeP(); DPL.ouvrir(bdp, d0, (a, z) => { P.du = a; P.au = z; charger(); }); });
@@ -4841,6 +4878,10 @@ OD.define('performances', {
         + '<button type="button" class="' + (G.ctl === 'financement' ? 'on' : '') + '" data-cg-ctl="financement"><b>Qualité des financements DBS</b><span>' + (nF == null ? '…' : nF) + '</span></button>'
         + '<button type="button" class="' + (G.ctl === 'vop' ? 'on' : '') + '" data-cg-ctl="vop"><b>Suivi facturation VoP</b><span>' + (nV == null ? '…' : nV) + '</span></button>'
         + (primesOk === true ? '<button type="button" class="' + (G.ctl === 'primes' ? 'on' : '') + '" data-cg-ctl="primes"><b>Primes constructeur</b><span>' + (compteurs.primes == null ? '…' : compteurs.primes) + '</span></button>' : '') + '</div>';
+      // v59 : dans le Reporting, seul « Contrôles BACS et DMS » garde ses deux onglets.
+      if (G.rep === 'controles') h = '<div class="cg-ctl rp-garde" role="tablist">'
+        + '<button type="button" class="' + (G.ctl === 'stock_dbs' ? 'on' : '') + '" data-cg-ctl="stock_dbs"><b>Commandes non saisies dans DBS</b><span>' + (nS == null ? '…' : nS) + '</span></button>'
+        + '<button type="button" class="' + (G.ctl === 'financement' ? 'on' : '') + '" data-cg-ctl="financement"><b>Qualité des financements DBS</b><span>' + (nF == null ? '…' : nF) + '</span></button></div>';
       if (G.ctl === 'vop') { host.innerHTML = h + rendreVop(); lier(); return; }
       if (G.ctl === 'primes') { host.innerHTML = h + rendrePrimes(); lier(); return; }
       const [d, f] = periode();
@@ -5339,50 +5380,324 @@ OD.define('performances', {
     let leadsCharge = false, processCharge = false, controleCharge = false, factCharge = false;
     // v51 : Facturation pour l'encadrement (le SQL refuse les autres rôles).
     const factAutorise = () => [1, 2, 3, 5, 6, 7, 8, 9].includes(monRole());
-    // v42 : l'onglet Contrôle de gestion n'existe que pour les administrateurs
-    // (1) et directeurs de groupe (8) — le SQL refuse les autres de toute façon.
     const controleAutorise = () => [1, 8].includes(monRole());
+
+    // ========================================================================
+    //  v59 (09/12/2026) — PAGE « MANAGEMENT › REPORTING »
+    //  Performances ne garde que Commandes et Leads. Facturation (VN, VO,
+    //  labels VO), Process et Contrôle de gestion deviennent des RAPPORTS d'un
+    //  catalogue : tuiles par univers (VN vert, VO orange, PRO, Process,
+    //  Contrôle de gestion), favoris, recherche. Le catalogue et les droits
+    //  viennent de la base (reporting_catalogue) : un nouveau rapport = une
+    //  ligne de reporting_rapport + son écran ici, sans retoucher la page.
+    //  Un rapport s'ouvre dans un CADRE COMMUN : retour au catalogue, titre,
+    //  favori, PDF (l'écran du rapport) et Excel (les données détaillées : les
+    //  exports du rapport, regroupés dans un menu quand il y en a plusieurs).
+    //  Les écrans existants sont réutilisés tels quels, sans leurs onglets.
+    // ========================================================================
+    const UNIV = {
+      VN: { lib: 'VN', titre: 'VN', sous: 'Véhicules neufs', fond: '#53bda7', encre: '#0a3d33' },
+      VO: { lib: 'VO', titre: 'VO', sous: 'Véhicules d’occasion', fond: '#fac055', encre: '#6b4500' },
+      PRO: { lib: 'PRO', titre: 'PRO', sous: 'Entreprises et flottes', fond: '#acc5e4', encre: '#1F4A85' },
+      PROCESS: { lib: 'PRC', titre: 'PROCESS', sous: 'Respect des règles de vente', fond: '#2a5ea9', encre: '#ffffff' },
+      CDG: { lib: 'CDG', titre: 'CONTRÔLE DE GESTION', sous: 'Finance et conformité', fond: '#1F4A85', encre: '#ffffff' }
+    };
+    const ORDRE_UNIV = ['VN', 'VO', 'PRO', 'PROCESS', 'CDG'];
+    // Rapport → écran existant (hôte) et rubrique.
+    const ECRANS = {
+      vn: { h: 'fact', ctl: 'vn' }, vo_fact: { h: 'fact', ctl: 'vo_fact' }, labels: { h: 'fact', ctl: 'labels' },
+      vop: { h: 'cg', ctl: 'vop' }, primes: { h: 'cg', ctl: 'primes' }, controles: { h: 'cg', ctl: 'stock_dbs' },
+      process: { h: 'process' }
+    };
+    const SEL_XLS = '[data-cg-xls],[data-vn-xls],[data-vf-xls],[data-vf-cmd],[data-pr-xls],[data-pr-xlsper],[data-pr-xlsdet],[data-pp-xls]';
+    const R = window.__OD_REP__ = window.__OD_REP__ || { cle: null, q: '' };
+    let catalogue = null, catErreur = null, catJeton = 0;
+    const eR = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    const ICO = {
+      etoile: (on) => '<svg width="20" height="20" viewBox="0 0 24 24" fill="' + (on ? '#fac055' : 'none') + '" stroke="' + (on ? '#6b4500' : '#7a9cc4') + '" stroke-width="1.7" stroke-linejoin="round" aria-hidden="true"><path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z"/></svg>',
+      chev: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>',
+      retour: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg>',
+      loupe: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#4a6a8a" stroke-width="1.9" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>',
+      pdf: '<span class="rp-doc"><svg width="22" height="26" viewBox="0 0 26 30" fill="none" stroke="#1F4A85" stroke-width="1.7" stroke-linejoin="round" aria-hidden="true"><path d="M4 2h12l6 6v20H4z"/><path d="M16 2v6h6"/></svg><i style="background:#1F4A85">PDF</i></span>',
+      xls: '<span class="rp-doc"><svg width="22" height="26" viewBox="0 0 26 30" fill="none" stroke="#085041" stroke-width="1.7" stroke-linejoin="round" aria-hidden="true"><path d="M4 2h12l6 6v20H4z"/><path d="M16 2v6h6"/><path d="M8 13h10M8 17h10M8 21h10M13 13v8" stroke-linecap="round"/></svg><i style="background:#085041">XLS</i></span>',
+      bas: '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#4a6a8a" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>'
+    };
+    const __repHote = doc.createElement('div'); __repHote.className = 'rp-root';
+    __repHote.style.display = 'none';
+    __bascule.parentNode.appendChild(__repHote);
+    const __repCat = doc.createElement('div'); __repCat.className = 'rp-cat';
+    const __repRap = doc.createElement('div'); __repRap.className = 'rp-rap';
+    const __repHd = doc.createElement('div'); __repHd.className = 'rp-hd';
+    const __repCorps = doc.createElement('div'); __repCorps.className = 'rp-corps';
+    __repRap.appendChild(__repHd); __repRap.appendChild(__repCorps);
+    __repHote.appendChild(__repCat); __repHote.appendChild(__repRap);
+    // Les écrans existants vivent désormais dans le cadre du rapport.
+    [__factHote, __controleHote, __processHote].forEach(h => { h.style.display = 'none'; __repCorps.appendChild(h); });
+    injecterCssReporting();
+
+    function hashRep(cle) {
+      try {
+        const W = (wwLib.getFrontWindow && wwLib.getFrontWindow()) || window;
+        W.history.replaceState(W.history.state, '', W.location.pathname + W.location.search + '#reporting' + (cle ? '-' + cle : ''));
+      } catch (x) { }
+    }
+    async function chargerCatalogue() {
+      const t = ++catJeton;
+      try {
+        const r = await sb.rpc('reporting_catalogue');
+        if (t !== catJeton) return;
+        if (r.error) throw r.error;
+        catalogue = Array.isArray(r.data) ? r.data : []; catErreur = null;
+      } catch (x) { if (t !== catJeton) return; catalogue = catalogue || []; catErreur = (x && x.message) || String(x); }
+      if (R.cle) rendreEntete(); else rendreCatalogue();
+    }
+    const rapport = cle => (catalogue || []).find(r => r.cle === cle);
+    async function basculerFavori(cle) {
+      const r0 = rapport(cle); if (!r0) return;
+      r0.favori = !r0.favori; if (R.cle) rendreEntete(); else rendreCatalogue();
+      try { const r = await sb.rpc('reporting_favori_basculer', { p_cle: cle }); if (r.error) throw r.error; r0.favori = r.data === true; }
+      catch (x) { r0.favori = !r0.favori; }
+      if (R.cle) rendreEntete(); else rendreCatalogue();
+    }
+
+    function puce(u, grand) {
+      const U = UNIV[u] || UNIV.CDG;
+      return '<span class="rp-puce' + (grand ? ' g' : '') + '" style="background:' + U.fond + ';color:' + U.encre + '">' + U.lib + '</span>';
+    }
+    function rendreCatalogue() {
+      if (!__repCat.isConnected && !__repHote.isConnected) return;
+      const q = String(R.q || '').trim().toLowerCase();
+      let h = '<div class="rp-tete"><div><div class="rp-sur">Management</div><h1>Reporting</h1>'
+        + '<p>Les tableaux de pilotage du groupe, rangés par univers. Le périmètre est celui de la barre du haut ; la période se choisit dans chaque rapport.</p></div>'
+        + '<label class="rp-cherche">' + ICO.loupe + '<span class="rp-sr">Chercher un rapport</span><input type="search" data-rp-q placeholder="Chercher un rapport" value="' + eR(R.q) + '"></label></div>';
+      if (catalogue == null) { __repCat.innerHTML = h + '<div class="rp-vide">Chargement des rapports…</div>'; lierCatalogue(); return; }
+      if (catErreur && !catalogue.length) { __repCat.innerHTML = h + '<div class="rp-vide">Les rapports n’ont pas pu être chargés : ' + eR(catErreur) + '</div>'; lierCatalogue(); return; }
+      if (!catalogue.length) { __repCat.innerHTML = h + '<div class="rp-vide">Aucun rapport n’est ouvert à votre profil. Contact : support@one-data.fr</div>'; lierCatalogue(); return; }
+      const vis = catalogue.filter(r => !q || (r.titre + ' ' + (r.description || '') + ' ' + (UNIV[r.univers] || {}).sous).toLowerCase().indexOf(q) >= 0);
+      const fav = catalogue.filter(r => r.favori);
+      if (fav.length && !q) {
+        h += '<section class="rp-sec"><h2>' + ICO.etoile(true) + 'MES FAVORIS</h2><div class="rp-favs">'
+          + fav.map(r => '<button type="button" class="rp-fav" data-rp-ouvrir="' + eR(r.cle) + '">' + puce(r.univers) + eR(r.titre) + '</button>').join('') + '</div></section>';
+      }
+      ORDRE_UNIV.forEach(u => {
+        const rs = vis.filter(r => r.univers === u); if (!rs.length) return;
+        const U = UNIV[u];
+        h += '<section class="rp-sec"><h2><span class="rp-carre" style="background:' + U.fond + '"></span>' + U.titre + '<small>' + U.sous + '</small></h2><div class="rp-grille">';
+        rs.forEach(r => {
+          h += '<div class="rp-tuile" data-rp-ouvrir="' + eR(r.cle) + '" role="link" tabindex="0" aria-label="Ouvrir ' + eR(r.titre) + '">'
+            + '<div class="rp-t1">' + puce(u, true) + '<b>' + eR(r.titre) + '</b>'
+            + '<button type="button" class="rp-etoile" data-rp-fav="' + eR(r.cle) + '" aria-label="' + (r.favori ? 'Retirer des favoris' : 'Ajouter aux favoris') + '" title="' + (r.favori ? 'Retirer des favoris' : 'Ajouter aux favoris') + '">' + ICO.etoile(r.favori) + '</button></div>'
+            + '<p>' + eR(r.description || '') + '</p>'
+            + '<div class="rp-t3"><span>' + eR(r.public || '') + '</span><span class="rp-ouvrir">Ouvrir' + ICO.chev + '</span></div></div>';
+        });
+        h += '</div></section>';
+      });
+      if (!vis.length) h += '<div class="rp-vide">Aucun rapport ne correspond à « ' + eR(R.q) + ' ».</div>';
+      __repCat.innerHTML = h;
+      lierCatalogue();
+    }
+    function lierCatalogue() {
+      const q = __repCat.querySelector('[data-rp-q]');
+      if (q) {
+        let tq = null;
+        q.addEventListener('input', () => { clearTimeout(tq); tq = setTimeout(() => { R.q = q.value; rendreCatalogue(); const q2 = __repCat.querySelector('[data-rp-q]'); if (q2) { q2.focus(); q2.setSelectionRange(q2.value.length, q2.value.length); } }, 200); });
+      }
+      __repCat.querySelectorAll('[data-rp-fav]').forEach(b => b.addEventListener('click', ev => { ev.stopPropagation(); basculerFavori(b.getAttribute('data-rp-fav')); }));
+      __repCat.querySelectorAll('[data-rp-ouvrir]').forEach(t => {
+        t.addEventListener('click', () => ouvrirRapport(t.getAttribute('data-rp-ouvrir')));
+        t.addEventListener('keydown', ev => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); ouvrirRapport(t.getAttribute('data-rp-ouvrir')); } });
+      });
+    }
+
+    function exportsDuRapport() {
+      return [...__repCorps.querySelectorAll(SEL_XLS)].filter(b => { let p = b.parentElement; while (p && p !== __repCorps) { if (p.style && p.style.display === 'none') return false; p = p.parentElement; } return true; });
+    }
+    function libExport(b) {
+      let t = String(b.textContent || '').replace(/^[\s⇩]+/, '').replace(/^Excel\s*[·\-]?\s*/i, '').trim();
+      if (!t) t = b.getAttribute('title') || 'Données du rapport';
+      return t.charAt(0).toUpperCase() + t.slice(1);
+    }
+    function rendreEntete() {
+      const r = rapport(R.cle) || { cle: R.cle, titre: '', univers: 'CDG' };
+      const U = UNIV[r.univers] || UNIV.CDG;
+      __repHd.innerHTML = '<div class="rp-hd-g"><button type="button" class="rp-retour" data-rp-retour>' + ICO.retour + 'Reporting · ' + eR(U.titre === 'CONTRÔLE DE GESTION' ? 'Contrôle de gestion' : U.titre === 'PROCESS' ? 'Process' : U.titre) + '</button>'
+        + '<div class="rp-hd-t">' + puce(r.univers, true) + '<h1>' + eR(r.titre) + '</h1>'
+        + (r.titre ? '<button type="button" class="rp-etoile" data-rp-fav="' + eR(r.cle) + '" aria-label="' + (r.favori ? 'Retirer des favoris' : 'Ajouter aux favoris') + '" title="' + (r.favori ? 'Retirer des favoris' : 'Ajouter aux favoris') + '">' + ICO.etoile(r.favori) + '</button>' : '') + '</div></div>'
+        + '<div class="rp-hd-d" data-html2canvas-ignore="true"><button type="button" class="rp-exp" data-rp-pdf title="Exporter cet écran en PDF" aria-label="Exporter cet écran en PDF">' + ICO.pdf + 'PDF</button>'
+        + '<span class="rp-xwrap"><button type="button" class="rp-exp" data-rp-xls title="Exporter sous Excel les données détaillées de ce rapport" aria-label="Exporter sous Excel les données détaillées de ce rapport">' + ICO.xls + 'Excel' + ICO.bas + '</button><div class="rp-menu" data-rp-menu hidden></div></span></div>';
+      __repHd.querySelector('[data-rp-retour]').addEventListener('click', fermerRapport);
+      const bf = __repHd.querySelector('[data-rp-fav]'); if (bf) bf.addEventListener('click', () => basculerFavori(r.cle));
+      __repHd.querySelector('[data-rp-pdf]').addEventListener('click', ev => exporterPdf(ev.currentTarget, r));
+      const bx = __repHd.querySelector('[data-rp-xls]'), menu = __repHd.querySelector('[data-rp-menu]');
+      bx.addEventListener('click', ev => {
+        ev.stopPropagation();
+        const xs = exportsDuRapport();
+        if (!xs.length) { menu.innerHTML = '<div class="rp-menu-vide">Pas encore d’export détaillé pour ce rapport.</div>'; menu.hidden = !menu.hidden; return; }
+        if (xs.length === 1) { menu.hidden = true; xs[0].click(); return; }
+        menu.innerHTML = xs.map((b, i) => '<button type="button" data-rp-xi="' + i + '">' + eR(libExport(b)) + (b.getAttribute('title') ? '<small>' + eR(b.getAttribute('title')) + '</small>' : '') + '</button>').join('');
+        menu.querySelectorAll('[data-rp-xi]').forEach(m => m.addEventListener('click', e2 => { e2.stopPropagation(); menu.hidden = true; const b = exportsDuRapport()[Number(m.getAttribute('data-rp-xi'))]; if (b) b.click(); }));
+        menu.hidden = !menu.hidden;
+      });
+      if (!__repHd.__rpDoc) { __repHd.__rpDoc = true; doc.addEventListener('click', () => { const m = __repHd.querySelector('[data-rp-menu]'); if (m) m.hidden = true; }); }
+    }
+
+    function ouvrirRapport(cle) {
+      const ec = ECRANS[cle];
+      if (!ec) { fermerRapport(); return; }
+      R.cle = cle; hashRep(cle);
+      __repCat.style.display = 'none'; __repRap.style.display = '';
+      __factHote.style.display = ec.h === 'fact' ? '' : 'none';
+      __controleHote.style.display = ec.h === 'cg' ? '' : 'none';
+      __processHote.style.display = ec.h === 'process' ? '' : 'none';
+      rendreEntete();
+      if (ec.h === 'fact' || ec.h === 'cg') {
+        const G = ec.h === 'fact' ? window.__OD_PERF_FACT__ : window.__OD_PERF_CG__;
+        if (G) { G.rep = cle; if (cle !== 'controles' || (G.ctl !== 'stock_dbs' && G.ctl !== 'financement')) G.ctl = ec.ctl; if (G.sel && G.sel.clear) G.sel.clear(); G.code = ''; G.page = 200; }
+        if (ec.h === 'fact') { factCharge = true; ctlFact.charger(); } else { controleCharge = true; ctlControle.charger(); }
+      } else if (!processCharge) { processCharge = true; ctlProcess.charger(); }
+      try { (doc.defaultView || window).scrollTo(0, 0); } catch (x) { }
+    }
+    function fermerRapport() {
+      R.cle = null; hashRep(null);
+      __repRap.style.display = 'none'; __repCat.style.display = '';
+      rendreCatalogue();
+    }
+
+    // ---- PDF : l'écran du rapport, en A4 paysage, sur autant de pages qu'il faut.
+    function chargerScript(src, test) {
+      const W = doc.defaultView || window;
+      if (test(W)) return Promise.resolve();
+      return new Promise((ok, ko) => { const s = doc.createElement('script'); s.src = src; s.onload = () => ok(); s.onerror = () => ko(new Error('Chargement impossible : ' + src)); (doc.head || doc.documentElement).appendChild(s); });
+    }
+    async function exporterPdf(btn, r) {
+      const lib = btn.innerHTML; btn.disabled = true; btn.innerHTML = ICO.pdf + 'PDF en cours…';
+      try {
+        await chargerScript('https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js', W => !!W.html2canvas);
+        await chargerScript('https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js', W => !!(W.jspdf && W.jspdf.jsPDF));
+        const W = doc.defaultView || window;
+        __repRap.classList.add('rp-impr');
+        const canvas = await W.html2canvas(__repRap, { scale: 2, backgroundColor: '#fafbfd', useCORS: true, logging: false, windowWidth: Math.max(1280, __repRap.scrollWidth) });
+        __repRap.classList.remove('rp-impr');
+        const pdf = new W.jspdf.jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
+        const pw = 297, ph = 210, m = 8, lw = pw - 2 * m, lh = ph - 2 * m;
+        const pxParMm = canvas.width / lw, hPage = Math.floor(lh * pxParMm);
+        let y = 0, n = 0;
+        while (y < canvas.height) {
+          const h = Math.min(hPage, canvas.height - y);
+          const c = doc.createElement('canvas'); c.width = canvas.width; c.height = h;
+          c.getContext('2d').drawImage(canvas, 0, y, canvas.width, h, 0, 0, canvas.width, h);
+          if (n++) pdf.addPage();
+          pdf.addImage(c.toDataURL('image/jpeg', 0.92), 'JPEG', m, m, lw, h / pxParMm);
+          y += h;
+        }
+        const jour = new Date().toISOString().slice(0, 10);
+        const nom = String(r.titre || r.cle || 'rapport').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-zA-Z0-9]+/g, '_').replace(/^_|_$/g, '');
+        pdf.save(nom + '_' + jour + '.pdf');
+      } catch (x) {
+        __repRap.classList.remove('rp-impr');
+        console.error('[perf] export PDF', x);
+        btn.innerHTML = ICO.pdf + 'Échec du PDF'; setTimeout(() => { btn.innerHTML = lib; btn.disabled = false; }, 3000); return;
+      }
+      btn.innerHTML = lib; btn.disabled = false;
+    }
+
+    function injecterCssReporting() {
+      if (doc.getElementById('rp-css')) return;
+      const st = doc.createElement('style'); st.id = 'rp-css';
+      st.textContent = `
+.rp-root{font-family:"Nunito Sans",system-ui,sans-serif;color:#1F4A85}
+.rp-root *{box-sizing:border-box}
+.rp-sr{position:absolute;left:-9999px}
+.rp-tete{display:flex;align-items:flex-end;justify-content:space-between;gap:24px;flex-wrap:wrap;margin:4px 0 24px}
+.rp-sur{font-size:12px;font-weight:700;color:#4a6a8a}
+.rp-tete h1{margin:4px 0 6px;font-size:26px;line-height:32px;font-weight:800;color:#1F4A85}
+.rp-tete p{margin:0;font-size:14px;line-height:20px;color:#4a6a8a;max-width:640px}
+.rp-cherche{position:relative;display:flex;align-items:center;gap:8px;background:#fff;border:1px solid #6b8bb3;border-radius:6px;padding:0 12px;height:40px;width:320px;max-width:100%}
+.rp-cherche input{border:0;outline:0;font:inherit;font-size:14px;color:#1F4A85;flex:1;background:transparent;min-width:0}
+.rp-cherche:focus-within{outline:2px solid #2a5ea9;outline-offset:2px}
+.rp-sec{margin:0 0 26px}
+.rp-sec h2{margin:0 0 12px;font-size:12.5px;letter-spacing:.06em;font-weight:800;color:#1F4A85;display:flex;align-items:center;gap:8px}
+.rp-sec h2 small{font-size:12px;letter-spacing:0;font-weight:700;color:#4a6a8a}
+.rp-carre{width:12px;height:12px;border-radius:4px;display:inline-block}
+.rp-favs{display:flex;gap:10px;flex-wrap:wrap}
+.rp-fav{display:flex;align-items:center;gap:10px;background:#fff;border:1px solid #eaf0f9;border-radius:999px;padding:7px 16px 7px 7px;font:inherit;font-size:14px;font-weight:700;color:#1F4A85;cursor:pointer}
+.rp-fav:hover{border-color:#acc5e4;background:#f5f8fc}
+.rp-puce{min-width:34px;height:26px;padding:0 6px;border-radius:999px;font-size:11.5px;font-weight:800;display:inline-flex;align-items:center;justify-content:center;flex:0 0 auto}
+.rp-puce.g{min-width:40px;height:40px;border-radius:8px;font-size:13px}
+.rp-grille{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:14px}
+.rp-tuile{display:flex;flex-direction:column;gap:10px;background:#fff;border:1px solid #eaf0f9;border-radius:10px;padding:16px;min-height:132px;cursor:pointer;transition:border-color .15s,background .15s}
+.rp-tuile:hover{border-color:#acc5e4;background:#f5f8fc}
+.rp-tuile:focus-visible{outline:2px solid #2a5ea9;outline-offset:2px}
+.rp-t1{display:flex;align-items:center;gap:10px}
+.rp-t1 b{font-size:15px;line-height:20px;font-weight:800;flex:1}
+.rp-tuile p{margin:0;font-size:13.5px;line-height:19px;color:#4a6a8a}
+.rp-t3{margin-top:auto;display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:12px;font-weight:700;color:#4a6a8a}
+.rp-ouvrir{color:#2a5ea9;display:inline-flex;align-items:center;gap:4px}
+.rp-etoile{border:0;background:transparent;padding:6px;margin:-6px;border-radius:6px;cursor:pointer;display:inline-flex}
+.rp-etoile:hover{background:#e8eff9}
+.rp-vide{background:#fff;border:1px solid #eaf0f9;border-radius:10px;padding:22px;font-size:14px;color:#4a6a8a}
+.rp-rap{display:none}
+.rp-hd{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap;margin:4px 0 16px}
+.rp-hd-g{display:flex;flex-direction:column;gap:6px;min-width:0}
+.rp-retour{border:0;background:none;padding:0;font:inherit;font-size:13px;font-weight:700;color:#2a5ea9;display:inline-flex;align-items:center;gap:4px;cursor:pointer;width:max-content}
+.rp-retour:hover{color:#1F4A85}
+.rp-hd-t{display:flex;align-items:center;gap:12px;min-width:0}
+.rp-hd-t h1{margin:0;font-size:24px;line-height:30px;font-weight:800;color:#1F4A85}
+.rp-hd-d{display:flex;gap:8px;flex-wrap:wrap}
+.rp-exp{font:inherit;font-size:13.5px;font-weight:700;color:#1F4A85;background:#fff;border:1px solid #6b8bb3;border-radius:6px;height:40px;padding:0 14px 0 8px;display:inline-flex;align-items:center;gap:8px;cursor:pointer}
+.rp-exp:hover{background:#e8eff9}
+.rp-exp:disabled{opacity:.6;cursor:wait}
+.rp-doc{position:relative;width:22px;height:26px;display:inline-flex}
+.rp-doc i{position:absolute;left:-2px;bottom:2px;color:#fff;font-style:normal;font-size:8px;font-weight:800;border-radius:3px;padding:1px 3px;letter-spacing:.02em;line-height:1.2}
+.rp-xwrap{position:relative}
+.rp-menu{position:absolute;right:0;top:calc(100% + 6px);min-width:300px;background:#fff;border:1px solid #eaf0f9;border-radius:10px;box-shadow:0 10px 28px rgba(31,74,133,.18);padding:6px;z-index:400}
+.rp-menu[hidden]{display:none}
+.rp-menu button{display:block;width:100%;text-align:left;border:0;background:none;font:inherit;font-size:13.5px;font-weight:700;color:#1F4A85;padding:9px 10px;border-radius:6px;cursor:pointer}
+.rp-menu button:hover{background:#e8eff9}
+.rp-menu button small{display:block;font-weight:400;font-size:12px;color:#4a6a8a;margin-top:2px}
+.rp-menu-vide{padding:10px;font-size:13px;color:#4a6a8a}
+.rp-rap .cg-ctl,.rp-rap .cg-ctl2,.rp-rap .cg-ctl3{display:none}
+.rp-rap .cg-ctl.rp-garde{display:grid}
+.rp-rap [data-cg-xls],.rp-rap [data-vn-xls],.rp-rap [data-vf-xls],.rp-rap [data-vf-cmd],.rp-rap [data-pr-xls],.rp-rap [data-pr-xlsper],.rp-rap [data-pr-xlsdet],.rp-rap [data-pp-xls]{display:none!important}
+.rp-impr{padding:12px}
+@media (max-width:700px){.rp-cherche{width:100%}.rp-hd-t h1{font-size:20px;line-height:26px}}
+`;
+      (doc.head || doc.documentElement).appendChild(st);
+    }
+
     const vue = (v) => {
-      if (['ventes', 'facturation', 'leads', 'process', 'controle'].indexOf(v) < 0) v = 'ventes';
-      if (v === 'controle' && !controleAutorise()) v = 'ventes';
-      if (v === 'facturation' && !factAutorise()) v = 'ventes';
+      // Anciennes adresses (#facturation, #process, #controle) : le rapport correspondant.
+      if (v === 'facturation') { v = 'reporting'; R.cle = (String(((((wwLib.getFrontWindow && wwLib.getFrontWindow()) || window).oropraUser) || {}).VN_VO || '').toUpperCase() === 'VO') ? 'vo_fact' : 'vn'; }
+      else if (v === 'process') { v = 'reporting'; R.cle = 'process'; }
+      else if (v === 'controle') { v = 'reporting'; R.cle = 'controles'; }
+      else if (v === 'reporting' && R.ouvrirAuDepart === undefined) { R.cle = null; }
+      if (['ventes', 'leads', 'reporting'].indexOf(v) < 0) v = 'ventes';
       window.__OD_PERF_VUE__ = v;
+      __bascule.style.display = v === 'reporting' ? 'none' : '';
       __bascule.querySelectorAll('[data-vue]').forEach(b => { const on = b.getAttribute('data-vue') === v; b.classList.toggle('on', on); b.setAttribute('aria-selected', on); });
       __ventesHote.style.display = v === 'ventes' ? '' : 'none';
       __leadsHote.style.display = v === 'leads' ? '' : 'none';
-      __processHote.style.display = v === 'process' ? '' : 'none';
-      __controleHote.style.display = v === 'controle' ? '' : 'none';
-      __factHote.style.display = v === 'facturation' ? '' : 'none';
-      if (v === 'facturation' && !factCharge) { factCharge = true; ctlFact.charger(); }
+      __repHote.style.display = v === 'reporting' ? '' : 'none';
       if (v === 'leads' && !leadsCharge) { leadsCharge = true; ctlLeads.charger(); }
-      if (v === 'process' && !processCharge) { processCharge = true; ctlProcess.charger(); }
-      if (v === 'controle' && !controleCharge) { controleCharge = true; ctlControle.charger(); }
+      if (v === 'reporting') {
+        R.ouvrirAuDepart = undefined;
+        if (R.cle) ouvrirRapport(R.cle); else fermerRapport();
+        chargerCatalogue();
+      }
     };
-    // Le profil (oropraUser) peut arriver après le montage : on révèle l'onglet
-    // dès que le rôle est connu, et on honore #controle demandé au départ.
-    (function revelerControle(n) {
-      const b = __bascule.querySelector('[data-vue="controle"]');
-      if (!b) return;
-      const bf = __bascule.querySelector('[data-vue="facturation"]');
-      if (bf && factAutorise()) {
-        bf.hidden = false; bf.style.display = '';
-        if (window.__OD_PERF_FACT_ATTENTE__) { window.__OD_PERF_FACT_ATTENTE__ = false; vue('facturation'); }
-      }
-      if (controleAutorise()) {
-        b.hidden = false; b.style.display = '';
-        if (window.__OD_PERF_CG_ATTENTE__) { window.__OD_PERF_CG_ATTENTE__ = false; vue('controle'); }
-        return;
-      }
-      if (n < 40) setTimeout(() => revelerControle(n + 1), 250);
-    })(0);
     __bascule.addEventListener('click', (ev) => { const b = ev.target.closest('[data-vue]'); if (b) vue(b.getAttribute('data-vue')); });
-    // La barre du haut (topnav v35) bascule la vue sans recharger la page.
+    // La barre du haut (topnav) bascule la vue sans recharger la page.
     try { window.__odPerfVue = vue; const W2 = (wwLib.getFrontWindow && wwLib.getFrontWindow()) || window; W2.__odPerfVue = vue; } catch (e) { window.__odPerfVue = vue; }
     let depart = window.__OD_PERF_VUE__ || 'ventes';
     try { const W3 = (wwLib.getFrontWindow && wwLib.getFrontWindow()) || window; if (W3.__OD_PERF_VUE__) depart = W3.__OD_PERF_VUE__; } catch (e) {}
-    try { const W = (wwLib.getFrontWindow && wwLib.getFrontWindow()) || window; const hs = W.location.hash || ''; if (/leads/i.test(hs)) depart = 'leads'; else if (/process/i.test(hs)) depart = 'process'; else if (/controle/i.test(hs)) depart = 'controle'; else if (/facturation/i.test(hs)) depart = 'facturation'; } catch (e) { if (/leads/i.test(location.hash || '')) depart = 'leads'; else if (/process/i.test(location.hash || '')) depart = 'process'; else if (/controle/i.test(location.hash || '')) depart = 'controle'; }
-    if (depart === 'controle' && !controleAutorise()) window.__OD_PERF_CG_ATTENTE__ = true;
-    if (depart === 'facturation' && !factAutorise()) window.__OD_PERF_FACT_ATTENTE__ = true;
+    let hs = '';
+    try { const W = (wwLib.getFrontWindow && wwLib.getFrontWindow()) || window; hs = W.location.hash || ''; } catch (e) { hs = location.hash || ''; }
+    const mRep = /reporting(?:-([a-z0-9_]+))?/i.exec(hs);
+    if (mRep) { depart = 'reporting'; R.cle = mRep[1] || null; R.ouvrirAuDepart = true; }
+    else if (/leads/i.test(hs)) depart = 'leads';
+    else if (/process/i.test(hs)) depart = 'process';
+    else if (/controle/i.test(hs)) depart = 'controle';
+    else if (/facturation/i.test(hs)) depart = 'facturation';
     vue(depart);
   }
 

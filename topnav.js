@@ -1,5 +1,7 @@
 // ============================================================================
-//  TOP NAV — module One Data (OD.define)  v55 — CHARGEMENT SANS SECOUSSES
+//  TOP NAV — module One Data (OD.define)  v56 — CHARGEMENT SANS SECOUSSES
+//  v56 (09/12/2026) : Management › Reporting (page Performances, vue reporting),
+//    affiché seulement si reporting_acces() répond oui.
 //  v55 (08/12/2026) : au premier affichage de la session, les titres du menu
 //    n'apparaissent qu'une fois leurs pastilles arrivées (vers 1,8 s après
 //    l'ouverture de la page) : ils
@@ -469,7 +471,8 @@ OD.define('topnav', {
     ] },
     { label: 'Management', items: [
       { t: 'Bilatérales', p: P.bilat },
-      { t: 'Suivi activité', p: P.activite }
+      { t: 'Suivi activité', p: P.activite },
+      { t: 'Reporting', p: P.perf, vue: 'reporting', acces: 'reporting_acces' }
     ] },
     { label: 'Leads', leads: true, items: [
       { t: 'Leads management', p: P.marketing, leads: true },
