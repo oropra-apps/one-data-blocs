@@ -1,5 +1,6 @@
 // ============================================================================
 //  PERFORMANCES ÉQUIPE — module One Data (OD.define)  v1
+//  v60 (09/12/2026) : correctif — le rapport ouvert restait masqué (page blanche).
 //  v59 (09/12/2026) : page « Management › Reporting » (vue reporting, #reporting) :
 //    catalogue des rapports (reporting_catalogue, favoris), cadre commun avec
 //    export PDF de l'écran et Excel des données détaillées. Performances ne
@@ -5426,7 +5427,7 @@ OD.define('performances', {
     __repHote.style.display = 'none';
     __bascule.parentNode.appendChild(__repHote);
     const __repCat = doc.createElement('div'); __repCat.className = 'rp-cat';
-    const __repRap = doc.createElement('div'); __repRap.className = 'rp-rap';
+    const __repRap = doc.createElement('div'); __repRap.className = 'rp-rap'; __repRap.style.display = 'none';
     const __repHd = doc.createElement('div'); __repHd.className = 'rp-hd';
     const __repCorps = doc.createElement('div'); __repCorps.className = 'rp-corps';
     __repRap.appendChild(__repHd); __repRap.appendChild(__repCorps);
@@ -5638,7 +5639,6 @@ OD.define('performances', {
 .rp-etoile{border:0;background:transparent;padding:6px;margin:-6px;border-radius:6px;cursor:pointer;display:inline-flex}
 .rp-etoile:hover{background:#e8eff9}
 .rp-vide{background:#fff;border:1px solid #eaf0f9;border-radius:10px;padding:22px;font-size:14px;color:#4a6a8a}
-.rp-rap{display:none}
 .rp-hd{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap;margin:4px 0 16px}
 .rp-hd-g{display:flex;flex-direction:column;gap:6px;min-width:0}
 .rp-retour{border:0;background:none;padding:0;font:inherit;font-size:13px;font-weight:700;color:#2a5ea9;display:inline-flex;align-items:center;gap:4px;cursor:pointer;width:max-content}
