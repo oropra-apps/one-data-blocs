@@ -1,4 +1,13 @@
 // ============================================================================
+//  v84 (09/12/2026) : MODALE DE CHOIX (plusieurs commandes / propositions dans
+//    l'affaire) — chaque ligne se distingue d'un coup d'œil : visuel plus grand
+//    et plus net (560 px), secours sur une autre configuration du même modèle
+//    puis silhouette quand Toyota ne sert aucune image ; sous le véhicule, la
+//    motorisation, la teinte, puis statut BACS, n° TFR, date, livraison
+//    souhaitée, VIN réel, options et accessoires, campagnes, financement et
+//    reprise (RPC affaire_quotes_details, facultative : sans elle, la modale
+//    reste celle de la v83). Reprend aussi la date de création des commandes
+//    en haut à droite des cartes (commit du 09/12 9h52).
 //  v83 (26/11/2026) : FICHE VO — « Ancien propriétaire » et « Repreneur »
 //    (Planet VO²) dans « Stock · Achat », lus par public.vo_pvo_personnes(vin),
 //    comme dans la liste VO (vo-liste v44).
@@ -1473,6 +1482,38 @@ OD.define('kanban', {
     }
   }
 
+  // v84 : visuel d'une ligne de la modale de choix. Le CDN Toyota ne sert pas
+  // toutes les configurations : 560 px, puis 280 px, puis une autre
+  // configuration du même modèle (bacs_photos_alt, Team Colin), sinon silhouette.
+  const ODQ_SIL = '<svg width="58" height="36" viewBox="0 0 24 15" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 11l1.6-4.6A2 2 0 0 1 6.5 5h11a2 2 0 0 1 1.9 1.4L21 11"/><rect x="1.5" y="11" width="21" height="3" rx="1"/><circle cx="6.5" cy="14" r="1.2"/><circle cx="17.5" cy="14" r="1.2"/></svg>';
+  const ODQ_ALT = {};
+  function odqEssai(u) {
+    return new Promise(ok => {
+      if (!u) return ok(false);
+      const i = new Image(); let fini = false;
+      const t = setTimeout(() => { if (!fini) { fini = true; ok(false); } }, 6000);
+      i.onload = () => { if (!fini) { fini = true; clearTimeout(t); ok(i.naturalWidth > 1); } };
+      i.onerror = () => { if (!fini) { fini = true; clearTimeout(t); ok(false); } };
+      i.src = u;
+    });
+  }
+  async function odqPhoto(el, src) {
+    const grand = u => String(u || '').replace(/\/width\/280\/height\/167\//, '/width/560/height/334/');
+    const montrer = (u, ind) => { el.classList.remove('odq-img-vide'); if (ind) el.classList.add('odq-img-ind'); el.innerHTML = '<img src="' + esc(u) + '" alt="">'; };
+    if (src) {
+      for (const u of [grand(src), src]) if (u && await odqEssai(u)) return montrer(u, false);
+      if (/images\.toyota-europe\.com/.test(src)) {
+        try {
+          if (!ODQ_ALT[src]) ODQ_ALT[src] = ctx.supabase.rpc('bacs_photos_alt', { p_photo: src });
+          const r = await ODQ_ALT[src];
+          for (const a of ((r && !r.error && Array.isArray(r.data)) ? r.data : []))
+            for (const u of [grand(a), a]) if (await odqEssai(u)) return montrer(u, true);
+        } catch (e) {}
+      }
+    }
+    el.innerHTML = ODQ_SIL;
+  }
+
   // Plusieurs Quotes dans l'affaire : modale de choix, puis éditeur VN du Quote choisi.
   async function choisirQuoteVN(idPropale) {
     let quotes = [];
@@ -1485,6 +1526,14 @@ OD.define('kanban', {
         const nat = {};
         ((rv && rv.data) || []).forEach(x => { nat[String(x.id_propale_bdc)] = String(x.VN_VO || '').toUpperCase(); });
         quotes.forEach(q => { q.vn_vo = nat[String(q.id_propale_bdc)] || ''; });
+      } catch (e) {}
+    }
+    // v84 : détails pour distinguer les lignes (facultatif, Team Colin)
+    let DET = {};
+    if (quotes.length > 1) {
+      try {
+        const rd = await ctx.supabase.rpc('affaire_quotes_details', { p_ids: quotes.map(q => Number(q.id_propale_bdc)) });
+        if (rd && !rd.error && rd.data && typeof rd.data === 'object') DET = rd.data;
       } catch (e) {}
     }
     if (quotes.length <= 1) {
@@ -1501,32 +1550,64 @@ OD.define('kanban', {
     ov.addEventListener('mousedown', e => { if (e.target === ov) fermer(); });
     const cSrc = findCard(idPropale) || {};
     const estCmd = (cSrc.nature === 'commande');
+    const STQ = { 'Draft': 'Simulation', 'Printed': 'Éditée', 'Awaiting Approval': 'Approbation lancée', 'Refused': 'Refusée',
+      'Transmitted to TFR': 'Transmise à TFR', 'Validated': 'Validée', 'Delivered': 'Livrée', 'Closed': 'Clôturée',
+      'Cancelled': 'Abandonnée', 'Canceled': 'Abandonnée' };
+    const jjq = v => { if (!v) return ''; const x = new Date(String(v).length === 10 ? v + 'T12:00:00' : v); return isNaN(x) ? '' : x.toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit', year: '2-digit' }); };
     const rows = quotes.map(q => {
-      const prix = (q.montant != null && q.montant !== '') ? eur(q.montant) : '\u2014';
-      const img = q.photo
-        ? '<img class="odq-img" src="' + esc(q.photo) + '" onerror="this.className=\'odq-img odq-img-vide\';this.removeAttribute(\'src\')">'
-        : '<span class="odq-img odq-img-vide"></span>';
+      const prix = (q.montant != null && q.montant !== '') ? eur(q.montant) : '—';
+      const D = DET[String(q.id_propale_bdc)] || {};
+      const img = '<span class="odq-img odq-img-vide" data-odq-photo="' + esc(q.photo || '') + '"></span>';
       const sf = esc(q.bacs_sf_id || ''), lib = esc(q.vehicule || '');
+      const vinOk = D.vin && !/^UNDEF/i.test(D.vin) ? D.vin : '';
+      const chips = [
+        D.statut && STQ[D.statut] ? '<span class="odq-chip odq-st"' + (PASTILLES_BACS[D.statut] ? ' style="color:' + PASTILLES_BACS[D.statut][1] + ';background:' + PASTILLES_BACS[D.statut][2] + '"' : '') + '>' + esc(STQ[D.statut]) + '</span>' : '',
+        D.num_tfr ? '<span class="odq-chip">TFR ' + esc(D.num_tfr) + '</span>' : '',
+        D.date ? '<span class="odq-chip">' + (estCmd ? 'cde ' : 'du ') + esc(jjq(D.date)) + '</span>' : '',
+        D.livraison ? '<span class="odq-chip">livr. ' + esc(jjq(String(D.livraison).slice(0, 10))) + '</span>' : '',
+        vinOk ? '<span class="odq-chip">VIN …' + esc(vinOk.slice(-8)) + '</span>' : ''
+      ].join('');
+      const det = [
+        (D.options || []).length ? '<span><em>Options</em> ' + esc(D.options.join(' · ')) + '</span>' : '',
+        (D.campagnes || []).length ? '<span><em>Remises</em> ' + esc(D.campagnes.join(' · ')) + '</span>' : '',
+        D.financement ? '<span><em>Financement</em> ' + esc(D.financement) + '</span>' : '',
+        D.reprise ? '<span><em>Reprise</em> ' + esc(eur(D.reprise)) + '</span>' : ''
+      ].filter(Boolean).join('');
       return '<div class="odq-row">'
         + '<button type="button" data-vnq="' + q.id_propale_bdc + '" class="odq-main' + (q.vn_vo === 'VN' ? ' odq-vn' : (q.vn_vo === 'VO' ? ' odq-vo' : '')) + '">' + img
-        + '<span class="odq-txt"><b>' + (lib || '\u2014') + '</b>'
-        + (q.couleur ? '<i>' + esc(q.couleur) + '</i>' : '<i class="odq-vide">couleur non renseign\u00e9e</i>') + '</span>'
+        + '<span class="odq-txt"><b>' + (lib || '—') + '</b>'
+        + (D.motorisation || q.couleur
+            ? '<i>' + esc([D.motorisation, q.couleur].filter(Boolean).join(' · ')) + '</i>'
+            : '<i class="odq-vide">couleur non renseignée</i>')
+        + (chips ? '<span class="odq-chips">' + chips + '</span>' : '')
+        + (det ? '<span class="odq-det">' + det + '</span>' : '')
+        + '</span>'
         + '<span class="odq-prix">' + prix + '</span></button>'
         + (estCmd ? '' : '<button type="button" class="odq-act odq-cmd" title="Passer en commande" data-vnq-cmd="' + q.id_propale_bdc + '" data-vnq-sf="' + sf + '">' + ICON_CART + '</button>')
         + '<button type="button" class="odq-act odq-del" title="Abandonner" data-vnq-del="' + q.id_propale_bdc + '" data-vnq-sf="' + sf + '" data-vnq-lib="' + lib + '">' + ICON_X + '</button>'
         + '</div>';
     }).join('');
     const modal = d.createElement('div');
-    modal.style.cssText = 'background:#fff;border-radius:18px;width:100%;max-width:600px;box-shadow:0 30px 80px rgba(31,74,133,.35);margin:auto;position:relative;padding:22px;font-family:inherit';
-    if (!doc.getElementById('odq-style')) {
-      const st = doc.createElement('style'); st.id = 'odq-style';
+    modal.style.cssText = 'background:#fff;border-radius:18px;width:100%;max-width:760px;box-shadow:0 30px 80px rgba(31,74,133,.35);margin:auto;position:relative;padding:22px;font-family:inherit';
+    if (!doc.getElementById('odq-style-84')) {
+      const vieux = doc.getElementById('odq-style'); if (vieux) vieux.remove();
+      const st = doc.createElement('style'); st.id = 'odq-style-84';
       st.textContent =
         '.odq-row{display:flex;gap:8px;align-items:stretch;margin-bottom:2px}' +
         '.odq-main{flex:1;display:flex;gap:14px;align-items:center;text-align:left;border:1px solid #e3edf9;background:#fff;border-radius:12px;padding:10px 14px;cursor:pointer;font:inherit;transition:.12s}' +
         '.odq-main:hover{border-color:#2a5ea9;background:#f7faff}' +
         '.odq-main.odq-vn{border-left:3px solid #53bda7}.odq-main.odq-vo{border-left:3px solid #fac055}' +
         '.odq-main.odq-vn:hover{border-left-color:#53bda7}.odq-main.odq-vo:hover{border-left-color:#fac055}' +
-        '.odq-img{width:88px;height:54px;object-fit:contain;border-radius:8px;background:#eef2f7;flex:0 0 auto;display:inline-block}' +
+        '.odq-main{align-items:flex-start}' +
+        '.odq-img{width:132px;height:79px;object-fit:contain;border-radius:8px;background:#eef2f7;flex:0 0 auto;display:inline-flex;align-items:center;justify-content:center;color:#9fb3cc;overflow:hidden}' +
+        '.odq-img img{width:100%;height:100%;object-fit:contain}' +
+        '.odq-img-ind{position:relative}.odq-img-ind::after{content:"indicatif";position:absolute;right:4px;bottom:3px;font-size:9px;font-weight:700;color:#4a6a8a;background:rgba(255,255,255,.85);border-radius:4px;padding:0 4px}' +
+        '.odq-chips{display:flex;flex-wrap:wrap;gap:4px;margin-top:4px}' +
+        '.odq-chip{font-size:11px;font-weight:700;color:#1f4a87;background:#eaf0f9;border-radius:999px;padding:1px 8px;white-space:nowrap}' +
+        '.odq-chip.odq-st{color:#1d6e5f;background:#e1f5ee}' +
+        '.odq-det{display:flex;flex-direction:column;gap:1px;margin-top:5px;font-size:11.5px;line-height:15px;color:#4a6a8a}' +
+        '.odq-det span{display:-webkit-box;-webkit-line-clamp:1;-webkit-box-orient:vertical;overflow:hidden}' +
+        '.odq-det em{font-style:normal;font-weight:800;color:#6b8bb3;margin-right:4px}' +
         '.odq-txt{flex:1;display:flex;flex-direction:column;gap:2px;min-width:0}' +
         '.odq-txt b{font-weight:800;color:#1f2b45;font-size:14px}' +
         '.odq-txt i{font-style:normal;color:#7a98c5;font-size:12.5px}' +
@@ -1548,6 +1629,7 @@ OD.define('kanban', {
     close.style.cssText = 'position:absolute;top:-12px;right:-12px;width:34px;height:34px;border-radius:50%;border:1.5px solid #e2eaf5;background:#fff;cursor:pointer;color:#7a98c5;font-size:16px;line-height:1;display:flex;align-items:center;justify-content:center;padding:0;box-shadow:0 2px 8px rgba(31,74,133,.25);z-index:20';
     close.addEventListener('click', fermer);
     modal.appendChild(close); ov.appendChild(modal); d.body.appendChild(ov);
+    modal.querySelectorAll('[data-odq-photo]').forEach(el => odqPhoto(el, el.getAttribute('data-odq-photo')));
     modal.addEventListener('click', e => {
       const cmd = e.target.closest('[data-vnq-cmd]');
       if (cmd) {
