@@ -1,5 +1,7 @@
 // ============================================================================
 //  PERFORMANCES ÉQUIPE — module One Data (OD.define)  v1
+//  v64 (09/12/2026) : Reporting réservé aux administrateurs (rôle 1) pour l'instant ;
+//    les autres gardent Facturation, Process et Contrôle de gestion dans Performances.
 //  v63 (09/12/2026) : Commandes et livraisons VN — retour à toutes les commandes,
 //    grands comptes compris (« dont N grands comptes » sous la tuile).
 //  v62 (09/12/2026) : Commandes et livraisons VN — commandes hors vendeurs grands
@@ -5555,7 +5557,8 @@ OD.define('performances', {
       const ec = ECRANS[cle];
       if (!ec) { fermerRapport(); return; }
       R.cle = cle; hashRep(cle);
-      __repCat.style.display = 'none'; __repRap.style.display = '';
+      __repHote.classList.remove('rp-classique'); __repHd.style.display = '';
+      __repCat.style.display = 'none'; __repRap.style.display = 'block';
       __factHote.style.display = ec.h === 'fact' ? '' : 'none';
       __controleHote.style.display = ec.h === 'cg' ? '' : 'none';
       __processHote.style.display = ec.h === 'process' ? '' : 'none';
@@ -5706,9 +5709,9 @@ OD.define('performances', {
 .rp-menu button:hover{background:#e8eff9}
 .rp-menu button small{display:block;font-weight:400;font-size:12px;color:#4a6a8a;margin-top:2px}
 .rp-menu-vide{padding:10px;font-size:13px;color:#4a6a8a}
-.rp-rap .cg-ctl,.rp-rap .cg-ctl2,.rp-rap .cg-ctl3{display:none}
-.rp-rap .cg-ctl.rp-garde{display:grid}
-.rp-rap [data-cg-xls],.rp-rap [data-vn-xls],.rp-rap [data-vf-xls],.rp-rap [data-vf-cmd],.rp-rap [data-pr-xls],.rp-rap [data-pr-xlsper],.rp-rap [data-pr-xlsdet],.rp-rap [data-pp-xls]{display:none!important}
+.rp-root:not(.rp-classique) .rp-rap .cg-ctl,.rp-root:not(.rp-classique) .rp-rap .cg-ctl2,.rp-root:not(.rp-classique) .rp-rap .cg-ctl3{display:none}
+.rp-root:not(.rp-classique) .rp-rap .cg-ctl.rp-garde{display:grid}
+.rp-root:not(.rp-classique) .rp-rap [data-cg-xls],.rp-root:not(.rp-classique) .rp-rap [data-vn-xls],.rp-root:not(.rp-classique) .rp-rap [data-vf-xls],.rp-root:not(.rp-classique) .rp-rap [data-vf-cmd],.rp-root:not(.rp-classique) .rp-rap [data-pr-xls],.rp-root:not(.rp-classique) .rp-rap [data-pr-xlsper],.rp-root:not(.rp-classique) .rp-rap [data-pr-xlsdet],.rp-rap [data-pp-xls]{display:none!important}
 .rp-impr{padding:16px 20px;background:#fff}
 .rp-impr .rp-hd-d,.rp-impr .rp-retour,.rp-impr .rp-etoile,.rp-impr .pl-bar,.rp-impr .cg-outils,.rp-impr .cg-ctl,.rp-impr .cg-toast{display:none!important}
 .rp-impr .cg-chev{visibility:hidden}
@@ -5719,21 +5722,67 @@ OD.define('performances', {
       (doc.head || doc.documentElement).appendChild(st);
     }
 
+    // v64 (09/12/2026) : le Reporting est réservé aux administrateurs (rôle 1) le temps
+    // de la mise au point. Les autres retrouvent leurs onglets d'avant dans
+    // Performances (Facturation, Process, Contrôle de gestion), mêmes écrans.
+    const estAdmin = () => monRole() === 1;
+    function majBascule() {
+      const cl = !estAdmin();
+      let h = '<button type="button" role="tab" data-vue="ventes">Commandes</button>';
+      if (cl && factAutorise()) h += '<button type="button" role="tab" data-vue="facturation">Facturation</button>';
+      h += '<button type="button" role="tab" data-vue="leads">Leads</button>';
+      if (cl) h += '<button type="button" role="tab" data-vue="process">Process</button>';
+      if (cl && controleAutorise()) h += '<button type="button" role="tab" data-vue="controle">Contrôle de gestion</button>';
+      if (__bascule.__h !== h) { __bascule.innerHTML = h; __bascule.__h = h; }
+    }
+    function ouvrirClassique(v) {
+      __repHote.classList.add('rp-classique');
+      __repCat.style.display = 'none'; __repRap.style.display = 'block'; __repHd.style.display = 'none';
+      const h = v === 'facturation' ? 'fact' : v === 'controle' ? 'cg' : 'process';
+      __factHote.style.display = h === 'fact' ? '' : 'none';
+      __controleHote.style.display = h === 'cg' ? '' : 'none';
+      __processHote.style.display = h === 'process' ? '' : 'none';
+      if (h === 'fact') {
+        const G = window.__OD_PERF_FACT__;
+        if (G) { G.rep = null; if (['vn', 'vo_fact', 'labels'].indexOf(G.ctl) < 0) G.ctl = (String(((((wwLib.getFrontWindow && wwLib.getFrontWindow()) || window).oropraUser) || {}).VN_VO || '').toUpperCase() === 'VO') ? 'vo_fact' : 'vn'; }
+        factCharge = true; ctlFact.charger();
+      } else if (h === 'cg') {
+        const G = window.__OD_PERF_CG__; if (G) G.rep = null;
+        controleCharge = true; ctlControle.charger();
+      } else if (!processCharge) { processCharge = true; ctlProcess.charger(); }
+    }
     const vue = (v) => {
-      // Anciennes adresses (#facturation, #process, #controle) : le rapport correspondant.
-      if (v === 'facturation') { v = 'reporting'; R.cle = (String(((((wwLib.getFrontWindow && wwLib.getFrontWindow()) || window).oropraUser) || {}).VN_VO || '').toUpperCase() === 'VO') ? 'vo_fact' : 'vn'; }
-      else if (v === 'process') { v = 'reporting'; R.cle = 'process'; }
-      else if (v === 'controle') { v = 'reporting'; R.cle = 'controles'; }
-      else if (v === 'reporting' && R.ouvrirAuDepart === undefined) { R.cle = null; }
-      if (['ventes', 'leads', 'reporting'].indexOf(v) < 0) v = 'ventes';
+      const admin = estAdmin();
+      majBascule();
+      if (admin) {
+        // Anciennes adresses (#facturation, #process, #controle) : le rapport correspondant.
+        if (v === 'facturation') { v = 'reporting'; R.cle = (String(((((wwLib.getFrontWindow && wwLib.getFrontWindow()) || window).oropraUser) || {}).VN_VO || '').toUpperCase() === 'VO') ? 'vo_fact' : 'vn'; }
+        else if (v === 'process') { v = 'reporting'; R.cle = 'process'; }
+        else if (v === 'controle') { v = 'reporting'; R.cle = 'controles'; }
+        else if (v === 'reporting' && R.ouvrirAuDepart === undefined) { R.cle = null; }
+      } else {
+        // Adresse #reporting-xxx d'un non-administrateur : l'onglet d'avant correspondant.
+        if (v === 'reporting') {
+          const c = R.cle;
+          v = (c === 'process') ? 'process' : (c === 'vop' || c === 'primes' || c === 'controles') ? 'controle' : (c ? 'facturation' : 'ventes');
+          R.cle = null;
+        }
+        if (v === 'facturation' && !factAutorise()) v = 'ventes';
+        if (v === 'controle' && !controleAutorise()) v = 'ventes';
+      }
+      const VUES = admin ? ['ventes', 'leads', 'reporting'] : ['ventes', 'leads', 'facturation', 'process', 'controle'];
+      if (VUES.indexOf(v) < 0) v = 'ventes';
       window.__OD_PERF_VUE__ = v;
+      const classique = !admin && (v === 'facturation' || v === 'process' || v === 'controle');
       __bascule.style.display = v === 'reporting' ? 'none' : '';
       __bascule.querySelectorAll('[data-vue]').forEach(b => { const on = b.getAttribute('data-vue') === v; b.classList.toggle('on', on); b.setAttribute('aria-selected', on); });
       __ventesHote.style.display = v === 'ventes' ? '' : 'none';
       __leadsHote.style.display = v === 'leads' ? '' : 'none';
-      __repHote.style.display = v === 'reporting' ? '' : 'none';
+      __repHote.style.display = (v === 'reporting' || classique) ? '' : 'none';
       if (v === 'leads' && !leadsCharge) { leadsCharge = true; ctlLeads.charger(); }
+      if (classique) { ouvrirClassique(v); return; }
       if (v === 'reporting') {
+        __repHote.classList.remove('rp-classique'); __repHd.style.display = '';
         R.ouvrirAuDepart = undefined;
         if (R.cle) ouvrirRapport(R.cle); else fermerRapport();
         chargerCatalogue();
@@ -5752,7 +5801,14 @@ OD.define('performances', {
     else if (/process/i.test(hs)) depart = 'process';
     else if (/controle/i.test(hs)) depart = 'controle';
     else if (/facturation/i.test(hs)) depart = 'facturation';
-    vue(depart);
+    // Le rôle arrive parfois juste après le montage : on l'attend un court instant.
+    let essais = 0;
+    (function partir() {
+      if (monRole() == null && essais++ < 30) { setTimeout(partir, 100); return; }
+      vue(depart);
+      // Profil arrivé plus tard (onglets réservés) : on redessine la barre.
+      let n = 0; const t = setInterval(() => { majBascule(); __bascule.querySelectorAll('[data-vue]').forEach(b => { const on = b.getAttribute('data-vue') === window.__OD_PERF_VUE__; b.classList.toggle('on', on); }); if (++n > 20) clearInterval(t); }, 500);
+    })();
   }
 
   // ensureRenderedPerf retiré : le loader possède le cycle de vie et re-monte
