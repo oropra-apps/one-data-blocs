@@ -1,5 +1,7 @@
 // ============================================================================
 //  propale-vn.js — Fiche commande / simulation BACS (One Data)
+//  v9 (09/12/2026) : visuel véhicule robuste (560 px, secours même modèle,
+//    cadre explicite si Toyota ne sert aucune image).
 //  v8 (09/12/2026) : refonte. La fiche se lit autour des trois composantes
 //    d'une vente — qui achète, qui vend, ce qui est vendu — puis le suivi de la
 //    commande (simulation → commande → TFR → AMC → livraison → facture DMS),
@@ -119,6 +121,9 @@
   .pf-note{background:#f5f8fc;border-radius:8px;padding:8px 10px;font-size:12px;line-height:16px;color:#4a6a8a}
   .pf-photo{width:100%;aspect-ratio:16/7;background:#f5f8fc;border-radius:8px;display:flex;align-items:center;justify-content:center;font-size:12px;color:#4a6a8a;overflow:hidden}
   .pf-photo img{width:100%;height:100%;object-fit:contain}
+  .pf-photo.vide{flex-direction:column;gap:6px;background:linear-gradient(180deg,#f5f8fc,#eaf0f9);color:#6b8bb3;text-align:center;padding:12px}
+  .pf-photo.vide svg{opacity:.75}
+  .pf-photo-ind{font-size:11px;line-height:14px;color:#4a6a8a;text-align:right;margin-top:-6px}
   .pf-card{background:#fff;border:1px solid #eaf0f9;border-radius:10px;padding:16px 20px;min-width:0}
   .pf-h{font-size:12.5px;line-height:16px;font-weight:800;letter-spacing:.06em}
   .pf-frise{display:grid;grid-template-columns:repeat(var(--n),minmax(0,1fr));gap:8px;margin-top:12px}
@@ -290,7 +295,7 @@
     const photo = V.config_photo || V.photo || null;
     const blocVendu = `<div class="pf-qui">
       <div class="pf-qui-h">${ico('auto')}<b>${vn ? 'Véhicule neuf · ' + (P.vin ? 'en stock' : 'commande usine') : (vdvk ? 'VD/VK · stock VO' : 'Véhicule d\'occasion · stock')}</b></div>
-      <div class="pf-photo">${photo ? `<img src="${esc(photo)}" alt="" onerror="this.parentNode.textContent='Visuel indisponible'">` : 'Visuel indisponible'}</div>
+      <div class="pf-photo" data-photo="${esc(photo || '')}"></div>
       <div class="pf-nom" style="font-size:17px;line-height:23px">${esc(vehNom(P.libelle || V.config_libelle || ''))}</div>
       <div class="pf-kv">${vn ? kv('Teinte', esc(ext || '')) + kv('Sellerie', esc(int || '')) : kv('Immatriculation', esc(V.immatriculation || '')) + kv('Kilométrage', has(V.km) ? esc(num(V.km).toLocaleString('fr-FR')) + ' km' : '') + kv('Garantie', gar ? esc(phrase(gar.lib).replace(/^Label Toyota Occasions/i, 'Label')) : '')}${kv(vn ? 'Prix catalogue' : 'Prix', vehL ? eur(vehL.ttc) : '')}${kv('VIN', esc(P.vin || ''))}</div>
     </div>`;
@@ -386,12 +391,50 @@
     });
   }
 
+  // ---- Visuel véhicule --------------------------------------------------------
+  // Le CDN Toyota ne sert pas toutes les configurations (ex. PROACE CITY EV MY25
+  // en 404) : on essaie le visuel en 560 px, puis en 280 px, puis d'autres
+  // configurations du même modèle (bacs_photos_alt, même teinte d'abord) ;
+  // sans rien de servi, un cadre propre qui le dit.
+  const grand = u => String(u || '').replace(/\/width\/280\/height\/167\//, '/width/560/height/334/');
+  const essai = u => new Promise(ok => {
+    if (!u) return ok(false);
+    const i = new Image(); let fini = false;
+    const t = setTimeout(() => { if (!fini) { fini = true; ok(false); } }, 6000);
+    i.onload = () => { if (!fini) { fini = true; clearTimeout(t); ok(i.naturalWidth > 1); } };
+    i.onerror = () => { if (!fini) { fini = true; clearTimeout(t); ok(false); } };
+    i.src = u;
+  });
+  const VIDE = `<svg width="64" height="40" viewBox="0 0 24 15" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 11l1.6-4.6A2 2 0 0 1 6.5 5h11a2 2 0 0 1 1.9 1.4L21 11"/><rect x="1.5" y="11" width="21" height="3" rx="1"/><circle cx="6.5" cy="14" r="1.2"/><circle cx="17.5" cy="14" r="1.2"/></svg><span>Pas de visuel Toyota pour cette configuration</span>`;
+  async function chargerPhoto(root) {
+    const cadre = root.querySelector('.pf-photo[data-photo]');
+    if (!cadre) return;
+    const src = cadre.getAttribute('data-photo');
+    const montrer = (u, indicatif) => {
+      cadre.classList.remove('vide');
+      cadre.innerHTML = `<img src="${esc(u)}" alt="">`;
+      if (indicatif) cadre.insertAdjacentHTML('afterend', '<div class="pf-photo-ind">visuel indicatif (autre configuration du modèle)</div>');
+    };
+    cadre.classList.add('vide'); cadre.innerHTML = '<span>Chargement du visuel…</span>';
+    if (src) {
+      for (const u of [grand(src), src]) if (u && await essai(u)) return montrer(u, false);
+      try {
+        const { data } = await supa().rpc('bacs_photos_alt', { p_photo: src });
+        for (const a of (Array.isArray(data) ? data : [])) {
+          for (const u of [grand(a), a]) if (await essai(u)) return montrer(u, true);
+        }
+      } catch (e) { /* secours indisponible : cadre vide */ }
+    }
+    cadre.innerHTML = VIDE;
+  }
+
   // ---- Boot -----------------------------------------------------------------
   const root = __anchor;
   root.innerHTML = '<div style="padding:24px;color:#4a6a8a;font-family:\'Nunito Sans\',system-ui,sans-serif">Chargement de la fiche…</div>';
   try {
     await load();
     render(root);
+    chargerPhoto(root);
   } catch (e) {
     root.innerHTML = `<style>${CSS}</style><div class="pf"><div class="pf-err">Impossible d'afficher la fiche : ${esc(e && e.message || e)}</div></div>`;
   }
