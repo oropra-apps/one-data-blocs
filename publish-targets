@@ -119,3 +119,8 @@ entourage     = teamcolin
 # api_actif sont faux ; pour l'ouvrir à un autre client, ajouter son slug
 # ici et republier.
 connecteur-ia = demo-public,oropra
+
+# Fiche commande / simulation v8 (09/12/2026) : lit la fonction SQL
+# propale_fiche et les lignes BACS (bacs_document_lignes), qui n'existent
+# que chez Team Colin. Le reste de la flotte reste en v7.
+propale-vn    = teamcolin
