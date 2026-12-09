@@ -1,5 +1,7 @@
 // ============================================================================
 //  PERFORMANCES ÉQUIPE — module One Data (OD.define)  v1
+//  v68 (09/12/2026) : pendant un recalcul, les chiffres restent affichés (grisés) au lieu
+//    de laisser place à « Chargement… » (rapports VN, VO, labels, primes, Leads, Process).
 //  v67 (09/12/2026) : sélecteur de période réactif — boutons et dates repeints au clic,
 //    calcul 0,6 s après le dernier geste, contenu grisé et « Mise à jour… » en attendant.
 //  v66 (09/12/2026) : sélecteur de période commun — année, T1 à T4 multi-sélection
@@ -2744,7 +2746,17 @@ OD.define('performances', {
         + '@keyframes odpPulse{0%,100%{opacity:1}50%{opacity:.4}}';
       (d.head || d.documentElement).appendChild(st);
     }
-    return { barre, lier, bornes, css, actif };
+    // Contenu existant grisé + « Mise à jour… » pendant un recalcul (la barre de période reste vive).
+    function griser(host) {
+      const odp = host.querySelector('.odp'); if (!odp) return;
+      if (!odp.parentNode.querySelector('.odp-maj')) {
+        const m = (host.ownerDocument || document).createElement('span'); m.className = 'odp-maj'; m.textContent = 'Mise à jour…';
+        odp.parentNode.insertBefore(m, odp.nextSibling);
+      }
+      let top = odp; while (top && top.parentElement && top.parentElement !== host) top = top.parentElement;
+      Array.from(host.children).forEach(ch => { if (ch !== top && !ch.classList.contains('cg-ctl')) { ch.style.transition = 'opacity .15s'; ch.style.opacity = '.45'; ch.style.pointerEvents = 'none'; } });
+    }
+    return { barre, lier, bornes, css, actif, griser };
   })();
 
   async function bootstrap() {
@@ -2903,7 +2915,7 @@ OD.define('performances', {
     function niveauDelai(p) { return p == null ? 'n' : p >= 80 ? 'ok' : p >= 50 ? 'warn' : 'crit'; }
 
     async function charger() {
-      const t = ++jeton; charge = false; erreur = null; rendre();
+      const t = ++jeton; charge = false; erreur = null; rendre(); if (data) ODP.griser(host);
       const [d, f] = periodeL();
       try {
         const r = await sb.rpc('perf_leads', { p_deb: d, p_fin: f, p_sites: L.site ? [Number(L.site)] : null, p_univers: L.univers || null });
@@ -3023,7 +3035,7 @@ OD.define('performances', {
       h += '<span class="pl-lbl">Univers</span><div class="pl-seg">'
         + [['', 'VN + VO'], ['VN', 'VN'], ['VO', 'VO']].map(u => '<button type="button" class="' + ((L.univers || '') === u[0] ? 'on' : '') + '" data-pl-univ="' + u[0] + '">' + u[1] + '</button>').join('') + '</div>';
       h += '</div>';
-      if (!charge) { host.innerHTML = h + '<div class="pl-vide">Chargement des indicateurs…</div>'; lier(); return; }
+      if (!charge && !data) { host.innerHTML = h + '<div class="pl-vide">Chargement des indicateurs…</div>'; lier(); return; }
       if (erreur) { host.innerHTML = h + '<div class="pl-vide err">Les indicateurs n\'ont pas pu être chargés : ' + e(erreur) + '</div>'; lier(); return; }
       const k = data.kpi || {}, p = data.prec || {};
       if (!k.recus) { host.innerHTML = h + '<div class="pl-vide">Aucun lead ' + (L.univers ? L.univers + ' ' : '') + 'reçu sur cette période et ce périmètre.</div>'; lier(); return; }
@@ -3192,7 +3204,7 @@ OD.define('performances', {
     const NA = '<span class="pl-na">0</span>';
 
     async function charger() {
-      const t = ++jeton; charge = false; erreur = null; rendre();
+      const t = ++jeton; charge = false; erreur = null; rendre(); if (data) ODP.griser(host);
       const [d, f] = periodeP();
       try {
         const r = await sb.rpc('perf_process_devis', { p_deb: d, p_fin: f, p_sites: null, p_id_user: null });
@@ -3332,7 +3344,7 @@ OD.define('performances', {
       h += '</div>';
       h += '<div class="pp-regles"><b>La règle :</b> chaque client croisé par un vendeur — lead contacté, appel entrant de plus d\'1 minute, rendez-vous en concession — doit avoir un devis dans BACS. '
         + 'Un client sans devis est compté « sans devis » tant que le devis n\'est pas fait, même s\'il a été contacté hier : c\'est la liste à traiter.</div>';
-      if (!charge) { host.innerHTML = h + '<div class="pl-vide">Chargement des indicateurs…</div>'; lier(); return; }
+      if (!charge && !data) { host.innerHTML = h + '<div class="pl-vide">Chargement des indicateurs…</div>'; lier(); return; }
       if (erreur) { host.innerHTML = h + '<div class="pl-vide err">Les indicateurs n\'ont pas pu être chargés : ' + e(erreur) + '</div>'; lier(); return; }
       const { S } = idx(), sel = P.sel;
       const k = somme((data.cellules || []).filter(c => dansSel(c, sel, S)));
@@ -3576,7 +3588,8 @@ OD.define('performances', {
     const LIB_FAM = { COMPTANT: 'Comptant', EASY: 'Easy', LOA: 'LOA', CREDIT: 'Crédit', LLD: 'LLD', SERVICE: 'Service seul', AUTRE: 'Autre', INCONNU: 'Produit non précisé' };
 
     async function charger(silencieux) {
-      const t = ++jeton; if (!silencieux) { charge = false; erreur = null; rendre(); }
+      const t = ++jeton; if (!silencieux) { charge = false; erreur = null; rendre();
+        if ((G.ctl === 'vn' && !chargeVn && dataVn) || (G.ctl === 'vo_fact' && !chargeVf && dataVf) || ((G.ctl === 'labels' || G.ctl === 'primes') && !chargePr && dataPr)) ODP.griser(host); }
       if (G.ctl === 'primes' && primesOk === false) G.ctl = 'stock_dbs';
       if (G.ctl === 'primes' || G.ctl === 'labels') return chargerPrimes(t);
       if (G.ctl === 'vn') return chargerVn(t);
@@ -4132,7 +4145,7 @@ OD.define('performances', {
         + '<span class="cg-outils"><button type="button" class="cg-btn" data-vn-xls="mois" title="Commandes BACS VN de la période, avec livraison souhaitée, date et code AMC">⇩ Excel · commandes VN ' + (unMoisVn ? 'du mois' : 'de la période') + '</button><button type="button" class="cg-btn" data-vn-xls="carnet" title="Commandes VN transmises à Toyota, sans AMC et non facturées">⇩ Excel · carnet non livré</button></span></div>';
       h += '<div class="pp-regles cg-regle"><b>Les règles :</b> <b>commandes</b> = bons de commande BACS validés, transmis ou clôturés de l\'univers VN (VD/VK compris, sauf ceux des vendeurs VO), grands comptes compris (Performances les montre à part), contre l\'objectif VN de la page Objectifs (particuliers + pro). <b>Livraisons</b> = AMC Toyota du mois, contre l\'objectif AMC de la concession fixé par Toyota. <b>Reste à faire</b> = objectif − réalisé, et ce qu\'il faut faire par jour ouvré restant (lundi-samedi). <b>Carnet</b> = commandes transmises à Toyota, sans AMC et non facturées dans le DMS : « livrable » si la livraison souhaitée tombe au plus tard ce mois-ci.</div>';
       if (toast) h += '<div class="cg-toast">' + toast + '</div>';
-      if (!chargeVn) return h + '<div class="pl-vide">Chargement des commandes et livraisons…</div>';
+      if (!chargeVn && !dataVn) return h + '<div class="pl-vide">Chargement des commandes et livraisons…</div>';
       if (erreurVn) return h + '<div class="pl-vide err">Le suivi n\'a pas pu être chargé : ' + e(erreurVn) + '</div>';
       const T = totVn(null), A = amcVn(null);
       const rafC = Math.max(0, Math.round(T.obj) - T.cdes), rafL = A ? Math.max(0, Math.round(A.obj) - A.amc) : null;
@@ -4283,7 +4296,7 @@ OD.define('performances', {
         + REGLES_VF.map(x => '<button type="button" class="' + (F.regle === x[0] ? 'on' : '') + '" data-vf-regle="' + x[0] + '" title="' + e(x[2]) + '">' + x[1] + '</button>').join('') + '</div>'
         + '<span class="cg-outils"><button type="button" class="cg-btn" data-vf-xls title="Le tableau ci-dessous, au format du suivi de facturation VO">⇩ Excel · facturation</button><button type="button" class="cg-btn" data-vf-cmd title="Commandes BACS VO de la période, avec livraison souhaitée">⇩ Excel · commandes VO ' + (unMois ? 'du mois' : 'de la période') + '</button></span></div>';
       if (toast) h += '<div class="cg-toast">' + toast + '</div>';
-      if (!chargeVf) return h + '<div class="pl-vide">Chargement de la facturation VO…</div>';
+      if (!chargeVf && !dataVf) return h + '<div class="pl-vide">Chargement de la facturation VO…</div>';
       if (erreurVf) return h + '<div class="pl-vide err">La facturation VO n\'a pas pu être chargée : ' + e(erreurVf) + '</div>';
       const T = totVf(null);
       const cibleTis = Number(dataVf.cible_tis || 0);
@@ -4504,7 +4517,7 @@ OD.define('performances', {
         + '<span class="cg-outils"><button type="button" class="cg-btn" data-pr-info title="D\'où viennent ces chiffres">ⓘ</button><button type="button" class="cg-btn" data-pr-xls>⇩ Excel</button></span></div>';
       if (P.info) h += '<div class="pp-regles cg-regle"><b>La source :</b> le portail Toyota « Suivi Performance Commerciale », relevé <b>toutes les heures</b>. Les montants sont <b>ceux de Toyota</b>, sans recalcul : le total d\'un trimestre comprend les primes des mois, l\'aménagement trimestriel et le rattrapage ; la VN y ajoute un bonus/malus CO2 par semestre. Pastilles : % de réalisation de l\'objectif Toyota — vert ≥ 100 %, orange entre le seuil de déclenchement (87 %) et 100 %, rouge sous le seuil. Le <b>potentiel</b> est le volume réellement fait × la prime du palier le plus haut du barème de l\'année. Sites <b>Toyota</b> seulement : Lexus a son propre portail.</div>';
       if (toast) h += '<div class="cg-toast">' + toast + '</div>';
-      if (!chargePr) return h + '<div class="pl-vide">Chargement des primes…</div>';
+      if (!chargePr && !dataPr) return h + '<div class="pl-vide">Chargement des primes…</div>';
       if (erreurPr) return h + '<div class="pl-vide err">Les primes n\'ont pas pu être chargées : ' + e(erreurPr) + '</div>';
       const vide = !(dataPr.lignes || []).length;
 
