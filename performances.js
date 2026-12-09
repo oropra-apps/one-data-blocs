@@ -1,5 +1,7 @@
 // ============================================================================
 //  PERFORMANCES ÉQUIPE — module One Data (OD.define)  v1
+//  v66 (09/12/2026) : sélecteur de période commun — année, T1 à T4 multi-sélection
+//    (semestres), « Toute l'année », ‹ calendrier › ; Q, S et « Depuis 2023 » retirés.
 //  v65 (09/12/2026) : accès au Reporting lu en base (reporting_acces) : administrateurs
 //    et ouvertures nominatives (reporting_ouverture).
 //  v64 (09/12/2026) : Reporting réservé aux administrateurs (rôle 1) pour l'instant ;
@@ -2605,34 +2607,45 @@ OD.define('performances', {
   // « Depuis 2023 », puis ‹ [calendrier] › qui décale d'un mois entier.
   // Une période qui déborde sur l'avenir s'arrête à aujourd'hui.
   const ODP = (function () {
-    const P = { T1: [1, 3], T2: [4, 6], T3: [7, 9], T4: [10, 12], Q1: [1, 4], Q2: [5, 8], Q3: [9, 12], S1: [1, 6], S2: [7, 12], A: [1, 12] };
-    const TITRES = { T1: '1er trimestre (janv.-mars)', T2: '2e trimestre (avr.-juin)', T3: '3e trimestre (juil.-sept.)', T4: '4e trimestre (oct.-déc.)',
-      Q1: '1er quadrimestre (janv.-avr.)', Q2: '2e quadrimestre (mai-août)', Q3: '3e quadrimestre (sept.-déc.)', S1: '1er semestre (janv.-juin)', S2: '2e semestre (juil.-déc.)' };
+    // v66 (09/12/2026) : année, trimestres T1 à T4 multi-sélectionnables (contigus :
+    // T1 + T2 = 1er semestre), « Toute l'année », puis ‹ calendrier ›.
+    // Quadrimestres, semestres et « Depuis 2023 » retirés.
+    const TITRES = { T1: '1er trimestre (janv.-mars)', T2: '2e trimestre (avr.-juin)', T3: '3e trimestre (juil.-sept.)', T4: '4e trimestre (oct.-déc.)' };
     const auj = () => { const n = new Date(); n.setHours(12, 0, 0, 0); return ymd(n); };
     const plafond = d => (d > auj() ? auj() : d);
-    function bornes(code, an) {
-      if (code === 'tout') return ['2023-01-01', auj()];
-      const m = P[code]; if (!m) return null;
-      return [an + '-' + String(m[0]).padStart(2, '0') + '-01', plafond(ymd(new Date(an, m[1], 0, 12)))];
-    }
+    const debTrim = (an, q) => an + '-' + String((q - 1) * 3 + 1).padStart(2, '0') + '-01';
+    const finTrim = (an, q) => plafond(ymd(new Date(an, q * 3, 0, 12)));
     function anDe(du) { const y = Number(String(du || '').slice(0, 4)); return y >= 2000 ? y : new Date().getFullYear(); }
+    function bornes(code, an) {
+      if (code === 'A') return [an + '-01-01', plafond(ymd(new Date(an, 12, 0, 12)))];
+      const q = { T1: 1, T2: 2, T3: 3, T4: 4 }[code]; if (!q) return null;
+      return [debTrim(an, q), finTrim(an, q)];
+    }
+    // Trimestres couverts exactement par [du, au] : [premier, dernier] ou null.
+    function trims(du, au) {
+      if (!du || !au) return null;
+      const an = anDe(du); if (anDe(au) !== an) return null;
+      let a = null, b = null;
+      for (let q = 1; q <= 4; q++) { if (debTrim(an, q) === du) a = q; if (finTrim(an, q) === au && b == null) b = q; }
+      return a && b && a <= b ? [a, b] : null;
+    }
     function actif(du, au) {
       if (!du || !au) return null;
-      if (du === '2023-01-01' && au === auj()) return 'tout';
-      const an = anDe(du);
-      for (const k of Object.keys(P)) { const b = bornes(k, an); if (b[0] === du && b[1] === au) return k; }
-      return null;
+      const an = anDe(du), A = bornes('A', an);
+      if (du === A[0] && au === A[1]) return 'A';
+      const t = trims(du, au);
+      return t ? 'T' + t[0] + (t[1] > t[0] ? '-T' + t[1] : '') : null;
     }
     function barre(du, au, pre, dateHtml) {
-      const an = anDe(du), k = actif(du, au), cur = new Date().getFullYear(), futur = c => bornes(c, an)[0] > auj();
+      const an = anDe(du), t = trims(du, au), k = actif(du, au), cur = new Date().getFullYear();
       let ans = ''; for (let y = cur; y >= 2023; y--) ans += '<option value="' + y + '"' + (y === an ? ' selected' : '') + '>' + y + '</option>';
-      const b = c => '<button type="button" class="' + (k === c ? 'on' : '') + '" data-' + pre + '-odp="' + c + '"' + (futur(c) ? ' disabled' : '') + ' title="' + (TITRES[c] || '') + ' ' + an + '">' + c + '</button>';
+      const b = q => { const c = 'T' + q, on = t && q >= t[0] && q <= t[1];
+        return '<button type="button" class="' + (on ? 'on' : '') + '" data-' + pre + '-odp="' + c + '"' + (debTrim(an, q) > auj() ? ' disabled' : '')
+          + ' aria-pressed="' + (on ? 'true' : 'false') + '" title="' + TITRES[c] + ' ' + an + ' — cliquez un trimestre voisin pour l\'ajouter">' + c + '</button>'; };
       return '<span class="odp">'
-        + '<select class="odp-an' + (k === 'A' ? ' on' : '') + '" data-' + pre + '-odp-an aria-label="Année" title="Toute l\'année (ou la même partie de l\'année choisie)">' + ans + '</select>'
-        + '<span class="odp-seg">' + ['T1', 'T2', 'T3', 'T4'].map(b).join('') + '</span>'
-        + '<span class="odp-seg">' + ['Q1', 'Q2', 'Q3'].map(b).join('') + '</span>'
-        + '<span class="odp-seg">' + ['S1', 'S2'].map(b).join('') + '</span>'
-        + '<span class="odp-seg"><button type="button" class="' + (k === 'tout' ? 'on' : '') + '" data-' + pre + '-odp="tout" title="Du 1er janvier 2023 à aujourd\'hui">Depuis 2023</button></span>'
+        + '<select class="odp-an" data-' + pre + '-odp-an aria-label="Année">' + ans + '</select>'
+        + '<span class="odp-seg">' + [1, 2, 3, 4].map(b).join('') + '</span>'
+        + '<span class="odp-seg"><button type="button" class="' + (k === 'A' ? 'on' : '') + '" data-' + pre + '-odp="A" title="Toute l\'année ' + an + '">Toute l\'année</button></span>'
         + '<span class="odp-nav"><button type="button" class="odp-m" data-' + pre + '-odp-mois="-1" aria-label="Mois précédent" title="Mois précédent"><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M10 3 5 8l5 5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>'
         + (dateHtml || '')
         + '<button type="button" class="odp-m" data-' + pre + '-odp-mois="1" aria-label="Mois suivant" title="Mois suivant"' + (String(au || du || '').slice(0, 7) >= auj().slice(0, 7) ? ' disabled' : '') + '><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="m6 3 5 5-5 5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></button></span>'
@@ -2641,14 +2654,27 @@ OD.define('performances', {
     // lier(host, préfixe, () => [du, au] courant, (du, au) => appliquer)
     function lier(host, pre, courant, appliquer) {
       host.querySelectorAll('[data-' + pre + '-odp]').forEach(x => x.addEventListener('click', () => {
-        const [du] = courant(); const b = bornes(x.getAttribute('data-' + pre + '-odp'), anDe(du)); if (b) appliquer(b[0], b[1]);
+        const code = x.getAttribute('data-' + pre + '-odp'), [du, au] = courant(), an = anDe(du);
+        if (code === 'A') { const A = bornes('A', an); appliquer(A[0], A[1]); return; }
+        const k = Number(code.slice(1)), t = actif(du, au) === 'A' ? null : trims(du, au);
+        let a = k, b = k;
+        if (t) {
+          [a, b] = t;
+          if (k >= a && k <= b) { if (a === b) { a = b = k; } else if (k === a) a = a + 1; else if (k === b) b = b - 1; else { a = b = k; } }
+          else if (k === a - 1) a = k;
+          else if (k === b + 1) b = k;
+          else { a = b = k; }
+        }
+        appliquer(debTrim(an, a), finTrim(an, b));
       }));
       const sel = host.querySelector('[data-' + pre + '-odp-an]');
       if (sel) sel.addEventListener('change', () => {
-        const [du, au] = courant(), an = Number(sel.value), k = actif(du, au);
-        let b = bornes(k && k !== 'tout' ? k : 'A', an);
-        if (b[0] > auj()) b = bornes('A', an);
-        appliquer(b[0], b[1]);
+        const [du, au] = courant(), an = Number(sel.value), k = actif(du, au), t = trims(du, au);
+        if (k !== 'A' && t && debTrim(an, t[0]) <= auj()) {
+          let b = t[1]; while (b > t[0] && debTrim(an, b) > auj()) b--;
+          appliquer(debTrim(an, t[0]), finTrim(an, b)); return;
+        }
+        const A = bornes('A', an); appliquer(A[0], A[1]);
       });
       host.querySelectorAll('[data-' + pre + '-odp-mois]').forEach(x => x.addEventListener('click', () => {
         // ‹ : le mois avant le début de la période ; › : le mois après sa fin.
@@ -3943,7 +3969,7 @@ OD.define('performances', {
     }
     function barreFact(S, pre) {
       ODP.css(doc);
-      return ODP.barre(S.du, S.au, pre, '<b class="cg-vn-mois odp-lib">' + e(libPer(S.du, S.au)) + '</b>');
+      return ODP.barre(S.du, S.au, pre, DPL ? DPL.bouton(S.du, S.au, 'data-' + pre + '-dp="1"', 'Choisir les dates') : '<b class="cg-vn-mois odp-lib">' + e(libPer(S.du, S.au)) + '</b>');
     }
     const V = G.vn = G.vn || { a: null, m: null, univ: 'VN', dep: {} };
     if (!V.du) { const n = new Date(); V.du = ymdF(new Date(n.getFullYear(), n.getMonth(), 1, 12)); V.au = ymdF(n); }
@@ -4128,6 +4154,7 @@ OD.define('performances', {
     }
     function lierVn(on) {
       ODP.lier(host, 'vn', () => [V.du, V.au], (a, z) => { V.du = a; V.au = z; chargeVn = false; charger(); });
+      { const bdp = host.querySelector('[data-vn-dp]'); if (bdp && DPL) bdp.addEventListener('click', () => DPL.ouvrir(bdp, V.du, (a, z) => { V.du = a; V.au = z; chargeVn = false; charger(); })); }
       on('[data-vn-xls]', 'click', ev => exporterVn(ev.currentTarget, ev.currentTarget.getAttribute('data-vn-xls')));
       on('[data-vn-dep]', 'click', ev => { ev.stopPropagation(); const k = ev.currentTarget.getAttribute('data-vn-dep'); V.dep[k] = ev.currentTarget.getAttribute('aria-expanded') !== 'true'; rendre(); });
     }
@@ -4268,6 +4295,7 @@ OD.define('performances', {
     }
     function lierVoFact(on) {
       ODP.lier(host, 'vf', () => [F.du, F.au], (a, z) => { F.du = a; F.au = z; chargeVf = false; charger(); });
+      { const bdp = host.querySelector('[data-vf-dp]'); if (bdp && DPL) bdp.addEventListener('click', () => DPL.ouvrir(bdp, F.du, (a, z) => { F.du = a; F.au = z; chargeVf = false; charger(); })); }
       on('[data-vf-regle]', 'click', ev => { F.regle = ev.currentTarget.getAttribute('data-vf-regle'); chargeVf = false; charger(); });
       on('[data-vf-xls]', 'click', ev => exportVoFact(ev.currentTarget));
       on('[data-vf-cmd]', 'click', ev => exporterVn(ev.currentTarget, 'mois', 'VO', F));
@@ -5600,8 +5628,8 @@ OD.define('performances', {
         await chargerScript('https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js', W2 => !!(W2.jspdf && W2.jspdf.jsPDF));
         // Ce que dit l'écran, en clair : période, périmètre, date d'édition.
         const t = s => String(s || '').replace(/\s+/g, ' ').trim();
-        const odp = __repCorps.querySelector('.pl-root:not([style*="none"]) .odp-lib') || __repCorps.querySelector('.pl-root:not([style*="none"]) [data-cg-dp],.pl-root:not([style*="none"]) [data-pp-dp]');
-        let periode = odp ? t(odp.textContent) : ''; periode = periode.charAt(0).toUpperCase() + periode.slice(1);
+        const odp = __repCorps.querySelector('.pl-root:not([style*="none"]) .odp .od-range, .pl-root:not([style*="none"]) .odp-lib');
+        let periode = odp ? t(odp.textContent).replace(/[📅▾]/gu, '').trim() : ''; periode = periode.charAt(0).toUpperCase() + periode.slice(1);
         let perim = '';
         try { const s0 = (doc.querySelector('.od-site>button') || W.document.querySelector('.od-site>button')); perim = s0 ? t(s0.textContent) : ''; } catch (x) { }
         if (!perim || /^site$/i.test(perim)) perim = 'Tout le périmètre';
