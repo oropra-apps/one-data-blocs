@@ -5449,6 +5449,8 @@ OD.define('performances', {
         if (r.error) throw r.error;
         catalogue = Array.isArray(r.data) ? r.data : []; catErreur = null;
       } catch (x) { if (t !== catJeton) return; catalogue = catalogue || []; catErreur = (x && x.message) || String(x); }
+      // Un rapport demandé par l'adresse mais hors du profil : retour au catalogue.
+      if (R.cle && !catErreur && !rapport(R.cle)) { fermerRapport(); return; }
       if (R.cle) rendreEntete(); else rendreCatalogue();
     }
     const rapport = cle => (catalogue || []).find(r => r.cle === cle);
