@@ -1307,7 +1307,7 @@
         h = lab('Collègue') + (!cs ? '<p class="m-aide">Chargement de l\'équipe…</p>' : '<div class="pm-liste" role="radiogroup">' + cs.slice(0, 60).map(function (c) {
             return '<button type="button" class="pm-p" role="radio" data-a="collegue" data-v="' + c.id_user + '" aria-checked="' + (String(m.vers) === String(c.id_user)) + '"><span>' + esc(propre(c.nom)) + '</span><small>' + esc([c.role, (c.sites || []).map(function (s) { return siteNom(s.nom); }).slice(0, 2).join(', '), c.suit ? 'suit déjà ce client' : ''].filter(Boolean).join(' · ')) + '</small></button>'; }).join('') + '</div>')
           + lab('Motif') + '<div class="od-puces m-puces">' + PM_MOTIFS.map(function (c, i) { return puce('motif', i, m.motif) + esc(c[1]) + '</button>'; }).join('') + '</div>'
-          + lab('Note pour le collègue') + '<textarea id="note" class="od-input" placeholder="Ce qu\'il doit savoir avant d\'appeler">' + esc(m.note || '') + '</textarea>'
+          + lab('Note pour le collègue (obligatoire)') + '<textarea id="note" class="od-input" placeholder="Ce qu\'il doit savoir avant d\'appeler">' + esc(m.note || '') + '</textarea>'
           + '<label class="m-case"><input type="checkbox" id="confier"' + (m.confier !== false ? ' checked' : '') + '> Lui confier le suivi : le lead passe dans sa liste</label>'
           + pied('Passer la main', m.vers != null && m.motif != null);
       } else if (m.type === 'attribuer') {
@@ -1385,6 +1385,12 @@
       garderSaisie();
       var m = S.modale, l = trouve(S.fiche), note = (m.note || '').trim() || null;
       if (!m || m.envoi) return;
+      // Ticket #57 : la note est exigée par passer_main ; on le dit avant l'envoi, curseur dans le champ.
+      if (m.type === 'passer' && (note || '').length < 5) {
+        m.err = 'Écrivez une note pour votre collègue (quelques mots sur le besoin du client) : elle est obligatoire pour passer la main.';
+        render(); var tn = root.querySelector('#note'); if (tn) try { tn.focus(); } catch (e) {}
+        return;
+      }
       m.envoi = true; m.err = null; render();
       if (m.type === 'rappel') {
         var d = new Date(m.quand);
@@ -1416,7 +1422,8 @@
         return rpc('passer_main', { p_id_vers: Number(m.vers), p_id_client: c.client != null ? Number(c.client) : (l.idClient != null ? Number(l.idClient) : null),
           p_id_leads: [Number(l.id)], p_confier: m.confier !== false, p_motif: PM_MOTIFS[m.motif][0], p_note: note, p_id_rapports: null })
           .then(function (r) { if (r && r.ok === false) throw new Error(r.motif || r.message || 'Refusé'); var qui = ((c.collegues || []).filter(function (x) { return String(x.id_user) === String(m.vers); })[0] || {}).nom;
-            return apres(m.confier !== false ? 'Suivi confié à ' + propre(qui || 'votre collègue') : propre(qui || 'Votre collègue') + ' est invité sur ce client', m.confier === false); }).catch(echec);
+            var confie = r && r.confies != null ? r.confies > 0 : m.confier !== false;
+            return apres(confie ? 'Suivi confié à ' + propre(qui || 'votre collègue') : propre(qui || 'Votre collègue') + ' est invité sur ce client', !confie); }).catch(echec);
       }
       if (m.type === 'attribuer' && m.rap) {
         return rpc('campagne_attribuer', { p_id_rapport: Number(m.rap), p_id_user: Number(m.vers) }).then(function (r) {
