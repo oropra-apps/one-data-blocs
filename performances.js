@@ -1,5 +1,7 @@
 // ============================================================================
 //  PERFORMANCES ÉQUIPE — module One Data (OD.define)  v1
+//  v65 (09/12/2026) : accès au Reporting lu en base (reporting_acces) : administrateurs
+//    et ouvertures nominatives (reporting_ouverture).
 //  v64 (09/12/2026) : Reporting réservé aux administrateurs (rôle 1) pour l'instant ;
 //    les autres gardent Facturation, Process et Contrôle de gestion dans Performances.
 //  v63 (09/12/2026) : Commandes et livraisons VN — retour à toutes les commandes,
@@ -5725,7 +5727,10 @@ OD.define('performances', {
     // v64 (09/12/2026) : le Reporting est réservé aux administrateurs (rôle 1) le temps
     // de la mise au point. Les autres retrouvent leurs onglets d'avant dans
     // Performances (Facturation, Process, Contrôle de gestion), mêmes écrans.
-    const estAdmin = () => monRole() === 1;
+    // v65 : ouverture lue en base (reporting_acces : administrateurs + ouvertures nominatives).
+    R.ouvert = null;
+    try { sb.rpc('reporting_acces').then(r => { R.ouvert = !r.error && r.data === true; }, () => { R.ouvert = false; }); } catch (x) { R.ouvert = false; }
+    const estAdmin = () => R.ouvert === true || (R.ouvert == null && monRole() === 1);
     function majBascule() {
       const cl = !estAdmin();
       let h = '<button type="button" role="tab" data-vue="ventes">Commandes</button>';
@@ -5804,7 +5809,7 @@ OD.define('performances', {
     // Le rôle arrive parfois juste après le montage : on l'attend un court instant.
     let essais = 0;
     (function partir() {
-      if (monRole() == null && essais++ < 30) { setTimeout(partir, 100); return; }
+      if ((monRole() == null || R.ouvert == null) && essais++ < 40) { setTimeout(partir, 100); return; }
       vue(depart);
       // Profil arrivé plus tard (onglets réservés) : on redessine la barre.
       let n = 0; const t = setInterval(() => { majBascule(); __bascule.querySelectorAll('[data-vue]').forEach(b => { const on = b.getAttribute('data-vue') === window.__OD_PERF_VUE__; b.classList.toggle('on', on); }); if (++n > 20) clearInterval(t); }, 500);

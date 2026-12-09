@@ -1,5 +1,8 @@
 // ============================================================================
-//  ADMIN — module One Data (OD.define)  v15
+//  ADMIN — module One Data (OD.define)  v16
+//  v16 (09/12/2026) : identifiant BACS — champ à la création, action « Identifiant BACS »
+//  sur chaque utilisateur et liste « Comptes BACS à rattacher » (comptes de remplacement
+//  créés par l'import, fusionnés avec leur historique dans le compte choisi).
 //  v15 (28/10/2026) : onglet « Modèles de messages » (SMS, WhatsApp, e-mail)
 //  à côté de la gestion des utilisateurs. L'écran vient du module `modeles`
 //  (chargé à la demande depuis le manifeste) ; l'onglet n'apparaît que si le
@@ -369,6 +372,7 @@ OD.define('admin', {
     state.loading = false;
     if (res.error) { state.error = res.error.message || 'Erreur de chargement des utilisateurs.'; render(); return; }
     state.rows = res.data || []; detectGroupFields(); render();
+    if (state.bacsOrphelins === undefined) { state.bacsOrphelins = 0; compterBacsOrphelins(); }
   }
   async function loadRoles() {
     try {
@@ -834,7 +838,8 @@ OD.define('admin', {
       + (rows.length > nbUsers ? ' · ' + rows.length + ' affectations' : '');
     var html = '<div class="oda-wrap">' + vuesHtml() + '<div class="oda-head"><h1>Administration des utilisateurs</h1>'
       + '<span class="oda-count">' + ((state.loading || !ready) ? '' : compte) + '</span>'
-      + '<button class="oda-btn primary oda-create" data-action="create-user">+ Créer un utilisateur</button></div>';
+      + '<button class="oda-btn ghost" data-action="bacs-liste" style="margin-left:auto">Comptes BACS à rattacher' + (state.bacsOrphelins ? ' <span class="oda-badge alert">' + state.bacsOrphelins + '</span>' : '') + '</button>'
+      + '<button class="oda-btn primary oda-create" style="margin-left:8px" data-action="create-user">+ Créer un utilisateur</button></div>';
     var qv = state.filters.q || '';
     html += '<div class="oda-filters">'
       + '<div class="oda-field oda-searchfield"><label>Rechercher</label>'
@@ -1345,6 +1350,7 @@ OD.define('admin', {
       + '<section class="oda-actcol"><h3>Profil</h3>'
       + act('edit', 'blue', ICON.edit, 'Éditer le profil')
       + act('reset', 'orange', ICON.key, 'Réinitialiser le mot de passe')
+      + act('bacs', 'blue', ICON.key, 'Identifiant BACS')
       + act('invite', mst.broken ? 'red' : 'green', ICON.at, mailLabel, mst.label !== '—' ? '<span class="oda-badge ' + mst.cls + '">' + esc(mst.label) + '</span>' : '')
       + (String(row.user_status || '').toLowerCase() === 'inactive'
           ? act('react', 'green', ICON.power, 'Réactiver l\'utilisateur')
@@ -1360,6 +1366,7 @@ OD.define('admin', {
         var a = b.getAttribute('data-act'); ov.remove();
         if (a === 'edit') modalEdit(row);
         else if (a === 'reset') modalReset(row);
+        else if (a === 'bacs') modalBacs(row);
         else if (a === 'invite') modalInvite(row);
         else if (a === 'deact') modalDeactivate(row);
         else if (a === 'react') modalReactivate(row);
@@ -1498,6 +1505,141 @@ OD.define('admin', {
     });
   }
 
+  /* ---- v16 : identifiant BACS -------------------------------------------
+   * Sans identifiant BACS sur le compte, l'import BACS fabrique un compte de
+   * remplacement « Vendeur BACS … » dès la première pièce de la personne, et
+   * ses ventes ne lui sont pas comptées. admin_bacs_rattacher pose
+   * l'identifiant et fusionne le compte de remplacement s'il existe déjà. */
+  function bacsErr(err) {
+    var m = String((err && (err.message || err.details)) || err || '');
+    return m.replace(/^.*?ERROR:\s*/i, '') || 'Erreur inconnue';
+  }
+  function bacsResume(d) {
+    if (!d) return '';
+    if (d.deja) return 'Identifiant déjà enregistré sur ce compte.';
+    var t = 'Identifiant BACS ' + esc(d.id_bacs || '') + ' enregistré.';
+    if (d.source) {
+      var f = d.fusion || {}, n = function (k) { return Number(f[k] || 0); };
+      var parts = [];
+      if (n('PROPALE_BDC')) parts.push(n('PROPALE_BDC') + ' commandes, devis et affaires');
+      if (n('CYCLE_COM')) parts.push(n('CYCLE_COM') + ' dossiers clients');
+      if (n('RDV_CLIENT')) parts.push(n('RDV_CLIENT') + ' rendez-vous');
+      if (n('RAPPORT_VENDEUR')) parts.push(n('RAPPORT_VENDEUR') + ' comptes rendus');
+      if (n('LEADS_EXTERNES')) parts.push(n('LEADS_EXTERNES') + ' leads');
+      t += ' Le compte « ' + esc(d.source_nom || '') + ' » lui a été rattaché' + (parts.length ? ' : ' + esc(parts.join(', ')) : '') + '.';
+    }
+    return t;
+  }
+  async function bacsRattacher(idUser, idBacs) {
+    var r = await sb().rpc('admin_bacs_rattacher', { p_id_user: Number(idUser), p_id_bacs: idBacs || '' });
+    if (r.error) return { error: bacsErr(r.error) };
+    return { data: r.data };
+  }
+  async function bacsOrphelins() {
+    var r = await sb().rpc('admin_bacs_a_rattacher');
+    if (r.error) return { error: bacsErr(r.error) };
+    return { data: Array.isArray(r.data) ? r.data : [] };
+  }
+  function utilisateursActifs() {
+    var vus = {}, out = [];
+    state.rows.forEach(function (r) {
+      if (vus[r.id_user] || String(r.user_status || '').toLowerCase() === 'inactive') return;
+      vus[r.id_user] = 1; out.push({ id: r.id_user, nom: fullName(r), site: r.site_name || '' });
+    });
+    return out.sort(function (a, b) { return a.nom.localeCompare(b.nom, 'fr'); });
+  }
+
+  async function modalBacs(row) {
+    var ov = overlay('<div class="oda-modal-head"><div><h2>Identifiant BACS</h2><p>' + esc(fullName(row)) + '</p></div><button class="oda-iconbtn" data-x>' + ICON.x + '</button></div>'
+      + '<div class="oda-modal-body"><div class="oda-loading"><span class="oda-spin"></span>Lecture…</div></div>'
+      + '<div class="oda-modal-foot"><button class="oda-btn ghost" data-x>Fermer</button><button class="oda-btn primary" data-go disabled>Enregistrer</button></div>');
+    ov.querySelectorAll('[data-x]').forEach(function (b) { b.onclick = function () { ov.remove(); }; });
+    var body = ov.querySelector('.oda-modal-body'), go = ov.querySelector('[data-go]');
+    var cur = '', sugg = [];
+    try {
+      var r = await sb().from(TABLE_USER).select('id_bacs').eq('ID_User', row.id_user).maybeSingle();
+      cur = (r.data && r.data.id_bacs) || '';
+    } catch (e) { }
+    var o = await bacsOrphelins();
+    if (o.data) sugg = o.data.filter(function (x) { return x.suggestion && String(x.suggestion.id_user) === String(row.id_user); });
+    var h = '<div class="oda-form"><div><label>Identifiant BACS (15 caractères)</label><input data-f="bacs" value="' + esc(cur) + '" placeholder="ex. 005Sa00000OrtGf" maxlength="18" autocomplete="off"></div>'
+      + '<p class="oda-note">Il figure à la fin de l\'adresse de sa fiche utilisateur dans BACS. Sans lui, l\'import crée un compte « Vendeur BACS … » et ses ventes ne lui sont pas comptées. Si un tel compte existe déjà, il lui est rattaché, historique compris.</p>';
+    if (sugg.length) {
+      h += '<div class="oda-warn"><b>Comptes BACS qui semblent être les siens :</b>' + sugg.map(function (x) {
+        return '<div style="display:flex;align-items:center;gap:10px;margin-top:8px"><span style="flex:1">' + esc(x.nom) + ' · ' + esc(x.id_bacs) + ' · ' + Number(x.cdes_90j || 0) + ' commande(s) sur 90 jours · ' + esc(x.sites || '') + '</span>'
+          + '<button class="oda-btn ghost" data-use="' + esc(x.id_bacs) + '">Utiliser</button></div>';
+      }).join('') + '</div>';
+    }
+    h += '<div class="oda-err-slot"></div></div>';
+    body.innerHTML = h;
+    var inp = body.querySelector('[data-f="bacs"]'), slot = body.querySelector('.oda-err-slot');
+    go.disabled = false;
+    body.querySelectorAll('[data-use]').forEach(function (b) { b.onclick = function () { inp.value = b.getAttribute('data-use'); }; });
+    go.onclick = async function () {
+      slot.innerHTML = ''; go.disabled = true; go.textContent = 'Enregistrement…';
+      var res = await bacsRattacher(row.id_user, inp.value.trim());
+      go.textContent = 'Enregistrer';
+      if (res.error) { go.disabled = false; slot.innerHTML = '<div class="oda-error">' + esc(res.error) + '</div>'; return; }
+      body.innerHTML = '<p class="oda-note">' + bacsResume(res.data) + '</p>';
+      ov.querySelector('.oda-modal-foot').innerHTML = '<button class="oda-btn primary" data-x>Terminé</button>';
+      ov.querySelector('.oda-modal-foot [data-x]').onclick = function () { ov.remove(); };
+      toast('Identifiant BACS enregistré'); await loadUsers();
+    };
+  }
+
+  async function modalBacsListe() {
+    var ov = overlay('<div class="oda-modal-head"><div><h2>Comptes BACS à rattacher</h2><p>Pièces BACS des 180 derniers jours portées par un compte de remplacement ou inactif</p></div><button class="oda-iconbtn" data-x>' + ICON.x + '</button></div>'
+      + '<div class="oda-modal-body"><div class="oda-loading"><span class="oda-spin"></span>Recherche des comptes…</div></div>'
+      + '<div class="oda-modal-foot"><button class="oda-btn ghost" data-x>Fermer</button></div>', 'wide');
+    ov.querySelectorAll('[data-x]').forEach(function (b) { b.onclick = function () { ov.remove(); }; });
+    var body = ov.querySelector('.oda-modal-body');
+    var users = utilisateursActifs();
+    async function charger() {
+      var o = await bacsOrphelins();
+      if (o.error) { body.innerHTML = '<div class="oda-error">' + esc(o.error) + '</div>'; return; }
+      var l = o.data;
+      state.bacsOrphelins = l.filter(function (x) { return Number(x.cdes_90j || 0) > 0; }).length; render();
+      if (!l.length) { body.innerHTML = '<p class="oda-note">Aucun compte BACS à rattacher.</p>'; return; }
+      function ligne(x) {
+        var opts = '<option value="">Choisir la personne…</option>' + users.map(function (u) {
+          var sel = x.suggestion && String(x.suggestion.id_user) === String(u.id);
+          return '<option value="' + esc(u.id) + '"' + (sel ? ' selected' : '') + '>' + esc(u.nom) + (u.site ? ' · ' + esc(u.site) : '') + '</option>';
+        }).join('');
+        return '<div class="oda-bacs-l" style="border:1px solid var(--border);border-radius:10px;padding:12px;margin-bottom:10px">'
+          + '<div style="display:flex;gap:10px;align-items:baseline;flex-wrap:wrap"><b style="color:var(--blue-dk)">' + esc(x.nom) + '</b>'
+          + '<span class="oda-badge">' + esc(x.id_bacs) + '</span>'
+          + (Number(x.cdes_90j || 0) ? '<span class="oda-badge alert">' + Number(x.cdes_90j) + ' commande(s) sur 90 j</span>' : '')
+          + '<span class="oda-note" style="margin:0">' + Number(x.lignes || 0) + ' pièce(s) BACS sur 180 j · ' + esc(x.sites || '') + (x.createur ? ' · saisies par ' + esc(x.createur) : '') + '</span></div>'
+          + '<div style="display:flex;gap:10px;margin-top:10px;align-items:center"><select data-u="' + esc(x.id_bacs) + '" style="flex:1">' + opts + '</select>'
+          + '<button class="oda-btn primary" data-r="' + esc(x.id_bacs) + '">Rattacher</button></div>'
+          + '<div class="oda-err-slot" data-e="' + esc(x.id_bacs) + '"></div></div>';
+      }
+      var avec = l.filter(function (x) { return Number(x.cdes_90j || 0) > 0; }), sans = l.filter(function (x) { return !Number(x.cdes_90j || 0); });
+      var h = '<p class="oda-note">Choisissez la personne et rattachez : son identifiant BACS est enregistré et tout l\'historique du compte lui revient (commandes, devis, affaires, rendez-vous). La personne proposée est celle qui a saisi les pièces dans BACS ; vérifiez-la.</p>';
+      if (avec.length) h += '<p class="oda-subhead">Avec des commandes récentes (' + avec.length + ')</p>' + avec.map(ligne).join('');
+      if (sans.length) h += '<details' + (avec.length ? '' : ' open') + '><summary class="oda-subhead" style="cursor:pointer">Sans commande récente : devis et affaires seulement (' + sans.length + ')</summary>' + sans.map(ligne).join('') + '</details>';
+      body.innerHTML = h;
+      body.querySelectorAll('[data-r]').forEach(function (b) {
+        b.onclick = async function () {
+          var idb = b.getAttribute('data-r'), sel = body.querySelector('[data-u="' + idb + '"]'), slot = body.querySelector('[data-e="' + idb + '"]');
+          slot.innerHTML = '';
+          if (!sel.value) { slot.innerHTML = '<div class="oda-error">Choisissez d\'abord la personne.</div>'; return; }
+          b.disabled = true; b.textContent = 'Rattachement…';
+          var res = await bacsRattacher(sel.value, idb);
+          if (res.error) { b.disabled = false; b.textContent = 'Rattacher'; slot.innerHTML = '<div class="oda-error">' + esc(res.error) + '</div>'; return; }
+          toast('Compte BACS rattaché');
+          var card = b.closest('.oda-bacs-l'); if (card) card.innerHTML = '<p class="oda-note" style="margin:0">' + bacsResume(res.data) + '</p>';
+          loadUsers();
+        };
+      });
+    }
+    charger();
+  }
+  async function compterBacsOrphelins() {
+    var o = await bacsOrphelins();
+    if (o.data) { state.bacsOrphelins = o.data.filter(function (x) { return Number(x.cdes_90j || 0) > 0; }).length; render(); }
+  }
+
   function modalCreate() {
     var ov = overlay('<div class="oda-modal-head"><div><h2>Créer un utilisateur</h2><p>Nouvel accès + affectation initiale</p></div><button class="oda-iconbtn" data-x>' + ICON.x + '</button></div>'
       + '<div class="oda-modal-body"><div class="oda-form">'
@@ -1507,6 +1649,7 @@ OD.define('admin', {
       + '<div class="oda-two"><div><label>Matricule</label><input data-f="matricule"></div><div><label>Fonction</label><input data-f="fonction"></div></div>'
       + '<div><label>VN / VO / VNVO</label><select data-f="vnvo"><option value="">—</option><option value="VN">VN</option><option value="VO">VO</option><option value="VNVO">VNVO</option></select></div>'
       + '<div><label>Licence One Data</label><select data-f="licence">' + licenceOptions('', 'Gamme par défaut du rôle') + '</select></div>'
+      + '<div><label>Identifiant BACS</label><input data-f="bacs" placeholder="ex. 005Sa00000OrtGf (fin de l\'adresse de sa fiche BACS)" maxlength="18" autocomplete="off"></div>'
       + '</div><div class="oda-sep2"></div><p class="oda-subhead">Affectation initiale</p><div id="oda-place"></div>'
       + '<div class="oda-reqbox"><h4>Champs requis pour créer le compte</h4><div class="oda-reqlist"></div></div>'
       + '<div class="oda-err-slot"></div></div>'
@@ -1580,6 +1723,11 @@ OD.define('admin', {
       if (fix.patched.length) fixNote = '<div class="oda-warn">Complété côté client après création : ' + esc(fix.patched.join(', ')) + '. Ces champs ne sont pas écrits par <code>admin-create-user</code> — à corriger dans l\'edge function.</div>';
       else if (fix.error) fixNote = '<div class="oda-warn">Vérification du profil impossible (' + esc(fix.error) + '). Contrôlez VN/VO, matricule et fonction sur la fiche.</div>';
       else if (fix.missed.length) fixNote = '<div class="oda-warn">Colonnes introuvables sur ' + esc(TABLE_USER) + ' pour : ' + esc(fix.missed.join(', ')) + '.</div>';
+      if (g('bacs') && res.id_user) {
+        var rb = await bacsRattacher(res.id_user, g('bacs'));
+        fixNote += rb.error ? '<div class="oda-warn">Identifiant BACS non enregistré : ' + esc(rb.error) + '. À reprendre dans Actions › Identifiant BACS.</div>'
+                            : '<p class="oda-note">' + bacsResume(rb.data) + '</p>';
+      }
       var body = ov.querySelector('.oda-modal-body'), foot = ov.querySelector('.oda-modal-foot');
       body.innerHTML = '<p class="oda-note">Utilisateur <b>' + esc(prenom + ' ' + nom) + '</b> créé. Mot de passe temporaire :</p>'
         + '<div class="oda-secret"><code>' + esc(res.temp_password) + '</code><button class="oda-iconbtn" data-copy title="Copier">' + ICON.copy + '</button></div>'
@@ -2132,6 +2280,7 @@ OD.define('admin', {
       var vb = e.target.closest('[data-vue]'); if (vb) { var nv = vb.getAttribute('data-vue'); if (nv !== state.vue) { state.vue = nv; root.innerHTML = ''; render(); } return; }
       if (e.target.closest('#oda-modeles')) return;
       var create = e.target.closest('[data-action="create-user"]'); if (create) { modalCreate(); return; }
+      var bl = e.target.closest('[data-action="bacs-liste"]'); if (bl) { modalBacsListe(); return; }
       var reset = e.target.closest('[data-action="reset-filters"]'); if (reset) { state.filters = { reseau: '', affaire: '', site: '', role: '', q: '' }; render(); return; }
       var clr = e.target.closest('[data-action="clear-search"]'); if (clr) { state.filters.q = ''; render(); return; }
       var grp = e.target.closest('[data-exp]'); if (grp) { var k = grp.getAttribute('data-exp'); state.expanded[k] = !isOpen(k); render(); return; }
