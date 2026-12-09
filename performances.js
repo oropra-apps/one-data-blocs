@@ -1,5 +1,7 @@
 // ============================================================================
 //  PERFORMANCES ÉQUIPE — module One Data (OD.define)  v1
+//  v63 (09/12/2026) : Commandes et livraisons VN — retour à toutes les commandes,
+//    grands comptes compris (« dont N grands comptes » sous la tuile).
 //  v62 (09/12/2026) : Commandes et livraisons VN — commandes hors vendeurs grands
 //    comptes, comme Performances (cg_vn_suivi) ; les grands comptes s'affichent à part.
 //  v61 (09/12/2026) : PDF du Reporting refait : sans les commandes de l'écran, période,
@@ -4057,7 +4059,7 @@ OD.define('performances', {
       const unMoisVn = moisDe(V.du, V.au).length === 1;
       let h = '<div class="pl-bar"><span class="pl-lbl">Période</span>' + barreFact(V, 'vn')
         + '<span class="cg-outils"><button type="button" class="cg-btn" data-vn-xls="mois" title="Commandes BACS VN de la période, avec livraison souhaitée, date et code AMC">⇩ Excel · commandes VN ' + (unMoisVn ? 'du mois' : 'de la période') + '</button><button type="button" class="cg-btn" data-vn-xls="carnet" title="Commandes VN transmises à Toyota, sans AMC et non facturées">⇩ Excel · carnet non livré</button></span></div>';
-      h += '<div class="pp-regles cg-regle"><b>Les règles :</b> <b>commandes</b> = bons de commande BACS validés, transmis ou clôturés de l\'univers VN (VD/VK compris, sauf ceux des vendeurs VO), hors vendeurs grands comptes, comme dans Performances, contre l\'objectif VN de la page Objectifs (particuliers + pro). <b>Livraisons</b> = AMC Toyota du mois, contre l\'objectif AMC de la concession fixé par Toyota. <b>Reste à faire</b> = objectif − réalisé, et ce qu\'il faut faire par jour ouvré restant (lundi-samedi). <b>Carnet</b> = commandes transmises à Toyota, sans AMC et non facturées dans le DMS : « livrable » si la livraison souhaitée tombe au plus tard ce mois-ci.</div>';
+      h += '<div class="pp-regles cg-regle"><b>Les règles :</b> <b>commandes</b> = bons de commande BACS validés, transmis ou clôturés de l\'univers VN (VD/VK compris, sauf ceux des vendeurs VO), grands comptes compris (Performances les montre à part), contre l\'objectif VN de la page Objectifs (particuliers + pro). <b>Livraisons</b> = AMC Toyota du mois, contre l\'objectif AMC de la concession fixé par Toyota. <b>Reste à faire</b> = objectif − réalisé, et ce qu\'il faut faire par jour ouvré restant (lundi-samedi). <b>Carnet</b> = commandes transmises à Toyota, sans AMC et non facturées dans le DMS : « livrable » si la livraison souhaitée tombe au plus tard ce mois-ci.</div>';
       if (toast) h += '<div class="cg-toast">' + toast + '</div>';
       if (!chargeVn) return h + '<div class="pl-vide">Chargement des commandes et livraisons…</div>';
       if (erreurVn) return h + '<div class="pl-vide err">Le suivi n\'a pas pu être chargé : ' + e(erreurVn) + '</div>';
@@ -4065,7 +4067,7 @@ OD.define('performances', {
       const rafC = Math.max(0, Math.round(T.obj) - T.cdes), rafL = A ? Math.max(0, Math.round(A.obj) - A.amc) : null;
       const parJ = (r) => P0.restants > 0 && r > 0 ? (Math.ceil(10 * r / P0.restants) / 10).toLocaleString('fr-FR') + ' par jour ouvré restant' : (r > 0 ? 'mois terminé' : 'objectif atteint');
       h += '<div class="pl-tiles">'
-        + tuile('Commandes VN', T.cdes.toLocaleString('fr-FR') + (T.obj > 0 ? ' <small>/ ' + Math.round(T.obj).toLocaleString('fr-FR') + '</small>' : ''), (T.obj > 0 ? Math.round(100 * T.cdes / T.obj) + ' % de l\'objectif · attendu à date ' + Math.round(T.obj * P0.pr).toLocaleString('fr-FR') : 'pas d\'objectif saisi pour ce mois') + (T.gc ? ' · + ' + T.gc.toLocaleString('fr-FR') + ' grands comptes, hors objectif' : ''), T.obj > 0 ? (T.cdes >= T.obj * P0.pr ? 'ok' : 'warn') : '')
+        + tuile('Commandes VN', T.cdes.toLocaleString('fr-FR') + (T.obj > 0 ? ' <small>/ ' + Math.round(T.obj).toLocaleString('fr-FR') + '</small>' : ''), (T.obj > 0 ? Math.round(100 * T.cdes / T.obj) + ' % de l\'objectif · attendu à date ' + Math.round(T.obj * P0.pr).toLocaleString('fr-FR') : 'pas d\'objectif saisi pour ce mois') + (T.gc ? ' · dont ' + T.gc.toLocaleString('fr-FR') + ' grands comptes' : ''), T.obj > 0 ? (T.cdes >= T.obj * P0.pr ? 'ok' : 'warn') : '')
         + tuile('Reste à faire commandes', T.obj > 0 ? rafC.toLocaleString('fr-FR') : '—', T.obj > 0 ? parJ(rafC) : '', T.obj > 0 ? (rafC ? '' : 'ok') : '')
         + tuile('Livraisons (AMC Toyota)', A ? A.amc.toLocaleString('fr-FR') + ' <small>/ ' + Math.round(A.obj).toLocaleString('fr-FR') + '</small>' : '—', A && A.obj > 0 ? Math.round(100 * A.amc / A.obj) + ' % de l\'objectif Toyota · attendu à date ' + Math.round(A.obj * P0.pr).toLocaleString('fr-FR') : 'objectif AMC non publié', A && A.obj > 0 ? (A.amc >= A.obj * P0.pr ? 'ok' : 'warn') : '')
         + tuile('Reste à faire livraisons', rafL == null ? '—' : rafL.toLocaleString('fr-FR'), rafL == null ? '' : parJ(rafL), rafL === 0 ? 'ok' : '')
