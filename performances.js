@@ -1,5 +1,8 @@
 // ============================================================================
 //  PERFORMANCES ÉQUIPE — module One Data (OD.define)  v1
+//  v61 (09/12/2026) : PDF du Reporting refait : sans les commandes de l'écran, période,
+//    périmètre et date d'édition en tête, coupures de page entre deux lignes ou deux
+//    blocs, pied de page numéroté ; barres de jauge justes ; picto PDF en rouge.
 //  v60 (09/12/2026) : correctif — le rapport ouvert restait masqué (page blanche).
 //  v59 (09/12/2026) : page « Management › Reporting » (vue reporting, #reporting) :
 //    catalogue des rapports (reporting_catalogue, favoris), cadre commun avec
@@ -5419,7 +5422,7 @@ OD.define('performances', {
       chev: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>',
       retour: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg>',
       loupe: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#4a6a8a" stroke-width="1.9" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>',
-      pdf: '<span class="rp-doc"><svg width="22" height="26" viewBox="0 0 26 30" fill="none" stroke="#1F4A85" stroke-width="1.7" stroke-linejoin="round" aria-hidden="true"><path d="M4 2h12l6 6v20H4z"/><path d="M16 2v6h6"/></svg><i style="background:#1F4A85">PDF</i></span>',
+      pdf: '<span class="rp-doc"><svg width="22" height="26" viewBox="0 0 26 30" fill="none" stroke="#c0524f" stroke-width="1.7" stroke-linejoin="round" aria-hidden="true"><path d="M4 2h12l6 6v20H4z"/><path d="M16 2v6h6"/></svg><i style="background:#c0524f">PDF</i></span>',
       xls: '<span class="rp-doc"><svg width="22" height="26" viewBox="0 0 26 30" fill="none" stroke="#085041" stroke-width="1.7" stroke-linejoin="round" aria-hidden="true"><path d="M4 2h12l6 6v20H4z"/><path d="M16 2v6h6"/><path d="M8 13h10M8 17h10M8 21h10M13 13v8" stroke-linecap="round"/></svg><i style="background:#085041">XLS</i></span>',
       bas: '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#4a6a8a" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>'
     };
@@ -5574,30 +5577,71 @@ OD.define('performances', {
     }
     async function exporterPdf(btn, r) {
       const lib = btn.innerHTML; btn.disabled = true; btn.innerHTML = ICO.pdf + 'PDF en cours…';
+      const W = doc.defaultView || window;
+      let tete = null;
+      // html2canvas dessine mal les barres de jauge (remplissage en position absolue) : le temps
+      // de la capture, chaque barre devient un dégradé net sur son rail.
+      const barres = [];
+      const nettoyer = () => {
+        barres.forEach(([p, b, f]) => { p.style.background = b; f.style.visibility = ''; });
+        __repRap.classList.remove('rp-impr'); __repRap.style.width = ''; if (tete) tete.remove();
+      };
       try {
-        await chargerScript('https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js', W => !!W.html2canvas);
-        await chargerScript('https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js', W => !!(W.jspdf && W.jspdf.jsPDF));
-        const W = doc.defaultView || window;
+        await chargerScript('https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js', W2 => !!W2.html2canvas);
+        await chargerScript('https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js', W2 => !!(W2.jspdf && W2.jspdf.jsPDF));
+        // Ce que dit l'écran, en clair : période, périmètre, date d'édition.
+        const t = s => String(s || '').replace(/\s+/g, ' ').trim();
+        const odp = __repCorps.querySelector('.pl-root:not([style*="none"]) .odp-lib') || __repCorps.querySelector('.pl-root:not([style*="none"]) [data-cg-dp],.pl-root:not([style*="none"]) [data-pp-dp]');
+        let periode = odp ? t(odp.textContent) : ''; periode = periode.charAt(0).toUpperCase() + periode.slice(1);
+        let perim = '';
+        try { const s0 = (doc.querySelector('.od-site>button') || W.document.querySelector('.od-site>button')); perim = s0 ? t(s0.textContent) : ''; } catch (x) { }
+        if (!perim || /^site$/i.test(perim)) perim = 'Tout le périmètre';
+        const now = new Date();
+        const edite = now.toLocaleDateString('fr-FR') + ' à ' + now.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
+        tete = doc.createElement('div'); tete.className = 'rp-impr-l';
+        tete.textContent = [periode ? 'Période : ' + periode : '', 'Périmètre : ' + perim, 'Édité le ' + edite].filter(Boolean).join('   ·   ');
+        const g = __repHd.querySelector('.rp-hd-g'); if (g) g.appendChild(tete);
         __repRap.classList.add('rp-impr');
-        const canvas = await W.html2canvas(__repRap, { scale: 2, backgroundColor: '#fafbfd', useCORS: true, logging: false, windowWidth: Math.max(1280, __repRap.scrollWidth) });
-        __repRap.classList.remove('rp-impr');
+        __repRap.style.width = '1400px';
+        __repRap.querySelectorAll('.cg-bar > .f, .pl-jauge-b > .f').forEach(f => {
+          const p = f.parentElement, col = W.getComputedStyle(f).backgroundColor, w = f.style.width || '0%';
+          barres.push([p, p.style.background, f]);
+          p.style.background = 'linear-gradient(to right,' + col + ' ' + w + ',' + W.getComputedStyle(p).backgroundColor + ' ' + w + ')';
+          f.style.visibility = 'hidden';
+        });
+        await new Promise(ok => setTimeout(ok, 60));
+        // Coupures de page propres : entre deux lignes de tableau ou deux blocs, jamais au milieu.
+        const top0 = __repRap.getBoundingClientRect().top;
+        const coupes = [...__repRap.querySelectorAll('tr, .pl-tiles, .pl-card, section, .pp-regles, .cg-regle, .cg-codes, .rp-hd, .pl-note, h3')]
+          .filter(el => el.offsetParent !== null).map(el => el.getBoundingClientRect().bottom - top0);
+        const ECH = 2;
+        const canvas = await W.html2canvas(__repRap, { scale: ECH, backgroundColor: '#ffffff', useCORS: true, logging: false, windowWidth: 1440 });
         const pdf = new W.jspdf.jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
-        const pw = 297, ph = 210, m = 8, lw = pw - 2 * m, lh = ph - 2 * m;
+        const pw = 297, ph = 210, mx = 10, mh = 10, mb = 14, lw = pw - 2 * mx, lh = ph - mh - mb;
         const pxParMm = canvas.width / lw, hPage = Math.floor(lh * pxParMm);
-        let y = 0, n = 0;
-        while (y < canvas.height) {
-          const h = Math.min(hPage, canvas.height - y);
-          const c = doc.createElement('canvas'); c.width = canvas.width; c.height = h;
-          c.getContext('2d').drawImage(canvas, 0, y, canvas.width, h, 0, 0, canvas.width, h);
-          if (n++) pdf.addPage();
-          pdf.addImage(c.toDataURL('image/jpeg', 0.92), 'JPEG', m, m, lw, h / pxParMm);
-          y += h;
+        const cps = coupes.map(y => Math.round(y * ECH)).filter(y => y > 0 && y < canvas.height).sort((a, b) => a - b);
+        const tranches = []; let y = 0;
+        while (y < canvas.height - 4) {
+          let fin = Math.min(canvas.height, y + hPage);
+          if (fin < canvas.height) { const c = cps.filter(v => v > y + hPage * 0.35 && v <= fin).pop(); if (c) fin = c; }
+          tranches.push([y, fin]); y = fin;
         }
-        const jour = new Date().toISOString().slice(0, 10);
+        tranches.forEach(([a, z], i) => {
+          const c = doc.createElement('canvas'); c.width = canvas.width; c.height = z - a;
+          const cx = c.getContext('2d'); cx.fillStyle = '#ffffff'; cx.fillRect(0, 0, c.width, c.height);
+          cx.drawImage(canvas, 0, a, canvas.width, z - a, 0, 0, canvas.width, z - a);
+          if (i) pdf.addPage();
+          pdf.addImage(c.toDataURL('image/jpeg', 0.95), 'JPEG', mx, mh, lw, (z - a) / pxParMm);
+          pdf.setDrawColor(214, 226, 242); pdf.setLineWidth(0.2); pdf.line(mx, ph - mb + 4, pw - mx, ph - mb + 4);
+          pdf.setFont('helvetica', 'normal'); pdf.setFontSize(8); pdf.setTextColor(74, 106, 138);
+          pdf.text('One Data · ' + String(r.titre || '') + ' · édité le ' + edite, mx, ph - mb + 8.5);
+          pdf.text('Page ' + (i + 1) + ' / ' + tranches.length, pw - mx, ph - mb + 8.5, { align: 'right' });
+        });
+        nettoyer();
         const nom = String(r.titre || r.cle || 'rapport').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-zA-Z0-9]+/g, '_').replace(/^_|_$/g, '');
-        pdf.save(nom + '_' + jour + '.pdf');
+        pdf.save(nom + '_' + now.toISOString().slice(0, 10) + '.pdf');
       } catch (x) {
-        __repRap.classList.remove('rp-impr');
+        nettoyer();
         console.error('[perf] export PDF', x);
         btn.innerHTML = ICO.pdf + 'Échec du PDF'; setTimeout(() => { btn.innerHTML = lib; btn.disabled = false; }, 3000); return;
       }
@@ -5661,7 +5705,11 @@ OD.define('performances', {
 .rp-rap .cg-ctl,.rp-rap .cg-ctl2,.rp-rap .cg-ctl3{display:none}
 .rp-rap .cg-ctl.rp-garde{display:grid}
 .rp-rap [data-cg-xls],.rp-rap [data-vn-xls],.rp-rap [data-vf-xls],.rp-rap [data-vf-cmd],.rp-rap [data-pr-xls],.rp-rap [data-pr-xlsper],.rp-rap [data-pr-xlsdet],.rp-rap [data-pp-xls]{display:none!important}
-.rp-impr{padding:12px}
+.rp-impr{padding:16px 20px;background:#fff}
+.rp-impr .rp-hd-d,.rp-impr .rp-retour,.rp-impr .rp-etoile,.rp-impr .pl-bar,.rp-impr .cg-outils,.rp-impr .cg-ctl,.rp-impr .cg-toast{display:none!important}
+.rp-impr .cg-chev{visibility:hidden}
+.rp-impr-l{font-size:13px;font-weight:700;color:#4a6a8a;margin-top:2px}
+.rp-impr .pl-tw{overflow:visible!important;max-height:none!important}
 @media (max-width:700px){.rp-cherche{width:100%}.rp-hd-t h1{font-size:20px;line-height:26px}}
 `;
       (doc.head || doc.documentElement).appendChild(st);
