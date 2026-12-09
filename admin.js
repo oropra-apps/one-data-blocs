@@ -1,6 +1,6 @@
 // ============================================================================
-//  ADMIN — module One Data (OD.define)  v16
-//  v16 (09/12/2026) : identifiant BACS — champ à la création, action « Identifiant BACS »
+//  ADMIN — module One Data (OD.define)  v17
+//  v17 (09/12/2026) : identifiant BACS — champ à la création, action « Identifiant BACS »
 //  sur chaque utilisateur et liste « Comptes BACS à rattacher » (comptes de remplacement
 //  créés par l'import, fusionnés avec leur historique dans le compte choisi).
 //  v15 (28/10/2026) : onglet « Modèles de messages » (SMS, WhatsApp, e-mail)
