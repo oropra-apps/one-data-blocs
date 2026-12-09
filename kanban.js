@@ -402,11 +402,12 @@ OD.define('kanban', {
         const ids = state.cards.filter(estBacs).map(c => c.id_propale_bdc);
         if (ids.length) {
           const rb = await supabase.from('PROPALE_BDC')
-            .select('id_propale_bdc,statut_bacs,num_commande_constructeur,id_user_creation,force_validee_le').in('id_propale_bdc', ids);
+            .select('id_propale_bdc,statut_bacs,num_commande_constructeur,id_user_creation,force_validee_le,date_creation_bacs,created_at').in('id_propale_bdc', ids);
           const ix = {}; (rb.data || []).forEach(x => { ix[x.id_propale_bdc] = x; });
           state.cards.forEach(c => { const x = ix[c.id_propale_bdc];
             if (x) { c.statut_bacs = x.statut_bacs; c.num_commande_constructeur = x.num_commande_constructeur; c.force_validee_le = x.force_validee_le || null;
-                     c.id_user_creation = x.id_user_creation; } });
+                     c.id_user_creation = x.id_user_creation; c.cree = x.date_creation_bacs || (x.created_at ? String(x.created_at).slice(0, 10) : null); } });
+          render();
 
           // VD/VK (21/09) : filtré et coloré comme VN ou VO selon le vendeur.
           // VO pour un vendeur VO ; VN pour un vendeur VN, polyvalent ou sans
@@ -897,6 +898,12 @@ OD.define('kanban', {
     const pdfType = (c.status === 'propale') ? 'propale' : 'bdc';
     const lecture = estMarque();   // v55 : marketing en consultation
     let h = '<div class="kc-card vt-' + vt + (c._moving ? ' moving' : '') + '" draggable="' + (lecture ? 'false' : 'true') + '" data-card="' + c.id_propale_bdc + '" data-from="' + c.status + '" data-kbacs="' + (deBacs ? '1' : '') + '" data-kforce="' + (c.force_validee_le ? '1' : '') + '">';
+    // 09/12/2026 : date de création de la commande, en tout petit en haut à droite
+    // (une commande en demande d'approbation reste affichée quelle que soit la période).
+    if (c.nature === 'commande' && c.cree) {
+      const pc = String(c.cree).slice(0, 10).split('-');
+      if (pc.length === 3) h += '<span class="kc-cree" title="Commande créée le ' + pc[2] + '/' + pc[1] + '/' + pc[0] + '">' + pc[2] + '/' + pc[1] + (pc[0] !== String(new Date().getFullYear()) ? '/' + pc[0].slice(2) : '') + '</span>';
+    }
     h += pastilleBacs(c);
     if (c._moving) h += '<div class="kc-spin"><span class="kc-spinner"></span></div>';
 
@@ -3532,7 +3539,7 @@ OD.define('kanban', {
     '#kanban-root .kc-spin{position:absolute;inset:0;background:rgba(255,255,255,.6);display:flex;align-items:center;justify-content:center;border-radius:10px;z-index:3}' +
     '#kanban-root .kc-spinner{width:18px;height:18px;border:2px solid #acc5e4;border-top-color:#2a5ea9;border-radius:50%;animation:kanspin .7s linear infinite}' +
     '@keyframes kanspin{to{transform:rotate(360deg)}}' +
-    '#kanban-root .kc-cli{font-size:14px;font-weight:800;color:#1c2b45;display:flex;align-items:center;gap:6px;flex-wrap:wrap}' +
+    '#kanban-root .kc-cli{font-size:14px;font-weight:800;color:#1c2b45;display:flex;align-items:center;gap:6px;flex-wrap:wrap}.kc-cree{position:absolute;top:6px;right:9px;font-size:10px;font-weight:700;color:#9c9a93;line-height:1;letter-spacing:.02em}' +
     '#kanban-root .kc-cli-link{background:none;border:none;padding:0;font:inherit;font-weight:800;color:#1c2b45;cursor:pointer;text-align:left;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}' +
     '#kanban-root .kc-cli-link:hover{color:#2a5ea9;text-decoration:underline}' +
     '#kanban-root .kc-cli-loading{opacity:.5;pointer-events:none}' +
