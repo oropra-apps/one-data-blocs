@@ -1,5 +1,7 @@
 // ============================================================================
 //  PERFORMANCES ÉQUIPE — module One Data (OD.define)  v1
+//  v67 (09/12/2026) : sélecteur de période réactif — boutons et dates repeints au clic,
+//    calcul 0,6 s après le dernier geste, contenu grisé et « Mise à jour… » en attendant.
 //  v66 (09/12/2026) : sélecteur de période commun — année, T1 à T4 multi-sélection
 //    (semestres), « Toute l'année », ‹ calendrier › ; Q, S et « Depuis 2023 » retirés.
 //  v65 (09/12/2026) : accès au Reporting lu en base (reporting_acces) : administrateurs
@@ -2652,10 +2654,47 @@ OD.define('performances', {
         + '</span>';
     }
     // lier(host, préfixe, () => [du, au] courant, (du, au) => appliquer)
+    // v67 : réaction immédiate (boutons et dates repeints au clic), calcul lancé
+    // 0,6 s après le dernier geste, contenu grisé et « Mise à jour… » en attendant.
     function lier(host, pre, courant, appliquer) {
+      const cur = () => host.__odpPend || courant();
+      const fmt = d => String(d || '').slice(0, 10).split('-').reverse().join('/');
+      function peindre(du, au) {
+        const t = trims(du, au), k = actif(du, au);
+        host.querySelectorAll('[data-' + pre + '-odp]').forEach(btn => {
+          const c = btn.getAttribute('data-' + pre + '-odp');
+          const on = c === 'A' ? k === 'A' : !!(t && Number(c.slice(1)) >= t[0] && Number(c.slice(1)) <= t[1]);
+          btn.classList.toggle('on', on); btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+        });
+        const lab = host.querySelector('.odp .od-range, .odp .pf-range, .odp .odp-lib');
+        if (lab) lab.textContent = (lab.classList.contains('odp-lib') ? '' : '📅 ') + fmt(du) + ' → ' + fmt(au) + (lab.classList.contains('odp-lib') ? '' : ' ▾');
+        const odp = host.querySelector('.odp');
+        if (odp && !odp.parentNode.querySelector('.odp-maj')) {
+          const m = (host.ownerDocument || document).createElement('span'); m.className = 'odp-maj'; m.textContent = 'Mise à jour…';
+          odp.parentNode.insertBefore(m, odp.nextSibling);
+        }
+        let top = odp; while (top && top.parentElement && top.parentElement !== host) top = top.parentElement;
+        Array.from(host.children).forEach(ch => { if (ch !== top) { ch.style.transition = 'opacity .15s'; ch.style.opacity = '.45'; } });
+      }
+      function planifier(du, au) {
+        host.__odpPend = [du, au];
+        peindre(du, au);
+        clearTimeout(host.__odpT);
+        host.__odpT = setTimeout(() => {
+          const p = host.__odpPend; host.__odpPend = null; if (!p) return;
+          const c = courant();
+          if (c && p[0] === String(c[0] || '').slice(0, 10) && p[1] === String(c[1] || '').slice(0, 10)) {
+            // Revenu à la période affichée : rien à recalculer, on rétablit l'écran.
+            Array.from(host.children).forEach(ch => { ch.style.opacity = ''; });
+            host.querySelectorAll('.odp-maj').forEach(m => m.remove());
+            return;
+          }
+          appliquer(p[0], p[1]);
+        }, 600);
+      }
       host.querySelectorAll('[data-' + pre + '-odp]').forEach(x => x.addEventListener('click', () => {
-        const code = x.getAttribute('data-' + pre + '-odp'), [du, au] = courant(), an = anDe(du);
-        if (code === 'A') { const A = bornes('A', an); appliquer(A[0], A[1]); return; }
+        const code = x.getAttribute('data-' + pre + '-odp'), [du, au] = cur(), an = anDe(du);
+        if (code === 'A') { const A = bornes('A', an); planifier(A[0], A[1]); return; }
         const k = Number(code.slice(1)), t = actif(du, au) === 'A' ? null : trims(du, au);
         let a = k, b = k;
         if (t) {
@@ -2665,25 +2704,25 @@ OD.define('performances', {
           else if (k === b + 1) b = k;
           else { a = b = k; }
         }
-        appliquer(debTrim(an, a), finTrim(an, b));
+        planifier(debTrim(an, a), finTrim(an, b));
       }));
       const sel = host.querySelector('[data-' + pre + '-odp-an]');
       if (sel) sel.addEventListener('change', () => {
-        const [du, au] = courant(), an = Number(sel.value), k = actif(du, au), t = trims(du, au);
+        const [du, au] = cur(), an = Number(sel.value), k = actif(du, au), t = trims(du, au);
         if (k !== 'A' && t && debTrim(an, t[0]) <= auj()) {
           let b = t[1]; while (b > t[0] && debTrim(an, b) > auj()) b--;
-          appliquer(debTrim(an, t[0]), finTrim(an, b)); return;
+          planifier(debTrim(an, t[0]), finTrim(an, b)); return;
         }
-        const A = bornes('A', an); appliquer(A[0], A[1]);
+        const A = bornes('A', an); planifier(A[0], A[1]);
       });
       host.querySelectorAll('[data-' + pre + '-odp-mois]').forEach(x => x.addEventListener('click', () => {
         // ‹ : le mois avant le début de la période ; › : le mois après sa fin.
-        const [du, au] = courant(), sens = Number(x.getAttribute('data-' + pre + '-odp-mois'));
+        const [du, au] = cur(), sens = Number(x.getAttribute('data-' + pre + '-odp-mois'));
         const ref = sens > 0 ? (au || du) : du;
         const base = ref ? new Date(String(ref).slice(0, 10) + 'T12:00:00') : new Date();
         const d0 = new Date(base.getFullYear(), base.getMonth() + sens, 1, 12);
         if (ymd(d0) > auj()) return;
-        appliquer(ymd(d0), plafond(ymd(new Date(d0.getFullYear(), d0.getMonth() + 1, 0, 12))));
+        planifier(ymd(d0), plafond(ymd(new Date(d0.getFullYear(), d0.getMonth() + 1, 0, 12))));
       }));
     }
     function css(d) {
@@ -2700,7 +2739,9 @@ OD.define('performances', {
         + '.odp-seg button:disabled{color:#b8c7dc;cursor:default}'
         + '.odp-nav{display:inline-flex;align-items:center;gap:4px}'
         + '.odp-m{width:32px;height:32px;flex:0 0 32px;box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;background:#fff;border:1px solid #acc5e4;border-radius:8px;color:#2a5ea9;cursor:pointer;padding:0;margin:0}'
-        + '.odp-m:hover:not(:disabled){background:#eef4fb}.odp-m:disabled{color:#b8c7dc;cursor:default}';
+        + '.odp-m:hover:not(:disabled){background:#eef4fb}.odp-m:disabled{color:#b8c7dc;cursor:default}'
+        + '.odp-maj{font-size:12px;font-weight:700;color:#2a5ea9;margin-left:8px;animation:odpPulse 1s ease-in-out infinite}'
+        + '@keyframes odpPulse{0%,100%{opacity:1}50%{opacity:.4}}';
       (d.head || d.documentElement).appendChild(st);
     }
     return { barre, lier, bornes, css, actif };
