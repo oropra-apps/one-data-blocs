@@ -1,5 +1,9 @@
 // ============================================================================
-//  TOP NAV — module One Data (OD.define)  v57 — CHARGEMENT SANS SECOUSSES
+//  TOP NAV — module One Data (OD.define)  v58 — CHARGEMENT SANS SECOUSSES
+//  v58 (10/12/2026) : menu de l'avatar, entrée « Ma formation » (page
+//    /deploiement, vue formation) affichée si la base répond oui (RPC
+//    dep_formation_acces : utilisateur installé ayant un parcours de
+//    coaching). La vue demandée est passée à la page par __OD_DEP_VUE__.
 //  v57 (10/12/2026) : module Déploiement.
 //    · menu de l'avatar, entrée « Déploiement » (page /deploiement), affichée
 //      si la base répond oui (RPC dep_acces : membre d'un projet actif) ;
@@ -222,7 +226,7 @@ OD.define('topnav', {
   const wwLib = window.wwLib;
   const doc = __anchor.ownerDocument || wwLib.getFrontDocument();
   const ROOT_ID = 'nav-root';
-  const NAV_VER = 57; // <- numéro de version (témoin de chargement)
+  const NAV_VER = 58; // <- numéro de version (témoin de chargement)
 
   // ------------------------------------------------------------- favicon
   // Posée une fois par chargement de l'app ; les balises existantes (icônes
@@ -497,7 +501,8 @@ OD.define('topnav', {
     { t: 'Doublons', act: 'doublons', badge: true },
     { t: 'Annuaire', p: P.annuaire },
     { t: 'Tutos', p: P.tutos },
-    { t: 'Déploiement', p: P.deploiement, acces: 'dep_acces' },
+    { t: 'Ma formation', p: P.deploiement, vue: 'formation', acces: 'dep_formation_acces' },
+    { t: 'Déploiement', p: P.deploiement, vue: 'projet', acces: 'dep_acces' },
     { t: 'Se déconnecter', act: 'logout', danger: true }
   ];
 
@@ -723,13 +728,13 @@ OD.define('topnav', {
     var __arbOk = (__role === 1 || __role === 4 || __role === 9);
     var __userMenu = USER_MENU.filter(function (it) { return __arbOk || it.act !== 'doublons'; });
     if (__role === 12) __userMenu = USER_MENU.filter(function (it) { return it.act === 'logout'; });
-    if (__invite2) __userMenu = USER_MENU.filter(function (it) { return it.act === 'account' || it.act === 'logout' || it.p === P.deploiement; });
+    if (__invite2) __userMenu = USER_MENU.filter(function (it) { return it.act === 'account' || it.act === 'logout' || (it.p === P.deploiement && it.vue === 'projet'); });
     if (__role === 1 || __role === 8) { __userMenu.splice(__userMenu.length - 1, 0, { t: 'Administration', p: P.admin }); }
     let userItems = '';
     __userMenu.forEach(function (it) {
       if (it.t === 'Se déconnecter') userItems += '<div class="od-sep"></div>';
       var extra = it.badge ? '<span class="od-arb-badge" id="od-arb-badge" hidden></span>' : '';
-      userItems += '<a ' + (it.p ? 'data-page="' + it.p + '"' : 'data-act="' + it.act + '"') + (it.danger ? ' class="od-danger"' : '') +
+      userItems += '<a ' + (it.p ? 'data-page="' + it.p + '"' + (it.vue ? ' data-vue="' + it.vue + '"' : '') : 'data-act="' + it.act + '"') + (it.danger ? ' class="od-danger"' : '') +
         (it.acces ? ' data-acces="' + it.acces + '" style="display:none"' : '') + '>' + esc(it.t) + extra + '</a>';
     });
 
@@ -861,6 +866,15 @@ OD.define('topnav', {
         e.preventDefault(); e.stopPropagation(); closeAll(); closeBurger();
         // v35 : Performances s'ouvre sur la vue demandée (Ventes ou Leads).
         var vue = el.getAttribute('data-vue');
+        // v58 : la page Déploiement reçoit sa vue (Ma formation / projet) à part.
+        if (vue && el.getAttribute('data-page') === P.deploiement) {
+          try {
+            var fwd = (wwLib.getFrontWindow && wwLib.getFrontWindow()) || window;
+            fwd.__OD_DEP_VUE__ = vue; window.__OD_DEP_VUE__ = vue;
+            if (typeof fwd.__odDepVue === 'function' && /\/deploiement/.test(fwd.location.pathname || '')) { fwd.__odDepVue(vue); return; }
+          } catch (x) {}
+          goPage(P.deploiement); return;
+        }
         if (vue) {
           try { window.__OD_PERF_VUE__ = vue; } catch (x) {}
           try { var fw = (wwLib.getFrontWindow && wwLib.getFrontWindow()) || window; fw.__OD_PERF_VUE__ = vue; if (typeof fw.__odPerfVue === 'function' && /\/performances/.test(fw.location.pathname || '')) { fw.__odPerfVue(vue); return; } } catch (x) {}
