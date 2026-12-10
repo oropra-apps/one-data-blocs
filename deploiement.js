@@ -1,5 +1,10 @@
 // ============================================================================
-//  DÉPLOIEMENT — module One Data (OD.define)  v2  (10/12/2026)
+//  DÉPLOIEMENT — module One Data (OD.define)  v3  (10/12/2026)
+//  v3 (lot 3, pilotage) : onglet Cockpit (avancement, projection de fin,
+//      adoption mesurée par Pulse via l'edge function dep-adoption du control
+//      plane, classement des sites, utilisateurs qui décrochent avec alerte au
+//      chef des ventes) et onglet Sujets (registre des sujets, risques et
+//      remontées du terrain, commentaires).
 //  v2 (lot 2, coaching) : onglet Coaching (sessions, émargement, liste
 //      d'attente, suivi des parcours, catalogue et parcours, relevé du
 //      prestataire) et vue « Ma formation » pour l'utilisateur coaché
@@ -32,6 +37,8 @@ OD.define('deploiement', {
       busy: false, err: null, toast: null, invite: null, cherche: [],
       coach: null, coachVue: 'sessions', coachPassees: false, suiviSite: '', suiviIncomplets: false,
       presta: null, prestaMois: ymd(new Date()).slice(0, 7), formation: null, formationOk: false,
+      cockpit: null, adoption: null, adoptionErr: null, sujets: null, sujet: null, sujetId: null,
+      sujetFiltre: 'ouverts', sujetNouveau: false,
     };
     const LS_KEY = 'od_dep_projet';
 
@@ -46,6 +53,11 @@ OD.define('deploiement', {
     const ST_SESS = { planifiee: 'Planifiée', tenue: 'Tenue', annulee: 'Annulée' };
     const ST_INS = { inscrit: 'Inscrit', present: 'Présent', absent: 'Absent', excuse: 'Excusé', annule: 'Annulé' };
     const ST_MOD = { fait: 'Suivi', inscrit: 'Inscrit', absent: 'Absent', attente: 'En attente', a_faire: 'À faire' };
+    const SUJ_CAT = { donnees: 'Données', adoption: 'Adoption', technique: 'Technique', formation: 'Formation', organisation: 'Organisation', autre: 'Autre' };
+    const SUJ_NAT = { sujet: 'Sujet', risque: 'Risque', remontee: 'Remontée terrain' };
+    const SUJ_PRIO = { haute: 'Haute', moyenne: 'Moyenne', basse: 'Basse' };
+    const SUJ_ST = { ouvert: 'Ouvert', en_cours: 'En cours', resolu: 'Résolu', sans_suite: 'Sans suite' };
+    const SEUIL_J30 = 12;   // jours actifs entre J0 et J+30 pour être « adopté » (même seuil que le control plane)
     const ACTIONS = {
       projet_cree: 'Projet créé', projet_maj: 'Paramètres du projet modifiés', site_maj: 'Site modifié', site_ajoute: 'Site ajouté',
       etape: 'Étape', participant: 'Participant', creneau: 'Créneau', synchronisation: 'Liste synchronisée',
@@ -53,6 +65,7 @@ OD.define('deploiement', {
       membre_ajoute: 'Intervenant ajouté', membre_invite: 'Intervenant invité', membre_maj: 'Intervenant modifié',
       session_creee: 'Session créée', session_maj: 'Session modifiée', module: 'Module de coaching', parcours: 'Parcours',
       inscription: 'Inscription au coaching', desinscription: 'Désinscription du coaching',
+      sujet_cree: 'Sujet créé', sujet_statut: 'Sujet', alerte_chef: 'Chef des ventes prévenu',
     };
 
     // ── utilitaires ─────────────────────────────────────────────────────────
@@ -96,6 +109,10 @@ OD.define('deploiement', {
         try { id = Number(win.localStorage.getItem(LS_KEY)) || null; } catch (e) { id = null; }
         if (!S.projets.some(p => p.id === id)) id = S.projets[0]?.id || null;
         S.projetId = id;
+        if (id && S.onglet === 'sites') {
+          const r0 = (S.projets.find(p => p.id === id) || {}).role;
+          if (r0 === 'codir' || r0 === 'invite' || r0 === 'chef_projet') S.onglet = 'cockpit';
+        }
         if (id) await chargerProjet();
         else { S.err = null; render(); }
       } catch (e) { S.err = e.message; render(); }
@@ -110,8 +127,37 @@ OD.define('deploiement', {
         if (S.siteId) await chargerSite(S.siteId, true);
         if (S.onglet === 'terrain') await chargerTerrain(true);
         if (S.onglet === 'coaching') await chargerCoaching(true);
+        if (S.onglet === 'cockpit') { await chargerCoaching(true); await chargerCockpit(true); }
+        if (S.onglet === 'sujets') await chargerSujets(true);
       } catch (e) { S.err = e.message; }
       S.busy = false; render();
+    }
+
+    async function chargerCockpit(silencieux) {
+      try { S.cockpit = await rpc('dep_cockpit', { p_projet: S.projetId }); } catch (e) { S.cockpit = null; }
+      if (!['coach', 'prestataire'].includes(role())) await chargerAdoption(true);
+      if (!silencieux) render();
+    }
+    async function chargerAdoption(silencieux) {
+      try {
+        const { data } = await sb.auth.getSession();
+        const jeton = data && data.session && data.session.access_token;
+        const cp = String((win.OD && OD.cp && OD.cp.url) || 'https://lerofucjmfrrduohnwet.supabase.co').replace(/\/$/, '');
+        const r = await fetch(cp + '/functions/v1/dep-adoption', {
+          method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + jeton },
+          body: JSON.stringify({ tenant_id: ctx.tenant && ctx.tenant.id, projet_id: S.projetId }),
+        });
+        const j = await r.json();
+        if (!r.ok || j.error) throw new Error(j.error || ('HTTP ' + r.status));
+        S.adoption = new Map((j.utilisateurs || []).map(u => [u.participant_id, u]));
+        S.adoptionErr = null;
+      } catch (e) { S.adoption = null; S.adoptionErr = e.message; }
+      if (!silencieux) render();
+    }
+    async function chargerSujets(silencieux) {
+      try { S.sujets = await rpc('dep_sujets_lire', { p_projet: S.projetId }) || []; } catch (e) { S.sujets = []; if (!silencieux) toast(e.message, 'err'); }
+      if (S.sujetId) { try { S.sujet = await rpc('dep_sujet_lire', { p_sujet: S.sujetId }); } catch (e) { S.sujet = null; S.sujetId = null; } }
+      if (!silencieux) render();
     }
 
     async function chargerCoaching(silencieux) {
@@ -220,9 +266,11 @@ OD.define('deploiement', {
           kpi('Facturation', (k.sites_factures || 0) + ' site(s) déclenché(s)', (k.sites_facturables ? '<b class="dep-attn">' + k.sites_facturables + ' à déclencher</b>' : 'rien en attente'), k.sites_facturables ? 'attn' : '') +
         '</div>' +
         '<div class="dep-tabs">' +
+          tab('cockpit', 'Cockpit') +
           tab('sites', 'Sites') +
           (gere() || role() === 'codir' || role() === 'invite' ? tab('terrain', 'Planning terrain') : '') +
           tab('coaching', 'Coaching') +
+          tab('sujets', 'Sujets' + (S.cockpit && S.cockpit.sujets && S.cockpit.sujets.ouverts ? ' (' + S.cockpit.sujets.ouverts + ')' : '')) +
           tab('intervenants', 'Intervenants') +
           tab('journal', 'Journal') +
           (S.formationOk ? tab('formation', 'Ma formation') : '') +
@@ -629,6 +677,151 @@ OD.define('deploiement', {
       return h + '</div>';
     }
 
+    // ── onglet Cockpit ──────────────────────────────────────────────────────
+    function adoptionDe(pid) { return S.adoption ? S.adoption.get(pid) : null; }
+    function etatAdoption(a) {
+      if (!a) return null;
+      if (a.anciennete_jours > 7 && (!a.derniere_activite || (Date.now() - new Date(a.derniere_activite).getTime()) > 7 * 86400000)) return 'decroche';
+      if (a.anciennete_jours >= 30) return a.jours_j30 >= SEUIL_J30 ? 'adopte' : 'irregulier';
+      if (a.anciennete_jours >= 7) return a.jours_j7 >= 1 ? 'active' : 'inactif';
+      return a.jours_j7 >= 1 ? 'active' : 'demarrage';
+    }
+    function vueCockpit() {
+      const D = S.data, k = D.kpi || {}, C = S.cockpit || {}, p = D.projet;
+      const sites = D.sites || [];
+      const suivi = (S.coach && S.coach.suivi) || [];
+      // Projection de fin : créneaux déjà posés, sinon rythme des 10 derniers jours ouvrés d'installation.
+      const restants = C.restants || 0;
+      let projection = null, mode = '';
+      if (!restants) { projection = null; mode = 'terminé'; }
+      else if (C.restants_planifies >= restants && C.dernier_creneau) { projection = new Date(C.dernier_creneau); mode = 'tous les créneaux sont posés'; }
+      else {
+        const jours = (C.installations_jour || []).slice(-10);
+        const total = jours.reduce((a, x) => a + x.n, 0);
+        const rythme = jours.length ? total / jours.length : 0;
+        if (rythme > 0) {
+          let reste = restants, d = new Date();
+          while (reste > 0) { d.setDate(d.getDate() + 1); if (d.getDay() !== 0 && d.getDay() !== 6) reste -= rythme; }
+          projection = d; mode = 'au rythme actuel (' + rythme.toFixed(1).replace('.', ',') + ' installations par jour ouvré)';
+        } else mode = 'aucune installation encore : projection impossible';
+      }
+      const butoir = p.date_butoir ? new Date(p.date_butoir + 'T23:59:59') : null;
+      const ecart = projection && butoir ? Math.round((butoir - projection) / 86400000) : null;
+      // Adoption sur les utilisateurs installés mesurés.
+      let mesures = 0, actives = 0, adoptes = 0, eligJ30 = 0, decrocheurs = [];
+      const parSite = new Map();
+      suivi.forEach(u => {
+        const a = adoptionDe(u.participant_id), e = etatAdoption(a);
+        if (!parSite.has(u.dep_site_id)) parSite.set(u.dep_site_id, { n: 0, actifs: 0, j30: 0, adoptes: 0, dec: 0, coach: 0, req: 0 });
+        const ps = parSite.get(u.dep_site_id);
+        ps.n++; if (u.requis > 0) { ps.req++; if (u.faits >= u.requis) ps.coach++; }
+        if (!a) return;
+        mesures++; if (a.jours_j7 >= 1) { actives++; ps.actifs++; }
+        if (a.anciennete_jours >= 30) { eligJ30++; ps.j30++; if (a.jours_j30 >= SEUIL_J30) { adoptes++; ps.adoptes++; } }
+        if (e === 'decroche') { ps.dec++; decrocheurs.push({ u, a }); }
+      });
+      let h = '<div class="dep-kpis dep-kpis-c">' +
+        kpi('Projection de fin', projection ? fDate(projection) : (restants ? '—' : 'Terminé'), mode, ecart != null && ecart < 0 ? 'warn' : '') +
+        kpi('Par rapport à l\'échéance', ecart == null ? '—' : (ecart >= 0 ? ecart + ' j d\'avance' : (-ecart) + ' j de retard'), 'échéance ' + fDate(p.date_butoir), ecart != null && ecart < 0 ? 'warn' : '') +
+        kpi('Utilisateurs installés', pct(k.installes, k.participants) + ' %', (k.installes || 0) + ' / ' + (k.participants || 0) + ' · ' + restants + ' restant(s)') +
+        kpi('Parcours complets', pct(k.coaches, k.a_coacher) + ' %', (k.coaches || 0) + ' / ' + (k.a_coacher || 0) + ' · ' + (C.sessions_a_venir || 0) + ' session(s) à venir') +
+        kpi('Activés à J+7', S.adoption ? pct(actives, mesures) + ' %' : '—', S.adoption ? actives + ' / ' + mesures + ' · objectif 80 %' : (S.adoptionErr ? 'mesure indisponible' : 'mesure en cours…'), S.adoption && mesures && pct(actives, mesures) < 80 ? 'attn' : '') +
+        kpi('Adoptés à J+30', S.adoption ? (eligJ30 ? pct(adoptes, eligJ30) + ' %' : '—') : '—', S.adoption ? (eligJ30 ? adoptes + ' / ' + eligJ30 + ' · ' + SEUIL_J30 + ' jours actifs sur 30 · objectif 60 %' : 'personne n\'a encore 30 jours') : '', S.adoption && eligJ30 && pct(adoptes, eligJ30) < 60 ? 'attn' : '') +
+        '</div>';
+      // Alertes
+      const al = [];
+      if ((C.etapes_en_retard || 0) > 0) al.push(C.etapes_en_retard + ' étape(s) de site en retard sur leur échéance');
+      if (C.sujets && C.sujets.hauts) al.push(C.sujets.hauts + ' sujet(s) ouvert(s) en priorité haute');
+      if (C.sujets && C.sujets.en_retard) al.push(C.sujets.en_retard + ' sujet(s) en retard');
+      if (k.sites_facturables) al.push(k.sites_facturables + ' site(s) prêt(s) à facturer');
+      if (decrocheurs.length) al.push(decrocheurs.length + ' utilisateur(s) qui décrochent (aucune activité depuis 7 jours)');
+      if (al.length) h += '<div class="dep-alerte">' + al.map(x => '<div>' + esc(x) + '</div>').join('') + '</div>';
+      // Rythme des installations (par semaine)
+      const sem = new Map();
+      (C.installations_jour || []).forEach(x => { const l = ymd(lundi(new Date(x.jour + 'T12:00:00'))); sem.set(l, (sem.get(l) || 0) + x.n); });
+      if (sem.size) {
+        const max = Math.max(...sem.values());
+        h += '<section class="dep-bloc"><h3>Installations par semaine</h3><div class="dep-histo">' +
+          [...sem.entries()].sort().map(([d, n]) => '<div class="dep-hb"><span class="dep-hv">' + n + '</span><i style="height:' + Math.max(4, Math.round(90 * n / max)) + 'px"></i><span class="dep-hl">' + esc(fDate(d).slice(0, 5)) + '</span></div>').join('') + '</div></section>';
+      }
+      // Classement des sites
+      const lignes = sites.map(s => {
+        const ps = parSite.get(s.id) || { n: 0, actifs: 0, j30: 0, adoptes: 0, dec: 0, coach: 0, req: 0 };
+        const base = s.nb_participants - s.nb_exclus;
+        const score = (pct(s.nb_installes, base) + pct(ps.coach, ps.req) + (S.adoption ? pct(ps.actifs, ps.n) : 0)) / (S.adoption ? 3 : 2);
+        return { s, ps, base, score };
+      }).sort((a, b) => b.score - a.score);
+      h += '<section class="dep-bloc"><h3>Classement des sites</h3><div class="dep-table"><div class="dep-tr dep-th dep-cl"><div>#</div><div>Site</div><div>Installés</div><div>Parcours complets</div><div>Activés J+7</div><div>Adoptés J+30</div><div>Décrochent</div></div>' +
+        lignes.map((l, i) => '<div class="dep-tr dep-cl dep-ligne" data-site="' + l.s.id + '"><div><b>' + (i + 1) + '</b></div><div><b>' + esc(l.s.nom) + '</b>' + (l.s.est_pilote ? ' ' + chip('Pilote', 'st-pilote') : '') + '<span class="dep-sub">' + esc(ST_SITE[l.s.statut] || l.s.statut) + '</span></div>' +
+          '<div>' + barre(l.s.nb_installes, l.base) + '<span class="dep-sub">' + l.s.nb_installes + ' / ' + l.base + '</span></div>' +
+          '<div>' + barre(l.ps.coach, l.ps.req) + '<span class="dep-sub">' + l.ps.coach + ' / ' + l.ps.req + '</span></div>' +
+          '<div>' + (S.adoption && l.ps.n ? barre(l.ps.actifs, l.ps.n) + '<span class="dep-sub">' + l.ps.actifs + ' / ' + l.ps.n + '</span>' : '<span class="dep-gris">—</span>') + '</div>' +
+          '<div>' + (S.adoption && l.ps.j30 ? barre(l.ps.adoptes, l.ps.j30) + '<span class="dep-sub">' + l.ps.adoptes + ' / ' + l.ps.j30 + '</span>' : '<span class="dep-gris">—</span>') + '</div>' +
+          '<div>' + (l.ps.dec ? '<b class="dep-attn">' + l.ps.dec + '</b>' : '<span class="dep-gris">0</span>') + '</div></div>').join('') + '</div></section>';
+      // Décrocheurs
+      if (decrocheurs.length && gere()) {
+        decrocheurs.sort((x, y) => new Date(x.a.derniere_activite || 0) - new Date(y.a.derniere_activite || 0));
+        h += '<section class="dep-bloc"><h3>Utilisateurs qui décrochent</h3>' + decrocheurs.map(({ u, a }) =>
+          '<div class="dep-insl"><span><b>' + esc(u.nom) + '</b><span class="dep-sub">' + esc([u.site, PROFIL[u.profil] || u.profil].join(' · ')) + ' · dernière activité ' + (a.derniere_activite ? fDate(a.derniere_activite) : 'jamais') + ' · ' + a.jours_30_derniers + ' jour(s) actif(s) sur 30</span></span>' +
+          '<button class="dep-btn sm ghost" data-act="alerter_chef" data-id="' + u.participant_id + '">Prévenir son chef des ventes</button></div>').join('') + '</section>';
+      }
+      if (S.adoptionErr) h += '<div class="dep-mini dep-gris">Adoption : ' + esc(S.adoptionErr) + '</div>';
+      else if (S.adoption) h += '<div class="dep-mini dep-gris">Adoption mesurée par la télémétrie One Data : un jour actif = au moins 2 minutes d\'utilisation. Activé = au moins 1 jour actif dans la semaine qui suit l\'installation ; adopté = au moins ' + SEUIL_J30 + ' jours actifs dans les 30 jours.</div>';
+      return h;
+    }
+
+    // ── onglet Sujets ───────────────────────────────────────────────────────
+    function vueSujets() {
+      const L = S.sujets || [];
+      const f = S.sujetFiltre;
+      const l = L.filter(x => f === 'tous' ? true : f === 'mes' ? x.mien : f === 'risques' ? x.nature === 'risque' && ['ouvert', 'en_cours'].includes(x.statut)
+        : f === 'clos' ? ['resolu', 'sans_suite'].includes(x.statut) : ['ouvert', 'en_cours'].includes(x.statut));
+      const filtres = { ouverts: 'Ouverts', mes: 'Mes sujets', risques: 'Risques', clos: 'Clos', tous: 'Tous' };
+      let h = '<div class="dep-barre-outils"><div class="dep-filtres">' + Object.keys(filtres).map(k => '<button class="dep-f' + (f === k ? ' on' : '') + '" data-act="sujet_filtre" data-v="' + k + '">' + filtres[k] + '</button>').join('') + '</div>' +
+        '<button class="dep-btn" data-act="sujet_nouveau">Nouveau sujet</button></div>';
+      if (S.sujetNouveau) h += formSujet(null);
+      if (!l.length) return h + '<div class="dep-vide">Aucun sujet pour ce filtre.</div>';
+      h += '<div class="dep-table"><div class="dep-tr dep-th dep-sj"><div>Sujet</div><div>Nature</div><div>Priorité</div><div>Statut</div><div>Pilote</div><div>Échéance</div></div>';
+      l.forEach(x => {
+        const retard = x.echeance && ['ouvert', 'en_cours'].includes(x.statut) && new Date(x.echeance + 'T23:59:59') < new Date();
+        h += '<div class="dep-tr dep-sj dep-ligne" data-act="sujet_ouvrir" data-id="' + x.id + '"><div><b>' + esc(x.titre) + '</b><span class="dep-sub">' + esc([SUJ_CAT[x.categorie], x.site].filter(Boolean).join(' · ')) + (x.nb_commentaires ? ' · ' + x.nb_commentaires + ' commentaire(s)' : '') + '</span></div>' +
+          '<div>' + chip(SUJ_NAT[x.nature], 'nat-' + x.nature) + '</div><div>' + chip(SUJ_PRIO[x.priorite], 'prio-' + x.priorite) + '</div><div>' + chip(SUJ_ST[x.statut], 'sst-' + x.statut) + '</div>' +
+          '<div>' + esc(x.pilote || '—') + (x.co_noms && x.co_noms.length ? '<span class="dep-sub">+ ' + x.co_noms.length + ' co-intervenant(s)</span>' : '') + '</div>' +
+          '<div' + (retard ? ' class="dep-attn"' : '') + '>' + (x.echeance ? fDate(x.echeance) : '<span class="dep-gris">—</span>') + '</div></div>';
+      });
+      return h + '</div>';
+    }
+    function formSujet(x) {
+      const membres = Object.fromEntries((S.data.membres || []).filter(m => m.actif !== false && m.id_user).map(m => [String(m.id_user), m.nom]));
+      const sites = Object.assign({ '': 'Tout le projet' }, Object.fromEntries((S.data.sites || []).map(s => [String(s.id), s.nom])));
+      const v = x || { categorie: 'autre', nature: 'sujet', priorite: 'moyenne', statut: 'ouvert', pilote_id_user: S.data.moi.id_user, co_intervenants: [] };
+      const ro = x && !x.peut_modifier ? ' disabled' : '';
+      return '<section class="dep-bloc dep-fsujet"' + (x ? '' : ' data-nouveau="1"') + '>' + (x ? '' : '<h3>Nouveau sujet</h3>') +
+        '<div class="dep-grille">' +
+        champ('Titre', '<input class="dep-in" data-sj="titre" value="' + esc(v.titre || '') + '"' + ro + '>') +
+        champ('Nature', sel('sj_nat', v.nature, SUJ_NAT, 'data-sj="nature"' + ro)) +
+        champ('Catégorie', sel('sj_cat', v.categorie, SUJ_CAT, 'data-sj="categorie"' + ro)) +
+        champ('Priorité', sel('sj_prio', v.priorite, SUJ_PRIO, 'data-sj="priorite"' + ro)) +
+        champ('Statut', sel('sj_st', v.statut, SUJ_ST, 'data-sj="statut"' + ro)) +
+        champ('Site', sel('sj_site', String(v.dep_site_id || ''), sites, 'data-sj="dep_site_id"' + ro)) +
+        champ('Pilote', sel('sj_pil', String(v.pilote_id_user || ''), Object.assign({ '': '—' }, membres), 'data-sj="pilote_id_user"' + ro)) +
+        champ('Échéance', '<input type="date" class="dep-in" data-sj="echeance" value="' + esc(v.echeance || '') + '"' + ro + '>') +
+        champ('Preuve ou lien', '<input class="dep-in" data-sj="preuve" placeholder="Référence, lien vers un document" value="' + esc(v.preuve || '') + '"' + ro + '>') +
+        '</div><div class="dep-champ"><label>Co-intervenants</label><div class="dep-co">' + Object.keys(membres).map(id => '<span class="dep-coi"><input id="sjco' + id + (x ? 'e' : 'n') + '" type="checkbox" data-sjco="' + id + '"' +
+          ((v.co_intervenants || []).map(String).includes(id) ? ' checked' : '') + ro + '><label for="sjco' + id + (x ? 'e' : 'n') + '">' + esc(membres[id]) + '</label></span>').join('') + '</div></div>' +
+        '<textarea class="dep-in dep-note" data-sj="description" placeholder="Description, contexte, ce qui est attendu"' + ro + '>' + esc(v.description || '') + '</textarea>' +
+        (!x || x.peut_modifier ? '<div class="dep-actions"><button class="dep-btn" data-act="sujet_enregistrer"' + (x ? ' data-id="' + x.id + '"' : '') + '>Enregistrer</button>' +
+          (x ? '' : '<button class="dep-btn ghost" data-act="sujet_annuler">Annuler</button>') + '</div>' : '') + '</section>';
+    }
+    function vueSujetFiche() {
+      const x = S.sujet;
+      return '<div class="dep-voile" data-act="sujet_fermer"></div><aside class="dep-panneau">' +
+        '<div class="dep-ph"><div><h2>' + esc(x.titre) + '</h2><div class="dep-sous">' + esc(SUJ_NAT[x.nature] + ' · créé par ' + (x.auteur || '—') + ' le ' + fDate(x.created_at)) + '</div></div>' +
+        '<button class="dep-x" data-act="sujet_fermer" aria-label="Fermer">×</button></div>' + formSujet(x) +
+        '<section class="dep-bloc"><h3>Commentaires</h3>' + ((x.commentaires || []).length ? '<ul class="dep-journal">' + x.commentaires.map(c => '<li><span class="dep-jq">' + esc(fDT(c.cree_le)) + '</span><span>' + esc(c.texte) + '</span><span class="dep-gris">' + esc(c.par || '') + '</span></li>').join('') + '</ul>' : '<div class="dep-mini">Aucun commentaire.</div>') +
+        '<div class="dep-ligne-form" style="margin-top:10px"><input class="dep-in" data-act="sujet_comm_txt" placeholder="Ajouter un commentaire"><button class="dep-btn" data-act="sujet_commenter">Publier</button></div></section></aside>';
+    }
+
     // ── Ma formation (utilisateur coaché) ───────────────────────────────────
     function vueFormation(seule) {
       const F = S.formation || [];
@@ -681,8 +874,9 @@ OD.define('deploiement', {
       else {
         h += '<div class="dep-wrap">' + enTete() + '<div class="dep-corps">' +
           (S.onglet === 'sites' ? vueSites() : S.onglet === 'terrain' ? vueTerrain() : S.onglet === 'intervenants' ? vueIntervenants()
-            : S.onglet === 'coaching' ? vueCoaching() : S.onglet === 'formation' ? vueFormation(false) : vueJournal()) +
-          '</div></div>' + (S.siteId ? vueFiche() : '');
+            : S.onglet === 'coaching' ? vueCoaching() : S.onglet === 'formation' ? vueFormation(false)
+            : S.onglet === 'cockpit' ? vueCockpit() : S.onglet === 'sujets' ? vueSujets() : vueJournal()) +
+          '</div></div>' + (S.siteId ? vueFiche() : '') + (S.sujetId && S.sujet ? vueSujetFiche() : '');
       }
       if (S.toast) h += '<div class="dep-toast ' + (S.toast.type === 'err' ? 'err' : '') + '">' + esc(S.toast.msg) + '</div>';
       if (S.busy) h += '<div class="dep-busy"></div>';
@@ -707,6 +901,8 @@ OD.define('deploiement', {
         if (S.onglet === 'terrain') await chargerTerrain(true);
         if (S.onglet === 'coaching') await chargerCoaching(true);
         if (S.onglet === 'formation') await chargerFormation(true);
+        if (S.onglet === 'cockpit') { if (!S.coach) await chargerCoaching(true); await chargerCockpit(true); }
+        if (S.onglet === 'sujets') await chargerSujets(true);
         render(); return;
       }
       if (t.dataset.filtre) { S.filtre = t.dataset.filtre; render(); return; }
@@ -819,6 +1015,36 @@ OD.define('deploiement', {
           break;
         }
         case 'formation_rafraichir': await chargerFormation(); break;
+        case 'alerter_chef': {
+          if (!win.confirm('Envoyer une notification à son chef des ventes dans One Data ?')) break;
+          try { const n = await rpc('dep_alerter_chef', { p_participant: id, p_message: null }); toast(n + ' chef(s) des ventes prévenu(s)'); } catch (e) { toast(e.message, 'err'); }
+          break;
+        }
+        case 'sujet_filtre': S.sujetFiltre = t.dataset.v; render(); break;
+        case 'sujet_nouveau': S.sujetNouveau = true; render(); break;
+        case 'sujet_annuler': S.sujetNouveau = false; render(); break;
+        case 'sujet_ouvrir': S.sujetId = id; try { S.sujet = await rpc('dep_sujet_lire', { p_sujet: id }); } catch (e) { toast(e.message, 'err'); S.sujetId = null; } render(); break;
+        case 'sujet_fermer': S.sujetId = null; S.sujet = null; render(); break;
+        case 'sujet_enregistrer': {
+          const box = t.closest('.dep-fsujet');
+          const champs = {};
+          box.querySelectorAll('[data-sj]').forEach(el => { champs[el.dataset.sj] = el.value; });
+          champs.co_intervenants = [...box.querySelectorAll('[data-sjco]')].filter(el => el.checked).map(el => Number(el.dataset.sjco));
+          if (!String(champs.titre || '').trim()) { toast('Le titre est obligatoire', 'err'); break; }
+          try {
+            const r = await rpc('dep_sujet_enregistrer', { p_projet: S.projetId, p_id: t.dataset.id ? Number(t.dataset.id) : null, p_champs: champs });
+            if (t.dataset.id) S.sujet = r; else S.sujetNouveau = false;
+            await chargerSujets(true); try { S.cockpit = await rpc('dep_cockpit', { p_projet: S.projetId }); } catch (e) {}
+            toast('Sujet enregistré');
+          } catch (e) { toast(e.message, 'err'); }
+          render(); break;
+        }
+        case 'sujet_commenter': {
+          const el = __anchor.querySelector('[data-act="sujet_comm_txt"]');
+          if (!el || !el.value.trim()) break;
+          try { S.sujet = await rpc('dep_sujet_commenter', { p_sujet: S.sujetId, p_texte: el.value }); await chargerSujets(true); } catch (e) { toast(e.message, 'err'); }
+          render(); break;
+        }
         case 'm_inscrire': {
           t.disabled = true;
           try { S.formation = await rpc('dep_m_inscrire', { p_session: id }); toast('Inscription enregistrée'); } catch (e) { toast(e.message, 'err'); }
@@ -924,7 +1150,11 @@ OD.define('deploiement', {
         }, 300);
       }
     });
-    doc.addEventListener('keydown', ev => { if (ev.key === 'Escape' && S.siteId && __anchor.isConnected) { S.siteId = null; S.site = null; render(); } });
+    doc.addEventListener('keydown', ev => {
+      if (ev.key !== 'Escape' || !__anchor.isConnected) return;
+      if (S.sujetId) { S.sujetId = null; S.sujet = null; render(); }
+      else if (S.siteId) { S.siteId = null; S.site = null; render(); }
+    });
 
     // ── styles (charte One Data : bleus, Nunito Sans, jamais de noir) ──────
     const STYLE = `<style>
@@ -1069,8 +1299,24 @@ OD.define('deploiement', {
 .dep-creneau{font:inherit;font-size:13px;color:#1F4A85;background:#fff;border:1px solid #d5dfee;border-radius:10px;padding:8px 12px;cursor:pointer;text-align:left}
 .dep-creneau:hover{border-color:#2a5ea9;background:#eef4fc}
 .dep-head-f{padding-bottom:18px}
+.dep-kpis-c{grid-template-columns:repeat(6,1fr)}
+.dep-histo{display:flex;align-items:flex-end;gap:10px;height:130px;padding:6px 4px 0;overflow-x:auto}
+.dep-hb{display:flex;flex-direction:column;align-items:center;gap:4px;min-width:38px}
+.dep-hb i{display:block;width:26px;background:#53bda7;border-radius:5px 5px 0 0}
+.dep-hv{font-size:12px;font-weight:800;color:#1F4A85}.dep-hl{font-size:11px;color:#7a9cc4}
+.dep-cl{grid-template-columns:40px 1.6fr 1.2fr 1.2fr 1.2fr 1.2fr .8fr}
+.dep-sj{grid-template-columns:2.4fr 1fr .9fr .9fr 1.3fr .9fr}
+.nat-risque{background:#fdecea;color:#B42318}.nat-remontee{background:#ece6f8;color:#5b3fa0}
+.prio-haute{background:#fdecea;color:#B42318}.prio-moyenne{background:#faeeda;color:#8a5a0c}.prio-basse{background:#eef1f6;color:#5A72A0}
+.sst-ouvert{background:#e3ecfa;color:#2a5ea9}.sst-en_cours{background:#faeeda;color:#8a5a0c}.sst-resolu{background:#e1f5ee;color:#2c7a68}.sst-sans_suite{background:#eef1f6;color:#8b99b0}
+.dep-co{display:flex;flex-wrap:wrap;gap:6px 16px;margin-top:6px}
+.dep-coi{display:inline-flex;align-items:center;gap:6px;font-size:13px;color:#14305A}
+.dep-coi label{text-transform:none;letter-spacing:0;font-weight:600;font-size:13px;color:#14305A;margin:0;cursor:pointer}
+.dep-coi input{accent-color:#2a5ea9}
+.dep-fsujet .dep-champ{display:block;margin-top:10px}
 @media (max-width:1000px){
- .dep-kpis{grid-template-columns:repeat(2,1fr)}
+ .dep-kpis,.dep-kpis-c{grid-template-columns:repeat(2,1fr)}
+ .dep-cl,.dep-sj{grid-template-columns:1fr 1fr}
  .dep-tr{grid-template-columns:1.5fr 1fr 1.2fr;row-gap:6px}.dep-tr.dep-th{display:none}
  .dep-grille{grid-template-columns:1fr 1fr}.dep-cal{grid-template-columns:1fr 1fr}
  .dep-pr{grid-template-columns:1fr 1fr}.dep-mr{grid-template-columns:1fr 1fr}
