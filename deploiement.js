@@ -1,5 +1,7 @@
 // ============================================================================
-//  DÉPLOIEMENT — module One Data (OD.define)  v4  (10/12/2026)
+//  DÉPLOIEMENT — module One Data (OD.define)  v5  (10/12/2026)
+//  v5 : retour de la connexion Google Meet (?google=ok|erreur) — la fenêtre de
+//      connexion prévient la page d'origine puis se ferme.
 //  v4 (lot 4) : liens Google Meet créés automatiquement (compte Google connecté
 //      une fois par l'admin, edge function dep-google), suivi des e-mails
 //      envoyés depuis support@one-data.fr (onglet Journal, admin) avec relance.
@@ -1218,10 +1220,25 @@ OD.define('deploiement', {
     });
     win.addEventListener('message', ev => {
       if (ev && ev.data && typeof ev.data.odGoogleMeet === 'boolean' && __anchor.isConnected && S.projetId) {
-        if (ev.data.odGoogleMeet) toast('Google Meet connecté');
+        toast(ev.data.msg || (ev.data.odGoogleMeet ? 'Google Meet connecté' : 'Connexion Google Meet impossible'), ev.data.odGoogleMeet ? undefined : 'err');
+        if (ev.data.odGoogleMeet) { S.onglet = 'coaching'; S.coachVue = 'sessions'; }
         chargerCoaching();
       }
     });
+    // Retour de la connexion Google Meet : /deploiement?google=ok|erreur&msg=…
+    try {
+      const q = new URLSearchParams(win.location.search);
+      const g = q.get('google');
+      if (g) {
+        const ok = g === 'ok', msg = q.get('msg') || '';
+        q.delete('google'); q.delete('msg');
+        try { win.history.replaceState(null, '', win.location.pathname + (q.toString() ? '?' + q : '') + win.location.hash); } catch (e) {}
+        let relaye = false;
+        try { if (win.opener && win.opener !== win) { win.opener.postMessage({ odGoogleMeet: ok, msg }, win.location.origin); relaye = true; } } catch (e) {}
+        if (relaye) { try { win.close(); } catch (e) {} }
+        setTimeout(() => { toast(msg || (ok ? 'Google Meet connecté' : 'Connexion Google Meet impossible'), ok ? undefined : 'err'); }, 900);
+      }
+    } catch (e) {}
     doc.addEventListener('keydown', ev => {
       if (ev.key !== 'Escape' || !__anchor.isConnected) return;
       if (S.sujetId) { S.sujetId = null; S.sujet = null; render(); }
