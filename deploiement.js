@@ -1,5 +1,11 @@
 // ============================================================================
-//  DÉPLOIEMENT — module One Data (OD.define)  v1  (10/12/2026)
+//  DÉPLOIEMENT — module One Data (OD.define)  v2  (10/12/2026)
+//  v2 (lot 2, coaching) : onglet Coaching (sessions, émargement, liste
+//      d'attente, suivi des parcours, catalogue et parcours, relevé du
+//      prestataire) et vue « Ma formation » pour l'utilisateur coaché
+//      (inscription à la carte, désinscription, « prévenez-moi »).
+//  v2 : croix de fermeture et textes des boutons centrés horizontalement
+//      (la feuille de style de l'hôte alignait les boutons à gauche).
 //  Gestion de projet du déploiement de One Data chez un client : sites,
 //  étapes par site (timeline), installation utilisateur par utilisateur,
 //  planning terrain, facturation par site, intervenants invités, journal.
@@ -24,6 +30,8 @@ OD.define('deploiement', {
       onglet: 'sites', filtre: 'tous', recherche: '',
       terrainDebut: lundi(new Date()), terrain: [],
       busy: false, err: null, toast: null, invite: null, cherche: [],
+      coach: null, coachVue: 'sessions', coachPassees: false, suiviSite: '', suiviIncomplets: false,
+      presta: null, prestaMois: ymd(new Date()).slice(0, 7), formation: null, formationOk: false,
     };
     const LS_KEY = 'od_dep_projet';
 
@@ -35,11 +43,16 @@ OD.define('deploiement', {
     const PROFIL = { vendeur: 'Vendeur', chef_ventes: 'Chef des ventes', secretaire: 'Secrétaire', expert_produit: 'Expert produit', directeur: 'Directeur / resp. site', autre: 'Autre' };
     const RESP = { oropra: 'Oropra', client: 'Client', prestataire: 'Prestataire', auto: 'Automatique' };
     const PHASES = ['Préparation', 'Installation', 'Coaching', 'Bilan'];
+    const ST_SESS = { planifiee: 'Planifiée', tenue: 'Tenue', annulee: 'Annulée' };
+    const ST_INS = { inscrit: 'Inscrit', present: 'Présent', absent: 'Absent', excuse: 'Excusé', annule: 'Annulé' };
+    const ST_MOD = { fait: 'Suivi', inscrit: 'Inscrit', absent: 'Absent', attente: 'En attente', a_faire: 'À faire' };
     const ACTIONS = {
       projet_cree: 'Projet créé', projet_maj: 'Paramètres du projet modifiés', site_maj: 'Site modifié', site_ajoute: 'Site ajouté',
       etape: 'Étape', participant: 'Participant', creneau: 'Créneau', synchronisation: 'Liste synchronisée',
       planification: 'Planning terrain', facturation_declenchee: 'Facturation déclenchée', facturation_annulee: 'Facturation annulée',
       membre_ajoute: 'Intervenant ajouté', membre_invite: 'Intervenant invité', membre_maj: 'Intervenant modifié',
+      session_creee: 'Session créée', session_maj: 'Session modifiée', module: 'Module de coaching', parcours: 'Parcours',
+      inscription: 'Inscription au coaching', desinscription: 'Désinscription du coaching',
     };
 
     // ── utilitaires ─────────────────────────────────────────────────────────
@@ -73,7 +86,12 @@ OD.define('deploiement', {
     // ── chargements ─────────────────────────────────────────────────────────
     async function chargerProjets() {
       try {
+        try { S.formationOk = !!(await rpc('dep_formation_acces')); } catch (e) { S.formationOk = false; }
         S.projets = await rpc('dep_mes_projets') || [];
+        // Vue demandée par la top nav (« Ma formation » ou « Déploiement »).
+        let vue = null;
+        try { vue = win.__OD_DEP_VUE__ || null; win.__OD_DEP_VUE__ = null; } catch (e) {}
+        if ((vue === 'formation' || !S.projets.length) && S.formationOk) { S.onglet = 'formation'; await chargerFormation(true); }
         let id = null;
         try { id = Number(win.localStorage.getItem(LS_KEY)) || null; } catch (e) { id = null; }
         if (!S.projets.some(p => p.id === id)) id = S.projets[0]?.id || null;
@@ -91,8 +109,28 @@ OD.define('deploiement', {
         S.err = null;
         if (S.siteId) await chargerSite(S.siteId, true);
         if (S.onglet === 'terrain') await chargerTerrain(true);
+        if (S.onglet === 'coaching') await chargerCoaching(true);
       } catch (e) { S.err = e.message; }
       S.busy = false; render();
+    }
+
+    async function chargerCoaching(silencieux) {
+      try { S.coach = await rpc('dep_coaching_lire', { p_projet: S.projetId }); }
+      catch (e) { S.coach = null; if (!silencieux) toast(e.message, 'err'); }
+      if (S.coachVue === 'prestations') await chargerPresta(true);
+      if (!silencieux) render();
+    }
+    async function chargerPresta(silencieux) {
+      const [a, m] = S.prestaMois.split('-').map(Number);
+      const du = S.prestaMois + '-01', au = ymd(new Date(a, m, 0));
+      try { S.presta = await rpc('dep_prestations', { p_projet: S.projetId, p_du: du, p_au: au }); }
+      catch (e) { S.presta = null; if (!silencieux) toast(e.message, 'err'); }
+      if (!silencieux) render();
+    }
+    async function chargerFormation(silencieux) {
+      try { S.formation = await rpc('dep_ma_formation') || []; }
+      catch (e) { S.formation = []; if (!silencieux) toast(e.message, 'err'); }
+      if (!silencieux) render();
     }
 
     async function chargerSite(id, silencieux) {
@@ -178,14 +216,16 @@ OD.define('deploiement', {
           kpi('Échéance', p.date_butoir ? fDate(p.date_butoir) : '—', j == null ? '' : (j >= 0 ? 'J-' + j : 'dépassée de ' + (-j) + ' j'), j != null && j < 15 ? 'warn' : '') +
           kpi('Sites installés', (k.sites_installes || 0) + ' / ' + (k.sites || 0), barre(k.sites_installes || 0, k.sites || 0)) +
           kpi('Utilisateurs installés', (k.installes || 0) + ' / ' + (k.participants || 0), barre(k.installes || 0, k.participants || 0) + '<span class="dep-mini">' + pct(k.installes, k.participants) + ' %</span>') +
-          kpi('Créneaux planifiés', String(k.planifies || 0), 'à venir') +
+          kpi('Parcours de coaching', (k.coaches || 0) + ' / ' + (k.a_coacher || 0), barre(k.coaches || 0, k.a_coacher || 0) + '<span class="dep-mini">' + pct(k.coaches, k.a_coacher) + ' % complets</span>') +
           kpi('Facturation', (k.sites_factures || 0) + ' site(s) déclenché(s)', (k.sites_facturables ? '<b class="dep-attn">' + k.sites_facturables + ' à déclencher</b>' : 'rien en attente'), k.sites_facturables ? 'attn' : '') +
         '</div>' +
         '<div class="dep-tabs">' +
           tab('sites', 'Sites') +
           (gere() || role() === 'codir' || role() === 'invite' ? tab('terrain', 'Planning terrain') : '') +
+          tab('coaching', 'Coaching') +
           tab('intervenants', 'Intervenants') +
           tab('journal', 'Journal') +
+          (S.formationOk ? tab('formation', 'Ma formation') : '') +
         '</div></div>';
     }
     function kpi(t, v, s, cls) { return '<div class="dep-kpi ' + (cls || '') + '"><div class="k">' + esc(t) + '</div><div class="v">' + esc(v) + '</div><div class="s">' + (s || '') + '</div></div>'; }
@@ -426,15 +466,222 @@ OD.define('deploiement', {
       return '<section class="dep-bloc"><h3>Journal du projet</h3>' + (j.length ? '<ul class="dep-journal">' + j.map(ligneJournal).join('') + '</ul>' : '<div class="dep-vide">Rien pour l\'instant.</div>') + '</section>';
     }
 
+    // ── onglet Coaching ─────────────────────────────────────────────────────
+    function vueCoaching() {
+      const c = S.coach;
+      if (!c) return '<div class="dep-vide">Chargement du coaching…</div>';
+      const r = c.role;
+      const sous = { sessions: 'Sessions', suivi: 'Suivi des parcours', parcours: 'Modules et parcours' };
+      if (['admin', 'prestataire', 'chef_projet'].includes(r)) sous.prestations = 'Relevé du prestataire';
+      let h = '<div class="dep-barre-outils"><div class="dep-filtres">' +
+        Object.keys(sous).map(k => '<button class="dep-f' + (S.coachVue === k ? ' on' : '') + '" data-coachvue="' + k + '">' + esc(sous[k]) + '</button>').join('') + '</div>' +
+        '<span class="dep-sous">Sessions de ' + esc(c.projet.capacite_session) + ' personnes maximum · parcours de ' + esc(c.projet.max_modules_parcours) +
+        ' modules maximum · inscriptions ouvertes ' + esc(c.projet.delai_coaching_jours) + ' jours après l\'installation</span></div>';
+      // Liste d'attente : alerte quand la demande dépasse l'offre.
+      const tendus = (c.modules || []).filter(m => m.attente >= 3 && m.places_libres < m.attente);
+      if (tendus.length) {
+        h += '<div class="dep-alerte">' + tendus.map(m => '<div><b>' + esc(m.code) + ' ' + esc(m.titre) + '</b> : ' + m.attente + ' personne(s) en attente, ' +
+          m.places_libres + ' place(s) libre(s). Ouvrez une session.</div>').join('') + '</div>';
+      }
+      if (S.coachVue === 'sessions') h += vueSessions(c);
+      else if (S.coachVue === 'suivi') h += vueSuivi(c);
+      else if (S.coachVue === 'parcours') h += vueParcours(c);
+      else h += vuePrestations(c);
+      return h;
+    }
+
+    function vueSessions(c) {
+      const r = c.role;
+      const peutCreer = ['admin', 'chef_projet', 'prestataire', 'coach'].includes(r);
+      let h = '';
+      if (peutCreer) {
+        const mods = Object.fromEntries((c.modules || []).filter(m => m.actif).map(m => [String(m.id), m.code + ' · ' + m.titre]));
+        const coachs = Object.fromEntries((c.coachs || []).map(x => [String(x.id_user), x.nom]));
+        h += '<section class="dep-bloc"><h3>Ouvrir une session</h3><div class="dep-grille">' +
+          champ('Module', sel('ns_module', '', mods, 'data-ns="module"')) +
+          champ('Date et heure', '<input type="datetime-local" class="dep-in" step="900" data-ns="debut">') +
+          (r !== 'coach' ? champ('Coach', sel('ns_coach', '', Object.assign({ '': '—' }, coachs), 'data-ns="coach"')) : '') +
+          champ('Lien Google Meet', '<input class="dep-in" data-ns="lien" placeholder="https://meet.google.com/…">' +
+            '<a class="dep-lien" href="https://meet.google.com/new" target="_blank" rel="noopener">Créer un Meet</a>') +
+          champ('Capacité', '<input type="number" min="1" max="50" class="dep-in" data-ns="capacite" value="' + esc(c.projet.capacite_session) + '">') +
+          '</div><div class="dep-actions"><button class="dep-btn" data-act="session_creer">Créer la session</button>' +
+          '<span class="dep-mini">« Créer un Meet » ouvre une réunion Google Meet vierge : copiez son lien ici. Les personnes en liste d\'attente sont prévenues.</span></div></section>';
+      }
+      const maintenant = Date.now();
+      const liste = (c.sessions || []).filter(x => S.coachPassees ? new Date(x.debut).getTime() < maintenant - 3600000 : new Date(x.debut).getTime() >= maintenant - 3600000);
+      if (S.coachPassees) liste.reverse();
+      h += '<div class="dep-barre-outils"><div class="dep-filtres"><button class="dep-f' + (!S.coachPassees ? ' on' : '') + '" data-act="sess_avenir">À venir</button>' +
+        '<button class="dep-f' + (S.coachPassees ? ' on' : '') + '" data-act="sess_passees">Passées (45 jours)</button></div><span class="dep-sous">' + liste.length + ' session(s)</span></div>';
+      if (!liste.length) return h + '<div class="dep-vide">Aucune session.</div>';
+      const parJour = new Map();
+      liste.forEach(x => { const k = ymd(new Date(x.debut)); if (!parJour.has(k)) parJour.set(k, []); parJour.get(k).push(x); });
+      const candidats = (c.suivi || []);
+      parJour.forEach((l, k) => {
+        h += '<div class="dep-gtitre">' + esc(fDateCourt(k)) + '</div>';
+        l.forEach(x => {
+          const plein = x.nb_inscrits >= x.capacite;
+          h += '<section class="dep-bloc dep-sess st-s-' + x.statut + '"><div class="dep-sess-t">' +
+            '<span class="dep-ch">' + esc(fHeure(x.debut)) + '</span>' +
+            '<div class="dep-sess-c"><b>' + esc(x.code + ' · ' + x.module) + '</b><span class="dep-sub">' + esc(x.coach || 'Coach à désigner') + ' · ' + x.duree_min + ' min</span></div>' +
+            chip(x.nb_inscrits + ' / ' + x.capacite + ' inscrit(s)', plein ? 'st-installe' : 'st-planifie') + chip(ST_SESS[x.statut] || x.statut, 'st-s-' + x.statut) +
+            (x.lien_visio ? '<a class="dep-btn sm" href="' + esc(x.lien_visio) + '" target="_blank" rel="noopener">Rejoindre</a>' : '<span class="dep-attn dep-mini">lien visio manquant</span>') +
+            '</div>';
+          if (x.peut_modifier && x.statut === 'planifiee') {
+            h += '<div class="dep-sess-edit"><input class="dep-in" data-sess-lien="' + x.id + '" placeholder="Lien Google Meet" value="' + esc(x.lien_visio || '') + '">' +
+              '<input type="datetime-local" class="dep-in" step="900" data-sess-debut="' + x.id + '" value="' + esc(versLocal(x.debut)) + '">' +
+              '<button class="dep-btn sm ghost danger" data-act="sess_annuler" data-id="' + x.id + '">Annuler la session</button></div>';
+          }
+          if (x.inscrits) {
+            h += '<div class="dep-ins">' + (x.inscrits.length ? x.inscrits.map(i =>
+              '<div class="dep-insl ps-' + i.statut + '"><span><b>' + esc(i.nom) + '</b><span class="dep-sub">' + esc([i.site, PROFIL[i.profil] || i.profil, i.hors_parcours ? 'hors parcours' : ''].filter(Boolean).join(' · ')) + '</span></span>' +
+              (x.peut_emarger && x.statut !== 'annulee'
+                ? '<span class="dep-cact">' + ['present', 'absent', 'excuse'].map(st => '<button class="dep-btn sm ' + (i.statut === st ? (st === 'present' ? 'ok' : 'attn') : 'ghost') + '" data-act="emarger" data-id="' + i.id + '" data-v="' + st + '">' + ST_INS[st] + '</button>').join('') + '</span>'
+                  + '<input class="dep-in dep-appr" data-ins-appr="' + i.id + '" placeholder="Appréciation (facultatif)" value="' + esc(i.appreciation || '') + '">'
+                : chip(ST_INS[i.statut] || i.statut, 'ps-' + i.statut)) + '</div>').join('') : '<div class="dep-mini">Personne d\'inscrit pour l\'instant.</div>') + '</div>';
+            if (x.peut_modifier && x.statut === 'planifiee' && !plein) {
+              const deja = new Set(x.inscrits.map(i => i.participant_id));
+              const opts = { '': 'Inscrire quelqu\'un…' };
+              candidats.filter(p => !deja.has(p.participant_id)).forEach(p => {
+                const st = p.modules ? p.modules[x.code] : null;
+                if (st === 'fait' || st === 'inscrit') return;
+                opts[String(p.participant_id)] = p.nom + ' (' + (p.site || '') + ')' + (st ? '' : ' · hors parcours');
+              });
+              h += '<div class="dep-sess-edit">' + sel('ajout', '', opts, 'data-sess-ajout="' + x.id + '"') + '</div>';
+            }
+          }
+          h += '</section>';
+        });
+      });
+      return h;
+    }
+
+    function vueSuivi(c) {
+      const mods = (c.modules || []).filter(m => m.actif);
+      let l = c.suivi || [];
+      const sites = [...new Set(l.map(p => p.site).filter(Boolean))].sort();
+      if (S.suiviSite) l = l.filter(p => p.site === S.suiviSite);
+      if (S.suiviIncomplets) l = l.filter(p => p.requis > 0 && p.faits < p.requis);
+      const nbReq = (c.suivi || []).filter(p => p.requis > 0).length, nbOk = (c.suivi || []).filter(p => p.requis > 0 && p.faits >= p.requis).length;
+      let h = '<div class="dep-barre-outils"><div class="dep-filtres">' +
+        sel('suivi_site', S.suiviSite, Object.assign({ '': 'Tous les sites' }, Object.fromEntries(sites.map(x => [x, x]))), 'data-act="suivi_site"') +
+        '<label class="dep-mini"><input type="checkbox" data-act="suivi_incomplets"' + (S.suiviIncomplets ? ' checked' : '') + '> parcours incomplets seulement</label></div>' +
+        '<span class="dep-sous">' + nbOk + ' parcours complet(s) sur ' + nbReq + ' · ' + l.length + ' affiché(s)</span>' +
+        '<button class="dep-btn ghost" data-act="suivi_csv">Exporter (Excel)</button></div>';
+      if (!l.length) return h + '<div class="dep-vide">Aucun utilisateur installé pour ce filtre.</div>';
+      h += '<div class="dep-table dep-suivi"><div class="dep-tr dep-th" style="grid-template-columns:2fr 1.2fr 1fr ' + mods.map(() => '64px').join(' ') + ' 80px"><div>Utilisateur</div><div>Site</div><div>Inscriptions</div>' +
+        mods.map(m => '<div title="' + esc(m.titre) + '">' + esc(m.code) + '</div>').join('') + '<div>Parcours</div></div>';
+      l.forEach(p => {
+        const ouvert = p.ouvre_le && new Date(p.ouvre_le) <= new Date();
+        h += '<div class="dep-tr" style="grid-template-columns:2fr 1.2fr 1fr ' + mods.map(() => '64px').join(' ') + ' 80px"><div><b>' + esc(p.nom) + '</b><span class="dep-sub">' + esc(PROFIL[p.profil] || p.profil) + '</span></div>' +
+          '<div>' + esc(p.site || '') + '</div><div class="dep-mini">' + (ouvert ? 'ouvertes' : 'le ' + fDate(p.ouvre_le)) + '</div>' +
+          mods.map(m => { const st = p.modules ? p.modules[m.code] : null; return '<div>' + (st ? '<span class="dep-pastille pm-' + st + '" title="' + esc(ST_MOD[st] || st) + '">' + ({ fait: '✓', inscrit: '•', absent: '!', attente: '…', a_faire: '' })[st] + '</span>' : '<span class="dep-gris">—</span>') + '</div>'; }).join('') +
+          '<div>' + (p.requis ? '<b class="' + (p.faits >= p.requis ? 'dep-ok' : '') + '">' + p.faits + ' / ' + p.requis + '</b>' : '<span class="dep-gris">—</span>') + '</div></div>';
+      });
+      h += '</div><div class="dep-legende">' + Object.keys(ST_MOD).map(k => '<span><span class="dep-pastille pm-' + k + '">' + ({ fait: '✓', inscrit: '•', absent: '!', attente: '…', a_faire: '' })[k] + '</span> ' + ST_MOD[k] + '</span>').join('') + '</div>';
+      return h;
+    }
+
+    function vueParcours(c) {
+      const admin = c.role === 'admin';
+      const mods = (c.modules || []);
+      const profils = ['vendeur', 'chef_ventes', 'secretaire', 'expert_produit', 'directeur', 'autre'];
+      let h = '<section class="dep-bloc"><h3>Parcours par profil <span class="dep-gris">(' + c.projet.max_modules_parcours + ' modules maximum)</span></h3>' +
+        '<div class="dep-table"><div class="dep-tr dep-th" style="grid-template-columns:1.6fr ' + mods.map(() => '1fr').join(' ') + '"><div>Profil</div>' + mods.map(m => '<div title="' + esc(m.titre) + '">' + esc(m.code) + '</div>').join('') + '</div>';
+      profils.forEach(pf => {
+        const sel = new Set((c.parcours || {})[pf] || []);
+        h += '<div class="dep-tr" style="grid-template-columns:1.6fr ' + mods.map(() => '1fr').join(' ') + '"><div><b>' + esc(PROFIL[pf]) + '</b><span class="dep-sub">' + sel.size + ' module(s)</span></div>' +
+          mods.map(m => '<div>' + (admin ? '<input type="checkbox" data-parcours="' + pf + '" data-code="' + esc(m.code) + '"' + (sel.has(m.code) ? ' checked' : '') + '>' : (sel.has(m.code) ? '<span class="dep-pastille pm-fait">✓</span>' : '<span class="dep-gris">—</span>')) + '</div>').join('') + '</div>';
+      });
+      h += '</div></section><section class="dep-bloc"><h3>Modules</h3>';
+      mods.forEach(m => {
+        h += '<div class="dep-mod' + (m.actif ? '' : ' inactif') + '">' + (admin
+          ? '<input class="dep-in dep-mcode" data-mod="' + m.id + '" data-mf="code" value="' + esc(m.code) + '"><input class="dep-in dep-mtitre" data-mod="' + m.id + '" data-mf="titre" value="' + esc(m.titre) + '">' +
+            '<input type="number" class="dep-in dep-mduree" data-mod="' + m.id + '" data-mf="duree_min" value="' + esc(m.duree_min) + '" title="Durée (min)">' +
+            '<label class="dep-mini"><input type="checkbox" data-mod="' + m.id + '" data-mf="actif"' + (m.actif ? ' checked' : '') + '> actif</label>' +
+            '<textarea class="dep-in dep-mdesc" data-mod="' + m.id + '" data-mf="description">' + esc(m.description || '') + '</textarea>'
+          : '<b>' + esc(m.code + ' · ' + m.titre) + '</b> <span class="dep-gris">' + m.duree_min + ' min</span><div class="dep-desc">' + esc(m.description || '') + '</div>') + '</div>';
+      });
+      if (admin) h += '<div class="dep-mod"><input class="dep-in dep-mcode" data-nm="code" placeholder="M7"><input class="dep-in dep-mtitre" data-nm="titre" placeholder="Titre du module">' +
+        '<input type="number" class="dep-in dep-mduree" data-nm="duree_min" value="60"><button class="dep-btn sm" data-act="module_ajouter">Ajouter</button>' +
+        '<textarea class="dep-in dep-mdesc" data-nm="description" placeholder="Contenu de la session"></textarea></div>';
+      return h + '</section>';
+    }
+
+    function vuePrestations(c) {
+      const pr = S.presta || { lignes: [] };
+      const l = pr.lignes || [];
+      const tarif = pr.tarif_session;
+      const presents = l.reduce((a, x) => a + x.presents, 0), inscrits = l.reduce((a, x) => a + x.inscrits, 0);
+      let h = '<div class="dep-barre-outils"><div class="dep-filtres"><input type="month" class="dep-in" data-act="presta_mois" value="' + esc(S.prestaMois) + '"></div>' +
+        (c.role === 'admin' ? '<span class="dep-planif"><label class="dep-mini">Prestataire <input class="dep-in" data-projet-f="prestataire_libelle" value="' + esc(c.projet.prestataire_libelle || '') + '"></label>' +
+          '<label class="dep-mini">Tarif par session (€ HT) <input type="number" min="0" step="0.01" class="dep-in" data-projet-f="tarif_session" value="' + esc(c.projet.tarif_session ?? '') + '"></label></span>' : '') +
+        '<button class="dep-btn ghost" data-act="presta_csv">Exporter (Excel)</button></div>';
+      h += '<div class="dep-kpis">' + kpi('Sessions tenues', String(l.length), '') + kpi('Présents', presents + ' / ' + inscrits, pct(presents, inscrits) + ' % de présence') +
+        kpi('Remplissage moyen', l.length ? (presents / l.length).toFixed(1).replace('.', ',') + ' / session' : '—', '') +
+        (tarif != null ? kpi('Montant du mois', (l.length * tarif).toLocaleString('fr-FR', { style: 'currency', currency: 'EUR' }), l.length + ' × ' + Number(tarif).toLocaleString('fr-FR') + ' € HT') : '') +
+        kpi('Sessions à 1 présent', String(l.filter(x => x.presents <= 1).length), 'facturées plein tarif', l.some(x => x.presents <= 1) ? 'attn' : '') + '</div>';
+      if (!l.length) return h + '<div class="dep-vide">Aucune session tenue sur ce mois.</div>';
+      h += '<div class="dep-table"><div class="dep-tr dep-th" style="grid-template-columns:1.2fr 2fr 1.4fr .8fr .8fr .8fr .9fr"><div>Date</div><div>Module</div><div>Coach</div><div>Inscrits</div><div>Présents</div><div>Absents</div><div>Montant</div></div>';
+      l.forEach(x => {
+        h += '<div class="dep-tr" style="grid-template-columns:1.2fr 2fr 1.4fr .8fr .8fr .8fr .9fr"><div>' + esc(fDT(x.debut)) + '</div><div>' + esc(x.module) + '</div><div>' + esc(x.coach || '—') + '</div>' +
+          '<div>' + x.inscrits + '</div><div><b class="' + (x.presents <= 1 ? 'dep-attn' : '') + '">' + x.presents + '</b></div><div>' + x.absents + '</div><div>' + (x.montant != null ? Number(x.montant).toLocaleString('fr-FR') + ' €' : '—') + '</div></div>';
+      });
+      return h + '</div>';
+    }
+
+    // ── Ma formation (utilisateur coaché) ───────────────────────────────────
+    function vueFormation(seule) {
+      const F = S.formation || [];
+      let h = seule ? '<div class="dep-head dep-head-f"><div class="dep-titre"><div><h1>Ma formation One Data</h1><div class="dep-sous">Choisissez vos séances de coaching en visio (1 h, 3 personnes maximum).</div></div>' +
+        '<button class="dep-btn ghost" data-act="formation_rafraichir">Actualiser</button></div></div><div class="dep-corps">' : '';
+      if (!F.length) return h + '<div class="dep-vide">Vous n\'avez pas encore de parcours de coaching.</div>' + (seule ? '</div>' : '');
+      F.forEach(f => {
+        const faits = f.modules.filter(m => m.fait).length;
+        h += '<section class="dep-bloc"><h3>' + esc(f.projet) + ' <span class="dep-gris">· ' + esc(f.site || '') + ' · ' + esc(PROFIL[f.profil] || f.profil) + '</span></h3>' +
+          '<div class="dep-etat">' + chip(faits + ' / ' + f.modules.length + ' module(s) suivi(s)', faits === f.modules.length ? 'st-installe' : 'st-planifie') +
+          (f.ouvert ? '<span>Vos inscriptions sont ouvertes.</span>' : '<span>Vos inscriptions ouvrent le <b>' + esc(fDate(f.ouvre_le)) + '</b> (une semaine après votre installation).</span>') + '</div>';
+        f.modules.forEach(m => {
+          h += '<div class="dep-fmod' + (m.fait ? ' fait' : '') + '"><div class="dep-fmod-t"><b>' + esc(m.titre) + '</b><span class="dep-gris"> · ' + m.duree_min + ' min</span>' +
+            (m.fait ? chip('Suivi', 'st-installe') : '') + '</div>' + (m.description ? '<div class="dep-desc">' + esc(m.description) + '</div>' : '');
+          if (m.fait) { h += '</div>'; return; }
+          if (m.inscription) {
+            const i = m.inscription;
+            h += '<div class="dep-finsc"><span>Inscrit le <b>' + esc(fDT(i.debut)) + '</b>' + (i.coach ? ' avec ' + esc(i.coach) : '') + '</span>' +
+              (i.lien_visio ? '<a class="dep-btn sm" href="' + esc(i.lien_visio) + '" target="_blank" rel="noopener">Rejoindre la visio</a>' : '<span class="dep-mini">le lien de la visio vous sera envoyé</span>') +
+              '<button class="dep-btn sm ghost" data-act="m_desinscrire" data-id="' + i.id + '">Me désinscrire</button></div>';
+          } else if (m.creneaux && m.creneaux.length) {
+            h += '<div class="dep-fcren">' + m.creneaux.map(c => '<button class="dep-creneau" data-act="m_inscrire" data-id="' + c.session_id + '"><b>' + esc(fDateCourt(c.debut)) + '</b> ' + esc(fHeure(c.debut)) +
+              '<span class="dep-sub">' + c.places + ' place(s)' + (c.coach ? ' · ' + esc(c.coach) : '') + '</span></button>').join('') + '</div>';
+          } else {
+            h += '<div class="dep-finsc"><span class="dep-mini">' + (f.ouvert ? 'Aucun créneau disponible pour l\'instant.' : 'Les créneaux s\'afficheront à l\'ouverture de vos inscriptions.') + '</span>' +
+              (m.attente ? '<span class="dep-mini">Vous serez prévenu dès qu\'une session s\'ouvre.</span><button class="dep-btn sm ghost" data-act="m_attente" data-id="' + m.id + '" data-v="0">Ne plus être prévenu</button>'
+                : '<button class="dep-btn sm" data-act="m_attente" data-id="' + m.id + '" data-v="1">Prévenez-moi</button>') + '</div>';
+          }
+          h += '</div>';
+        });
+        h += '</section>';
+      });
+      return h + (seule ? '</div>' : '');
+    }
+
+    function csv(nom, lignes) {
+      const txt = '﻿' + lignes.map(l => l.map(v => '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"').join(';')).join('\r\n');
+      const a = doc.createElement('a');
+      a.href = URL.createObjectURL(new Blob([txt], { type: 'text/csv;charset=utf-8' }));
+      a.download = nom + '.csv'; doc.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500);
+    }
+
     // ── rendu principal ─────────────────────────────────────────────────────
     function render() {
       let h = STYLE;
       if (S.err && !S.data) h += '<div class="dep-wrap"><div class="dep-vide dep-err">' + esc(S.err) + '</div></div>';
+      else if (!S.projetId && S.onglet === 'formation' && S.formation) h += '<div class="dep-wrap">' + vueFormation(true) + '</div>';
       else if (!S.projetId && S.projets && !S.busy && S._charge) h += '<div class="dep-wrap"><div class="dep-vide">Vous ne faites partie d\'aucun projet de déploiement.</div></div>';
       else if (!S.data) h += '<div class="dep-wrap"><div class="dep-vide">Chargement…</div></div>';
       else {
         h += '<div class="dep-wrap">' + enTete() + '<div class="dep-corps">' +
-          (S.onglet === 'sites' ? vueSites() : S.onglet === 'terrain' ? vueTerrain() : S.onglet === 'intervenants' ? vueIntervenants() : vueJournal()) +
+          (S.onglet === 'sites' ? vueSites() : S.onglet === 'terrain' ? vueTerrain() : S.onglet === 'intervenants' ? vueIntervenants()
+            : S.onglet === 'coaching' ? vueCoaching() : S.onglet === 'formation' ? vueFormation(false) : vueJournal()) +
           '</div></div>' + (S.siteId ? vueFiche() : '');
       }
       if (S.toast) h += '<div class="dep-toast ' + (S.toast.type === 'err' ? 'err' : '') + '">' + esc(S.toast.msg) + '</div>';
@@ -452,15 +699,18 @@ OD.define('deploiement', {
 
     // ── événements ──────────────────────────────────────────────────────────
     __anchor.addEventListener('click', async ev => {
-      const t = ev.target.closest('[data-act],[data-tab],[data-filtre],[data-site]');
+      const t = ev.target.closest('[data-act],[data-tab],[data-filtre],[data-site],[data-coachvue]');
       if (!t || !__anchor.contains(t)) return;
       if (t.dataset.stop) ev.stopPropagation();
       if (t.dataset.tab) {
         S.onglet = t.dataset.tab; S.cherche = [];
         if (S.onglet === 'terrain') await chargerTerrain(true);
+        if (S.onglet === 'coaching') await chargerCoaching(true);
+        if (S.onglet === 'formation') await chargerFormation(true);
         render(); return;
       }
       if (t.dataset.filtre) { S.filtre = t.dataset.filtre; render(); return; }
+      if (t.dataset.coachvue) { S.coachVue = t.dataset.coachvue; if (S.coachVue === 'prestations') await chargerPresta(true); render(); return; }
       const a = t.dataset.act;
       if (!a && t.dataset.site) { if (ev.target.closest('button,select,input')) return; await chargerSite(Number(t.dataset.site)); return; }
       const id = Number(t.dataset.id);
@@ -530,6 +780,59 @@ OD.define('deploiement', {
           break;
         }
         case 'invite_ok': S.invite = null; render(); break;
+        case 'sess_avenir': S.coachPassees = false; render(); break;
+        case 'sess_passees': S.coachPassees = true; render(); break;
+        case 'session_creer': {
+          const v = k => { const el = __anchor.querySelector('[data-ns="' + k + '"]'); return el ? el.value.trim() : ''; };
+          if (!v('module') || !v('debut')) { toast('Choisissez le module, la date et l\'heure', 'err'); break; }
+          await action('dep_session_creer', { p_projet: S.projetId, p_module_id: Number(v('module')), p_debut: new Date(v('debut')).toISOString(),
+            p_coach: v('coach') ? Number(v('coach')) : null, p_lien: v('lien') || null, p_capacite: v('capacite') ? Number(v('capacite')) : null,
+            p_duree_min: null, p_note: null }, 'Session créée', async d => { S.coach = d; render(); });
+          break;
+        }
+        case 'sess_annuler':
+          if (!win.confirm('Annuler cette session ? Les inscrits sont prévenus dans One Data.')) break;
+          await action('dep_session_maj', { p_session: id, p_champs: { statut: 'annulee' } }, 'Session annulée', async d => { S.coach = d; render(); });
+          break;
+        case 'emarger':
+          await action('dep_inscription_maj', { p_inscription: id, p_statut: t.dataset.v, p_appreciation: null }, 'Émargement enregistré', async d => { S.coach = d; render(); });
+          break;
+        case 'suivi_csv': {
+          const mods = (S.coach.modules || []).filter(m => m.actif);
+          const l = [['Utilisateur', 'Site', 'Profil', 'Inscriptions ouvertes le'].concat(mods.map(m => m.code + ' ' + m.titre)).concat(['Modules suivis', 'Modules requis'])];
+          (S.coach.suivi || []).forEach(p => l.push([p.nom, p.site, PROFIL[p.profil] || p.profil, p.ouvre_le ? fDate(p.ouvre_le) : '']
+            .concat(mods.map(m => ST_MOD[(p.modules || {})[m.code]] || '')).concat([p.faits, p.requis])));
+          csv('Suivi des parcours de coaching', l);
+          break;
+        }
+        case 'presta_csv': {
+          const l = [['Date', 'Heure', 'Module', 'Coach', 'Inscrits', 'Présents', 'Absents', 'Montant HT']];
+          ((S.presta || {}).lignes || []).forEach(x => l.push([fDate(x.debut), fHeure(x.debut), x.module, x.coach || '', x.inscrits, x.presents, x.absents, x.montant != null ? String(x.montant).replace('.', ',') : '']));
+          csv('Relevé prestataire ' + S.prestaMois, l);
+          break;
+        }
+        case 'module_ajouter': {
+          const v = k => { const el = __anchor.querySelector('[data-nm="' + k + '"]'); return el ? el.value.trim() : ''; };
+          if (!v('code') || !v('titre')) { toast('Code et titre obligatoires', 'err'); break; }
+          await action('dep_module_enregistrer', { p_projet: S.projetId, p_id: null, p_code: v('code'), p_titre: v('titre'), p_description: v('description') || null,
+            p_duree_min: Number(v('duree_min')) || 60, p_ordre: (S.coach.modules || []).length + 1, p_actif: true }, 'Module ajouté', async d => { S.coach = d; render(); });
+          break;
+        }
+        case 'formation_rafraichir': await chargerFormation(); break;
+        case 'm_inscrire': {
+          t.disabled = true;
+          try { S.formation = await rpc('dep_m_inscrire', { p_session: id }); toast('Inscription enregistrée'); } catch (e) { toast(e.message, 'err'); }
+          render(); break;
+        }
+        case 'm_desinscrire': {
+          if (!win.confirm('Vous désinscrire de cette séance ?')) break;
+          try { S.formation = await rpc('dep_m_desinscrire', { p_inscription: id }); toast('Désinscription enregistrée'); } catch (e) { toast(e.message, 'err'); }
+          render(); break;
+        }
+        case 'm_attente': {
+          try { S.formation = await rpc('dep_m_attente', { p_module: id, p_actif: t.dataset.v === '1' }); toast(t.dataset.v === '1' ? 'Vous serez prévenu' : 'C\'est noté'); } catch (e) { toast(e.message, 'err'); }
+          render(); break;
+        }
       }
     });
 
@@ -564,6 +867,45 @@ OD.define('deploiement', {
         return;
       }
       if (t.dataset.membreRole) { await action('dep_membre_maj', { p_membre: Number(t.dataset.membreRole), p_role: t.value }, 'Rôle modifié', async d => { S.data = d; render(); }); return; }
+      if (t.dataset.sessLien) { await action('dep_session_maj', { p_session: Number(t.dataset.sessLien), p_champs: { lien_visio: t.value } }, 'Lien enregistré', async d => { S.coach = d; render(); }); return; }
+      if (t.dataset.sessDebut) {
+        if (!t.value) return;
+        if (!win.confirm('Déplacer la session ? Les inscrits sont prévenus.')) { render(); return; }
+        await action('dep_session_maj', { p_session: Number(t.dataset.sessDebut), p_champs: { debut: new Date(t.value).toISOString() } }, 'Session déplacée', async d => { S.coach = d; render(); });
+        return;
+      }
+      if (t.dataset.sessAjout) {
+        if (!t.value) return;
+        const p = (S.coach.suivi || []).find(x => String(x.participant_id) === t.value);
+        const sess = (S.coach.sessions || []).find(x => String(x.id) === t.dataset.sessAjout);
+        const hors = !(p && p.modules && sess && p.modules[sess.code]);
+        await action('dep_inscrire', { p_session: Number(t.dataset.sessAjout), p_participant: Number(t.value), p_hors_parcours: hors }, 'Inscription enregistrée', async d => { S.coach = d; render(); });
+        return;
+      }
+      if (t.dataset.insAppr) { await action('dep_inscription_maj', { p_inscription: Number(t.dataset.insAppr), p_statut: null, p_appreciation: t.value }, 'Appréciation enregistrée', async d => { S.coach = d; render(); }); return; }
+      if (t.dataset.act === 'suivi_site') { S.suiviSite = t.value; render(); return; }
+      if (t.dataset.act === 'suivi_incomplets') { S.suiviIncomplets = t.checked; render(); return; }
+      if (t.dataset.act === 'presta_mois') { S.prestaMois = t.value || S.prestaMois; await chargerPresta(); return; }
+      if (t.dataset.projetF) {
+        await action('dep_projet_maj', { p_projet: S.projetId, p_champs: { [t.dataset.projetF]: t.value } }, 'Enregistré', async d => { S.data = d; await chargerCoaching(true); render(); });
+        return;
+      }
+      if (t.dataset.parcours) {
+        const pf = t.dataset.parcours;
+        const codes = [...__anchor.querySelectorAll('[data-parcours="' + pf + '"]')].filter(x => x.checked).map(x => x.dataset.code);
+        const max = S.coach.projet.max_modules_parcours;
+        if (codes.length > max) { toast('Un parcours compte au plus ' + max + ' modules', 'err'); t.checked = false; return; }
+        await action('dep_parcours_definir', { p_projet: S.projetId, p_profil: pf, p_codes: codes }, 'Parcours enregistré', async d => { S.coach = d; render(); });
+        return;
+      }
+      if (t.dataset.mod) {
+        const m = (S.coach.modules || []).find(x => String(x.id) === t.dataset.mod); if (!m) return;
+        const f = t.dataset.mf; const val = t.type === 'checkbox' ? t.checked : t.value;
+        const n = Object.assign({}, m, { [f]: f === 'duree_min' ? Number(val) : val });
+        await action('dep_module_enregistrer', { p_projet: S.projetId, p_id: m.id, p_code: n.code, p_titre: n.titre, p_description: n.description,
+          p_duree_min: n.duree_min, p_ordre: n.ordre, p_actif: n.actif }, 'Module enregistré', async d => { S.coach = d; render(); });
+        return;
+      }
       if (t.dataset.membreInv) { await action('dep_membre_maj', { p_membre: Number(t.dataset.membreInv), p_peut_inviter: t.checked }, 'Droit d\'inviter modifié', async d => { S.data = d; render(); }); return; }
     });
 
@@ -588,6 +930,7 @@ OD.define('deploiement', {
     const STYLE = `<style>
 .dep-root{font-family:'Nunito Sans',-apple-system,Segoe UI,Roboto,sans-serif;color:#14305A;font-size:14px}
 .dep-root *{box-sizing:border-box}
+.dep-root button{text-align:center;justify-content:center}
 .dep-wrap{max-width:1200px;margin:0 auto;padding:18px 0 40px}
 .dep-head{background:#fff;border:1px solid #e3e9f3;border-radius:16px;padding:18px 20px 0;box-shadow:0 4px 18px rgba(31,74,133,.06)}
 .dep-titre{display:flex;align-items:flex-start;gap:12px}
@@ -640,7 +983,7 @@ OD.define('deploiement', {
 .dep-panneau{position:fixed;top:0;right:0;bottom:0;width:min(860px,96vw);background:#f5f8fc;z-index:901;overflow:auto;box-shadow:-12px 0 40px rgba(31,74,133,.2);padding:0 0 30px}
 .dep-ph{position:sticky;top:0;z-index:2;background:#2a5ea9;color:#fff;padding:16px 20px;display:flex;align-items:flex-start;gap:10px}
 .dep-ph h2{margin:0;font-size:19px}.dep-ph .dep-sous{color:#d6e3f5}.dep-ph>div{flex:1}
-.dep-x{background:rgba(255,255,255,.16);border:none;color:#fff;font-size:22px;width:34px;height:34px;border-radius:9px;cursor:pointer;line-height:1}
+.dep-x{background:rgba(255,255,255,.16);border:none;color:#fff;font-size:22px;width:34px;height:34px;border-radius:9px;cursor:pointer;line-height:1;padding:0;display:inline-flex;align-items:center;justify-content:center;text-align:center;flex:0 0 34px}
 .dep-etat{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:14px 20px 4px;color:#1F4A85}
 .dep-actions{display:flex;gap:8px;flex-wrap:wrap;align-items:center;padding:10px 20px}
 .dep-planif{display:inline-flex;gap:6px;align-items:center;background:#fff;border:1px solid #e3e9f3;border-radius:10px;padding:4px 6px}
@@ -699,6 +1042,33 @@ OD.define('deploiement', {
 .dep-toast.err{background:#B42318}
 .dep-busy{position:fixed;top:0;left:0;right:0;height:3px;background:linear-gradient(90deg,#2a5ea9,#53bda7,#2a5ea9);background-size:200% 100%;animation:depb 1s linear infinite;z-index:1001}
 @keyframes depb{to{background-position:-200% 0}}
+.dep-alerte{background:#faeeda;border:1px solid #f0d9ae;color:#8a5a0c;border-radius:12px;padding:10px 14px;margin-bottom:12px;display:flex;flex-direction:column;gap:4px}
+.dep-lien{display:inline-block;margin-top:5px;font-size:12px;font-weight:700;color:#2a5ea9}
+.dep-sess{margin:0 0 10px}
+.dep-sess-t{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.dep-sess-c{flex:1;min-width:180px}
+.dep-sess-edit{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}.dep-sess-edit .dep-in:first-child{flex:1;min-width:220px}
+.dep-sess.st-s-annulee{opacity:.6}
+.st-s-planifiee{background:#e3ecfa;color:#2a5ea9}.st-s-tenue{background:#e1f5ee;color:#2c7a68}.st-s-annulee{background:#eef1f6;color:#8b99b0}
+.dep-ins{margin-top:10px;border-top:1px solid #eef2f8;padding-top:6px}
+.dep-insl{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:6px 0;border-top:1px dashed #eef2f8}.dep-insl:first-child{border-top:none}
+.dep-insl>span:first-child{flex:1;min-width:180px}.dep-appr{flex:1 1 100%}
+.dep-suivi .dep-tr{gap:8px}
+.dep-pastille{display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;border-radius:50%;font-size:13px;font-weight:800;border:2px solid #d5dfee;color:#7a9cc4;background:#fff}
+.pm-fait{background:#53bda7;border-color:#53bda7;color:#fff}.pm-inscrit{background:#e3ecfa;border-color:#2a5ea9;color:#2a5ea9}
+.pm-absent{background:#faeeda;border-color:#d2941f;color:#8a5a0c}.pm-attente{background:#eef1f6;border-color:#acc5e4;color:#5A72A0}
+.dep-ok{color:#2c7a68}
+.dep-legende{display:flex;gap:16px;flex-wrap:wrap;margin-top:10px;font-size:12px;color:#5A72A0;align-items:center}
+.dep-legende>span{display:inline-flex;align-items:center;gap:6px}
+.dep-mod{display:grid;grid-template-columns:80px 1fr 90px auto;gap:8px;align-items:center;padding:10px 0;border-top:1px solid #eef2f8}
+.dep-mod:first-of-type{border-top:none}.dep-mod.inactif{opacity:.55}.dep-mdesc{grid-column:1/-1;min-height:44px;resize:vertical}
+.dep-fmod{border:1px solid #e3e9f3;border-radius:12px;padding:12px 14px;margin-top:10px;background:#fafcfe}
+.dep-fmod.fait{background:#f4fbf8;border-color:#b9e3d4}
+.dep-fmod-t{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.dep-finsc{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:10px}
+.dep-fcren{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+.dep-creneau{font:inherit;font-size:13px;color:#1F4A85;background:#fff;border:1px solid #d5dfee;border-radius:10px;padding:8px 12px;cursor:pointer;text-align:left}
+.dep-creneau:hover{border-color:#2a5ea9;background:#eef4fc}
+.dep-head-f{padding-bottom:18px}
 @media (max-width:1000px){
  .dep-kpis{grid-template-columns:repeat(2,1fr)}
  .dep-tr{grid-template-columns:1.5fr 1fr 1.2fr;row-gap:6px}.dep-tr.dep-th{display:none}
@@ -707,6 +1077,15 @@ OD.define('deploiement', {
 }
 @media (max-width:600px){.dep-cal,.dep-grille{grid-template-columns:1fr}.dep-rech{width:100%}}
 </style>`;
+
+    // La top nav peut demander une vue alors que la page est déjà ouverte.
+    try {
+      win.__odDepVue = async vue => {
+        if (vue === 'formation' && S.formationOk) { S.onglet = 'formation'; S.siteId = null; await chargerFormation(true); }
+        else if (S.projetId) { S.onglet = 'sites'; }
+        render();
+      };
+    } catch (e) {}
 
     render();
     await chargerProjets();
