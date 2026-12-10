@@ -1,5 +1,9 @@
 // ============================================================================
 //  PERFORMANCES ÉQUIPE — module One Data (OD.define)  v1
+//  v69 (10/12/2026) : Primes constructeur — choix de la MARQUE (Toutes, Toyota, Lexus) :
+//    tuiles, tableaux, mois, justificatifs et exports ne portent plus que sur la marque
+//    choisie ; date de mise à jour du portail Lexus en vue Lexus ; libellés « groupe »
+//    et mentions Toyota (CO2, potentiel) adaptés à la marque.
 //  v68 (09/12/2026) : pendant un recalcul, les chiffres restent affichés (grisés) au lieu
 //    de laisser place à « Chargement… » (rapports VN, VO, labels, primes, Leads, Process).
 //  v67 (09/12/2026) : sélecteur de période réactif — boutons et dates repeints au clic,
@@ -4370,9 +4374,11 @@ OD.define('performances', {
       if (primesOk) compterPrimes();
       rendre();
     }).catch(() => { primesOk = false; if (G.ctl === 'primes') { G.ctl = 'stock_dbs'; charger(); } if (G.ctl === 'labels') { G.ctl = 'vo_fact'; charger(); } });
-    const P = G.pr = G.pr || { annee: null, cat: '', ce: null, onglet: '', t: 0, inel: false, q: '', page: 200, ouvert: {} };
+    const P = G.pr = G.pr || { annee: null, marque: '', cat: '', ce: null, onglet: '', t: 0, inel: false, q: '', page: 200, ouvert: {} };
     let dataPer = null;   // v49 : répartition site / vendeur (cg_primes_perimetre)
     P.dep = P.dep || {};
+    let dataPrBrut = null;   // v69 : données complètes ; dataPr = vue filtrée sur la marque
+    if (P.marque == null) P.marque = '';
     let dataPr = null, chargePr = false, erreurPr = null, detPr = null, detCle = '', detErr = null, jetonDet = 0, detEnCours = false;
     const CATS_PR = ['VN', 'VO', 'APV'];
     const LIB_RUB = { VN: 'Prime VN', VO: 'Prime VO', APV: 'Prime APV' };
@@ -4393,6 +4399,22 @@ OD.define('performances', {
     const pillPr = t => (t == null || t === '' || isNaN(Number(t))) ? '<span class="pl-na">—</span>'
       : '<span class="pl-pill ' + (Number(t) >= 100 ? 'ok' : Number(t) >= 87 ? 'warn' : 'crit') + '">' + Number(t).toLocaleString('fr-FR', { maximumFractionDigits: 1 }) + ' %</span>';
     const depuis = s => { if (!s) return 'jamais'; const m = Math.round((Date.now() - new Date(s).getTime()) / 60000); if (m < 1) return 'à l\'instant'; if (m < 60) return 'il y a ' + m + ' min'; const h = Math.round(m / 60); if (h < 48) return 'il y a ' + h + ' h'; return 'le ' + dateFr(s); };
+    // v69 : marque (reseau de prime_concession : TOYOTA ou LEXUS).
+    const MARQUES_PR = [['', 'Toutes'], ['TOYOTA', 'Toyota'], ['LEXUS', 'Lexus']];
+    const lexusSeul = () => P.marque === 'LEXUS';
+    const libGroupe = () => P.marque === 'LEXUS' ? 'groupe Lexus' : P.marque === 'TOYOTA' ? 'groupe Toyota' : 'tout le groupe';
+    const estLexus = ce => { const c = ((dataPrBrut && dataPrBrut.concessions) || []).find(x => x.code_ce === ce); return !!c && String(c.reseau || '').toUpperCase() === 'LEXUS'; };
+    function filtrerMarque(D) {
+      if (!D || !P.marque) return D;
+      const ok = new Set((D.concessions || []).filter(c => String(c.reseau || '').toUpperCase() === P.marque).map(c => c.code_ce));
+      const f = k => (D[k] || []).filter(x => ok.has(x.ce));
+      return Object.assign({}, D, { concessions: (D.concessions || []).filter(c => ok.has(c.code_ce)), lignes: f('lignes'), exports: f('exports'), inelig: f('inelig'),
+        onglets: (D.onglets || []).filter(o => (P.marque === 'LEXUS') === /^Lexus/.test(String(o.onglet || ''))) });
+    }
+    function appliquerMarque() {
+      dataPr = filtrerMarque(dataPrBrut);
+      if (P.ce && !((dataPr && dataPr.concessions) || []).some(c => c.code_ce === P.ce)) P.ce = null;
+    }
     const libCe = ce => { const c = ((dataPr && dataPr.concessions) || []).find(x => x.code_ce === ce); return c ? c.libelle : 'Concession ' + ce; };
 
     async function chargerPrimes(t) {
@@ -4402,7 +4424,7 @@ OD.define('performances', {
         if (r.error) throw r.error;
         dataPer = rp && !rp.error ? (rp.data || null) : null;
         if (rp && rp.error) console.warn('[perf] répartition des primes', rp.error);
-        dataPr = r.data || {}; chargePr = true; erreurPr = null;
+        dataPrBrut = r.data || {}; appliquerMarque(); chargePr = true; erreurPr = null;
         if (!P.annee) P.annee = dataPr.annee;
         if (dataPr.annee === new Date().getFullYear()) { compteurs.primes = kEur(totalAnnee(null, null)); compteurs.labels = kEur(totalCat('VO', null)) + ' de primes VO'; }
       } catch (x) { if (t !== jeton) return; erreurPr = (x && x.message) || String(x); chargePr = true; }
@@ -4412,7 +4434,7 @@ OD.define('performances', {
       if (compteurs.primes != null || primesOk !== true) return;
       sb.rpc('cg_primes', { p_annee: null }).then(x => {
         if (x.error || !x.data) return;
-        if (!dataPr) { dataPr = x.data; chargePr = true; if (!P.annee) P.annee = x.data.annee; }
+        if (!dataPr) { dataPrBrut = x.data; appliquerMarque(); chargePr = true; if (!P.annee) P.annee = x.data.annee; }
         const sauf = dataPr; dataPr = x.data; compteurs.primes = kEur(totalAnnee(null, null)); compteurs.labels = kEur(totalCat('VO', null)) + ' de primes VO'; dataPr = sauf; rendre();
       }).catch(() => {});
     }
@@ -4467,7 +4489,7 @@ OD.define('performances', {
     function etatFraicheur() {
       const X = (dataPr && dataPr.exports) || [];
       const ko = X.filter(x => x.erreur);
-      return { ko, maj: dataPr && dataPr.derniere_maj, run: dataPr && dataPr.dernier_run };
+      return { ko, maj: dataPr && (lexusSeul() ? dataPr.derniere_maj_lexus : dataPr.derniere_maj), run: dataPr && dataPr.dernier_run };
     }
     // -- volets repliables (v48) -------------------------------------------------
     //  Chaque bloc est un « volet » : replié, il reste une ligne vivante (titre,
@@ -4512,10 +4534,12 @@ OD.define('performances', {
         + annees.sort((a, b) => b - a).map(a => '<option value="' + a + '"' + (a === an ? ' selected' : '') + '>' + a + '</option>').join('') + '</select>'
         + (FACT ? '' : '<span class="pl-lbl">Rubrique</span><div class="pl-seg">'
         + [['', 'Toutes'], ['VN', 'VN'], ['VO', 'VO'], ['APV', 'APV']].map(x => '<button type="button" class="' + (P.cat === x[0] ? 'on' : '') + '" data-pr-cat="' + x[0] + '">' + x[1] + '</button>').join('') + '</div>')
-        + '<span class="pl-lbl">Concession</span><select class="pl-sel" data-pr-ce><option value="">Tout le groupe (Toyota)</option>'
+        + '<span class="pl-lbl">Marque</span><div class="pl-seg">'
+        + MARQUES_PR.map(x => '<button type="button" class="' + (P.marque === x[0] ? 'on' : '') + '" data-pr-marque="' + x[0] + '">' + x[1] + '</button>').join('') + '</div>'
+        + '<span class="pl-lbl">Concession</span><select class="pl-sel" data-pr-ce><option value="">' + (P.marque === 'LEXUS' ? 'Tout le groupe · Lexus' : P.marque === 'TOYOTA' ? 'Tout le groupe · Toyota' : 'Tout le groupe') + '</option>'
         + ((dataPr && dataPr.concessions) || []).map(c => '<option value="' + e(c.code_ce) + '"' + (P.ce === c.code_ce ? ' selected' : '') + '>' + e(c.libelle) + ' · ' + e(c.code_ce) + '</option>').join('') + '</select>'
         + '<span class="cg-outils"><button type="button" class="cg-btn" data-pr-info title="D\'où viennent ces chiffres">ⓘ</button><button type="button" class="cg-btn" data-pr-xls>⇩ Excel</button></span></div>';
-      if (P.info) h += '<div class="pp-regles cg-regle"><b>La source :</b> le portail Toyota « Suivi Performance Commerciale », relevé <b>toutes les heures</b>. Les montants sont <b>ceux de Toyota</b>, sans recalcul : le total d\'un trimestre comprend les primes des mois, l\'aménagement trimestriel et le rattrapage ; la VN y ajoute un bonus/malus CO2 par semestre. Pastilles : % de réalisation de l\'objectif Toyota — vert ≥ 100 %, orange entre le seuil de déclenchement (87 %) et 100 %, rouge sous le seuil. Le <b>potentiel</b> est le volume réellement fait × la prime du palier le plus haut du barème de l\'année. Sites <b>Toyota</b> seulement : Lexus a son propre portail.</div>';
+      if (P.info) h += '<div class="pp-regles cg-regle"><b>La source :</b> le portail Toyota « Suivi Performance Commerciale », relevé <b>toutes les heures</b>. Les montants sont <b>ceux de Toyota</b>, sans recalcul : le total d\'un trimestre comprend les primes des mois, l\'aménagement trimestriel et le rattrapage ; la VN y ajoute un bonus/malus CO2 par semestre. Pastilles : % de réalisation de l\'objectif Toyota — vert ≥ 100 %, orange entre le seuil de déclenchement (87 %) et 100 %, rouge sous le seuil. Le <b>potentiel</b> est le volume réellement fait × la prime du palier le plus haut du barème de l\'année. <b>Lexus</b> : fichiers du portail Lexus déposés par le groupe (VN, VO, APV), relevés tous les quarts d\'heure ; l\'APV Lexus couvre aussi les ateliers agréés Lexus de sites Toyota (Team Toy 75, 91, 92, Garage Vallée), suivis sur des lignes à part. Pas de bonus CO2 ni de potentiel en Lexus.</div>';
       if (toast) h += '<div class="cg-toast">' + toast + '</div>';
       if (!chargePr && !dataPr) return h + '<div class="pl-vide">Chargement des primes…</div>';
       if (erreurPr) return h + '<div class="pl-vide err">Les primes n\'ont pas pu être chargées : ' + e(erreurPr) + '</div>';
@@ -4527,15 +4551,15 @@ OD.define('performances', {
       const nI = I.reduce((a, i) => a + n0(i.n), 0), pI = I.reduce((a, i) => a + n0(i.perte), 0);
       const qui = P.ce ? ' · ' + e(libCe(P.ce)) : '';
       if (!vide) {
-        const tuileCat = c => { const tot = totalCat(c, P.ce), tq = primeTrim(c, P.ce, tc); return tuile(LIB_RUB[c], tot == null ? '—' : kEur(tot), (tq != null ? 'dont ' + kEur(tq) + ' au T' + tc : 'T' + tc + ' non publié') + (c === 'VN' ? ' · CO2 inclus' : ''), ''); };
-        const tuileT = t => { const v = t >= 1 ? primeTrim(P.cat, P.ce, t) : null; return t >= 1 ? tuile('T' + t + (t === tc && dataPr.annee === new Date().getFullYear() ? ' (en cours)' : ''), v == null ? '—' : kEur(v), 'total officiel Toyota', '') : ''; };
+        const tuileCat = c => { const tot = totalCat(c, P.ce), tq = primeTrim(c, P.ce, tc); return tuile(LIB_RUB[c], tot == null ? '—' : kEur(tot), (tq != null ? 'dont ' + kEur(tq) + ' au T' + tc : 'T' + tc + ' non publié') + (c === 'VN' && !lexusSeul() && !(P.ce && estLexus(P.ce)) ? ' · CO2 inclus' : ''), ''); };
+        const tuileT = t => { const v = t >= 1 ? primeTrim(P.cat, P.ce, t) : null; return t >= 1 ? tuile('T' + t + (t === tc && dataPr.annee === new Date().getFullYear() ? ' (en cours)' : ''), v == null ? '—' : kEur(v), 'total officiel ' + (lexusSeul() || (P.ce && estLexus(P.ce)) ? 'Lexus' : 'constructeur'), '') : ''; };
         h += '<div class="pl-tiles">'
           + (P.cat
-            ? tuile(LIB_RUB[P.cat] + ' ' + an + qui, kEur(totalCat(P.cat, P.ce)), P.cat === 'VN' ? 'bonus/malus CO2 inclus' : 'cumul des trimestres', '') + tuileT(tc)
+            ? tuile(LIB_RUB[P.cat] + ' ' + an + qui, kEur(totalCat(P.cat, P.ce)), P.cat === 'VN' && !lexusSeul() && !(P.ce && estLexus(P.ce)) ? 'bonus/malus CO2 inclus' : 'cumul des trimestres', '') + tuileT(tc)
             : tuile('Primes ' + an + qui, kEur(totalAnnee(null, P.ce)), 'VN + VO + APV', '') + CATS_PR.map(tuileCat).join(''))
-          + tuile('Captation du potentiel', K ? K.taux.toLocaleString('fr-FR') + ' %' : '—', K ? kEur(K.potentiel - K.percu) + ' sous le palier maximum' : 'barème à saisir', K ? (K.taux >= 80 ? 'ok' : K.taux >= 60 ? 'warn' : 'crit') : '')
+          + tuile('Captation du potentiel', K ? K.taux.toLocaleString('fr-FR') + ' %' : '—', K ? kEur(K.potentiel - K.percu) + ' sous le palier maximum' : (lexusSeul() || (P.ce && estLexus(P.ce)) ? 'non calculé en Lexus' : 'barème à saisir'), K ? (K.taux >= 80 ? 'ok' : K.taux >= 60 ? 'warn' : 'crit') : '')
           + (nI ? tuile('AMC VN inéligibles', nI.toLocaleString('fr-FR'), kEur(pI) + ' de primes non perçues', 'warn') : '')
-          + tuile('Mise à jour', depuis(F.maj), F.ko.length ? F.ko.length + ' export' + (F.ko.length > 1 ? 's' : '') + ' Toyota en échec' : 'tous les exports à jour', F.ko.length ? 'warn' : 'ok')
+          + tuile('Mise à jour', depuis(F.maj), F.ko.length ? F.ko.length + ' export' + (F.ko.length > 1 ? 's' : '') + ' en échec' : 'tous les exports à jour', F.ko.length ? 'warn' : 'ok')
           + '</div>';
       }
 
@@ -4544,7 +4568,7 @@ OD.define('performances', {
         + '<span class="pr-somm-a"><button type="button" data-pr-tous="1">Tout déplier</button><button type="button" data-pr-tous="0">Tout replier</button></span></nav>';
 
       if (vide) {
-        h += '<div class="pl-vide">Aucune prime Toyota pour ' + an + ' : rien n\'a encore été déposé pour cette année.</div>';
+        h += '<div class="pl-vide">Aucune prime ' + (lexusSeul() ? 'Lexus' : P.marque === 'TOYOTA' ? 'Toyota' : 'constructeur') + ' pour ' + an + ' : rien n\'a encore été déposé pour cette année.</div>';
       } else {
         // Résumés des volets repliés
         const C = ((dataPr && dataPr.concessions) || []).filter(c => lignesPr(P.cat || null, c.code_ce).length);
@@ -4557,7 +4581,7 @@ OD.define('performances', {
           () => '<p class="pr-aide">Le chevron déplie une concession en <b>sites</b> puis en <b>vendeurs</b> ; un clic sur la ligne de la concession recentre la page sur elle. Le % de l\'année porte sur les mois clos. '
             + 'Sous la concession, les montants officiels Toyota (mois, ajustement trimestriel, CO2) sont <b>répartis au prorata des véhicules primés</b> — AMC éligibles en VN, labels et TIS en VO — selon le site et le vendeur du bon de commande de chaque VIN. L\'APV, sans détail par véhicule, et les montants sans véhicule rattaché restent en « non réparti ».'
             + ' <button type="button" class="cg-btn mini" data-pr-xlsper>⇩ Excel par site et vendeur</button></p>' + tableConcessions());
-        h += volet('mois', 'Mois par mois · ' + (P.ce ? e(libCe(P.ce)) : 'groupe Toyota'),
+        h += volet('mois', 'Mois par mois · ' + (P.ce ? e(libCe(P.ce)) : libGroupe()),
           barres(mois) + (mois[mMax] ? '<span class="pr-chip">meilleur mois : ' + MOIS[mMax] + ' (' + kEur(mois[mMax]) + ')</span>' : ''),
           () => '<p class="pr-aide">' + (P.cat ? 'Les lignes « trimestre » portent le total officiel Toyota. Cliquez une ligne pour le détail des composantes.' : 'Primes de chaque mois ; la ligne trimestre est le total officiel Toyota.') + '</p>' + tableMois());
         h += volet('potentiel', 'Potentiel et captation',
@@ -4566,7 +4590,7 @@ OD.define('performances', {
         if (!P.cat || P.cat === 'VN') h += volet('inelig', 'AMC VN inéligibles',
           nI ? '<span class="pr-chip warn">' + nI.toLocaleString('fr-FR') + ' AMC</span><span class="pr-chip">' + kEur(pI) + ' non perçus</span>' : '<span class="pr-chip">aucun</span>',
           corpsInelig);
-        h += volet('justif', 'Justificatifs Toyota', '<span class="pr-chip">le détail véhicule par véhicule</span>', corpsJustificatifs);
+        h += volet('justif', 'Justificatifs ' + (lexusSeul() ? 'Lexus' : P.marque === 'TOYOTA' ? 'Toyota' : 'constructeur'), '<span class="pr-chip">le détail véhicule par véhicule</span>', corpsJustificatifs);
       }
       const B = (dataPr && dataPr.baremes) || [];
       h += volet('baremes', 'Barèmes ' + an,
@@ -4592,7 +4616,7 @@ OD.define('performances', {
       const ligne = (ce, lib, cls) => '<tr class="' + (cls || '') + '"><td class="l">' + lib + '</td>' + cats.map(c => '<td class="l">' + jauge(capte(c, ce)) + '</td>').join('')
         + (cats.length > 1 ? '<td class="l">' + jauge((() => { const L = cats.map(c => capte(c, ce)).filter(Boolean); if (!L.length) return null; const p = L.reduce((a, x) => a + x.percu, 0), q = L.reduce((a, x) => a + x.potentiel, 0); return { percu: p, potentiel: q, taux: Math.round(1000 * p / q) / 10 }; })()) + '</td>' : '') + '</tr>';
       C.forEach(c => { h += ligne(c.code_ce, e(c.libelle)); });
-      if (!P.ce) h += ligne(null, '<b>Groupe Toyota</b>', 'pr-tot');
+      if (!P.ce) h += ligne(null, '<b>' + libGroupe().replace(/^./, x => x.toUpperCase()) + '</b>', 'pr-tot');
       return h + '</tbody></table></div>';
     }
 
@@ -4693,7 +4717,8 @@ OD.define('performances', {
       else h += '<th>VN</th><th>VO</th><th>APV</th><th>Total</th>';
       if (avecVol) h += '<th title="' + (P.cat === 'VO' ? 'Labels et TIS VO' : P.cat === 'VN' ? 'AMC éligibles' : 'AMC éligibles VN + labels et TIS VO') + '">Véhicules primés</th>';
       h += '</tr></thead><tbody>';
-      const volCe = ce => volPer(lignesPer(l => ce == null || l.ce === ce), P.cat || null);
+      const okCe = new Set(C.map(c => c.code_ce));
+      const volCe = ce => volPer(lignesPer(l => ce == null ? okCe.has(l.ce) : l.ce === ce), P.cat || null);
       const ligne = (ce, lib, sous, cls, pli) => {
         let r = '<tr class="' + cls + '"' + (ce != null ? ' data-pr-site="' + e(ce) + '"' : '') + '><td class="l"><div class="cg-noeud">'
           + (pli ? '<button type="button" class="cg-chev" data-pr-dep="' + e(ce) + '" aria-expanded="' + !!P.dep[ce] + '" aria-label="' + (P.dep[ce] ? 'Replier' : 'Déplier') + ' les sites">' + (P.dep[ce] ? '▾' : '▸') + '</button>' : (ce != null ? '<span class="cg-chev vide"></span>' : ''))
@@ -4734,7 +4759,7 @@ OD.define('performances', {
         h += ligne(c.code_ce, e(c.libelle), e(c.code_ce), 'cg-row' + (P.ce === c.code_ce ? ' on' : ''), enf.length > 0);
         if (P.dep[c.code_ce]) enf.forEach(n => sousLigne(n, 1, c.code_ce));
       });
-      h += ligne(null, '<b>Groupe Toyota</b>', C.length + ' concession' + (C.length > 1 ? 's' : ''), 'pr-tot', false);
+      h += ligne(null, '<b>' + libGroupe().replace(/^./, x => x.toUpperCase()) + '</b>', C.length + ' concession' + (C.length > 1 ? 's' : ''), 'pr-tot', false);
       return h + '</tbody></table></div>';
     }
     // Export de la répartition : une ligne par concession × site × vendeur × rubrique.
@@ -4888,6 +4913,7 @@ OD.define('performances', {
     function lierPrimes(on) {
       on('[data-pr-annee]', 'change', ev => { P.annee = Number(ev.currentTarget.value); detPr = null; detCle = ''; charger(); });
       on('[data-pr-cat]', 'click', ev => { P.cat = ev.currentTarget.getAttribute('data-pr-cat'); P.onglet = ''; P.ouvert = {}; detPr = null; detCle = ''; rendre(); });
+      on('[data-pr-marque]', 'click', ev => { P.marque = ev.currentTarget.getAttribute('data-pr-marque'); P.onglet = ''; P.ouvert = {}; detPr = null; detCle = ''; P.page = 200; appliquerMarque(); rendre(); });
       on('[data-pr-ce]', 'change', ev => { P.ce = ev.currentTarget.value || null; P.page = 200; if (P.onglet) chargerDetail(); else rendre(); });
       on('[data-pr-dep]', 'click', ev => { ev.stopPropagation(); const k = ev.currentTarget.getAttribute('data-pr-dep'); P.dep[k] = !P.dep[k]; rendre(); });
       on('[data-pr-xlsper]', 'click', ev => { ev.stopPropagation(); envoyerXls(ev.currentTarget, exportPerimetre(), 'primes_toyota_par_site_vendeur_' + (P.cat || 'VN_VO_APV') + '_' + (P.annee || '') + (P.ce ? '_' + P.ce : '') + '.xlsx', 'Primes par site'); });
