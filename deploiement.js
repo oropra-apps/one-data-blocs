@@ -1,5 +1,8 @@
 // ============================================================================
-//  DÉPLOIEMENT — module One Data (OD.define)  v3  (10/12/2026)
+//  DÉPLOIEMENT — module One Data (OD.define)  v4  (10/12/2026)
+//  v4 (lot 4) : liens Google Meet créés automatiquement (compte Google connecté
+//      une fois par l'admin, edge function dep-google), suivi des e-mails
+//      envoyés depuis support@one-data.fr (onglet Journal, admin) avec relance.
 //  v3 (lot 3, pilotage) : onglet Cockpit (avancement, projection de fin,
 //      adoption mesurée par Pulse via l'edge function dep-adoption du control
 //      plane, classement des sites, utilisateurs qui décrochent avec alerte au
@@ -38,7 +41,7 @@ OD.define('deploiement', {
       coach: null, coachVue: 'sessions', coachPassees: false, suiviSite: '', suiviIncomplets: false,
       presta: null, prestaMois: ymd(new Date()).slice(0, 7), formation: null, formationOk: false,
       cockpit: null, adoption: null, adoptionErr: null, sujets: null, sujet: null, sujetId: null,
-      sujetFiltre: 'ouverts', sujetNouveau: false,
+      sujetFiltre: 'ouverts', sujetNouveau: false, google: null, mails: null,
     };
     const LS_KEY = 'od_dep_projet';
 
@@ -66,6 +69,7 @@ OD.define('deploiement', {
       session_creee: 'Session créée', session_maj: 'Session modifiée', module: 'Module de coaching', parcours: 'Parcours',
       inscription: 'Inscription au coaching', desinscription: 'Désinscription du coaching',
       sujet_cree: 'Sujet créé', sujet_statut: 'Sujet', alerte_chef: 'Chef des ventes prévenu',
+      google_connecte: 'Google Meet connecté',
     };
 
     // ── utilitaires ─────────────────────────────────────────────────────────
@@ -129,6 +133,7 @@ OD.define('deploiement', {
         if (S.onglet === 'coaching') await chargerCoaching(true);
         if (S.onglet === 'cockpit') { await chargerCoaching(true); await chargerCockpit(true); }
         if (S.onglet === 'sujets') await chargerSujets(true);
+        if (S.onglet === 'journal') await chargerMails(true);
       } catch (e) { S.err = e.message; }
       S.busy = false; render();
     }
@@ -154,6 +159,18 @@ OD.define('deploiement', {
       } catch (e) { S.adoption = null; S.adoptionErr = e.message; }
       if (!silencieux) render();
     }
+    async function chargerMails(silencieux) {
+      if (!estAdmin()) { S.mails = null; return; }
+      try { S.mails = await rpc('dep_mails_etat', { p_projet: S.projetId }); } catch (e) { S.mails = null; }
+      if (!silencieux) render();
+    }
+    // Crée la salle Google Meet d'une session et l'enregistre (droits vérifiés côté serveur).
+    async function creerMeet(sessionId, discret) {
+      const res = await ctx.fn('dep-google', { action: 'meet', session_id: sessionId });
+      const j = await res.json().catch(() => ({}));
+      if (!res.ok || j.error) { if (!discret) toast(j.error || ('Erreur ' + res.status), 'err'); else toast('Lien Meet non créé : ' + (j.error || res.status), 'err'); return null; }
+      return j.lien;
+    }
     async function chargerSujets(silencieux) {
       try { S.sujets = await rpc('dep_sujets_lire', { p_projet: S.projetId }) || []; } catch (e) { S.sujets = []; if (!silencieux) toast(e.message, 'err'); }
       if (S.sujetId) { try { S.sujet = await rpc('dep_sujet_lire', { p_sujet: S.sujetId }); } catch (e) { S.sujet = null; S.sujetId = null; } }
@@ -163,6 +180,9 @@ OD.define('deploiement', {
     async function chargerCoaching(silencieux) {
       try { S.coach = await rpc('dep_coaching_lire', { p_projet: S.projetId }); }
       catch (e) { S.coach = null; if (!silencieux) toast(e.message, 'err'); }
+      if (S.coach && ['admin', 'chef_projet', 'prestataire', 'coach'].includes(S.coach.role)) {
+        try { S.google = await rpc('dep_google_etat', { p_projet: S.projetId }); } catch (e) { S.google = null; }
+      } else S.google = null;
       if (S.coachVue === 'prestations') await chargerPresta(true);
       if (!silencieux) render();
     }
@@ -501,6 +521,7 @@ OD.define('deploiement', {
           '<div class="dep-actions"><button class="dep-btn" data-act="inviter">Créer le compte et inviter</button></div>';
         if (S.invite) {
           h += '<div class="dep-invite-ok"><b>' + esc(S.invite.message) + '</b>' +
+            (S.invite.mail_prevu ? '<div class="dep-mini">Un e-mail d\'invitation part depuis support@one-data.fr' + (S.invite.temp_password ? ', sans le mot de passe : transmettez-le vous-même.' : '.') + '</div>' : '') +
             (S.invite.temp_password ? '<div>Adresse : <code>' + esc(S.invite.email) + '</code> · mot de passe temporaire : <code>' + esc(S.invite.temp_password) + '</code></div><div class="dep-mini">Affiché une seule fois. La personne le changera à sa première connexion.</div>' : '') +
             '<button class="dep-btn sm ghost" data-act="invite_ok">J\'ai noté</button></div>';
         }
@@ -509,9 +530,22 @@ OD.define('deploiement', {
       return h;
     }
 
+    function vueMails() {
+      const m = S.mails;
+      if (!m) return '';
+      const ko = m.erreurs > 0;
+      return '<section class="dep-bloc"><h3>E-mails envoyés depuis support@one-data.fr</h3><div class="dep-mails">' +
+        '<div><b>' + (m.envoyes_7j || 0) + '</b><span class="dep-sub">envoyé(s) sur 7 jours</span></div>' +
+        '<div><b>' + (m.en_attente || 0) + '</b><span class="dep-sub">en attente</span></div>' +
+        '<div' + (ko ? ' class="dep-attn"' : '') + '><b>' + (m.erreurs || 0) + '</b><span class="dep-sub">en erreur</span></div>' +
+        (ko ? '<button class="dep-btn sm ghost" data-act="mails_relancer">Relancer les envois en erreur</button>' : '') +
+        '</div>' + (ko && m.derniere_erreur ? '<div class="dep-mini dep-attn" style="margin-top:8px">Dernière erreur : ' + esc(m.derniere_erreur) + '</div>' : '') +
+        (m.mail_actif === false ? '<div class="dep-mini" style="margin-top:8px">Les e-mails sont désactivés pour ce projet.</div>' : '') +
+        '<div class="dep-mini dep-gris" style="margin-top:8px">Chaque notification du projet part aussi par e-mail. Les utilisateurs des sites pilotes n\'en reçoivent jamais.</div></section>';
+    }
     function vueJournal() {
       const j = S.data.journal || [];
-      return '<section class="dep-bloc"><h3>Journal du projet</h3>' + (j.length ? '<ul class="dep-journal">' + j.map(ligneJournal).join('') + '</ul>' : '<div class="dep-vide">Rien pour l\'instant.</div>') + '</section>';
+      return vueMails() + '<section class="dep-bloc"><h3>Journal du projet</h3>' + (j.length ? '<ul class="dep-journal">' + j.map(ligneJournal).join('') + '</ul>' : '<div class="dep-vide">Rien pour l\'instant.</div>') + '</section>';
     }
 
     // ── onglet Coaching ─────────────────────────────────────────────────────
@@ -542,6 +576,11 @@ OD.define('deploiement', {
       const r = c.role;
       const peutCreer = ['admin', 'chef_projet', 'prestataire', 'coach'].includes(r);
       let h = '';
+      const g = S.google, auto = !!(g && g.connecte);
+      if (auto) h += '<div class="dep-gmeet ok"><span><b>Google Meet connecté</b> · ' + esc(g.email || '') + ' : chaque session reçoit son lien automatiquement, en accès libre.</span>' +
+        (estAdmin() ? '<button class="dep-btn sm ghost" data-act="google_connecter">Changer de compte</button>' : '') + '</div>';
+      else if (estAdmin()) h += '<div class="dep-gmeet"><span><b>Liens Google Meet automatiques</b> : connectez une fois le compte Google Workspace d\'Oropra pour que chaque session reçoive sa salle Meet.</span>' +
+        '<button class="dep-btn sm" data-act="google_connecter">Connecter Google Meet</button></div>';
       if (peutCreer) {
         const mods = Object.fromEntries((c.modules || []).filter(m => m.actif).map(m => [String(m.id), m.code + ' · ' + m.titre]));
         const coachs = Object.fromEntries((c.coachs || []).map(x => [String(x.id_user), x.nom]));
@@ -549,11 +588,13 @@ OD.define('deploiement', {
           champ('Module', sel('ns_module', '', mods, 'data-ns="module"')) +
           champ('Date et heure', '<input type="datetime-local" class="dep-in" step="900" data-ns="debut">') +
           (r !== 'coach' ? champ('Coach', sel('ns_coach', '', Object.assign({ '': '—' }, coachs), 'data-ns="coach"')) : '') +
-          champ('Lien Google Meet', '<input class="dep-in" data-ns="lien" placeholder="https://meet.google.com/…">' +
+          champ('Lien Google Meet', auto ? '<input class="dep-in" data-ns="lien" placeholder="Laisser vide : créé automatiquement">'
+            : '<input class="dep-in" data-ns="lien" placeholder="https://meet.google.com/…">' +
             '<a class="dep-lien" href="https://meet.google.com/new" target="_blank" rel="noopener">Créer un Meet</a>') +
           champ('Capacité', '<input type="number" min="1" max="50" class="dep-in" data-ns="capacite" value="' + esc(c.projet.capacite_session) + '">') +
           '</div><div class="dep-actions"><button class="dep-btn" data-act="session_creer">Créer la session</button>' +
-          '<span class="dep-mini">« Créer un Meet » ouvre une réunion Google Meet vierge : copiez son lien ici. Les personnes en liste d\'attente sont prévenues.</span></div></section>';
+          '<span class="dep-mini">' + (auto ? 'Le lien Meet est créé à l\'enregistrement. ' : '« Créer un Meet » ouvre une réunion Google Meet vierge : copiez son lien ici. ') +
+          'Les personnes en liste d\'attente et le coach sont prévenus, dans One Data et par e-mail.</span></div></section>';
       }
       const maintenant = Date.now();
       const liste = (c.sessions || []).filter(x => S.coachPassees ? new Date(x.debut).getTime() < maintenant - 3600000 : new Date(x.debut).getTime() >= maintenant - 3600000);
@@ -572,7 +613,8 @@ OD.define('deploiement', {
             '<span class="dep-ch">' + esc(fHeure(x.debut)) + '</span>' +
             '<div class="dep-sess-c"><b>' + esc(x.code + ' · ' + x.module) + '</b><span class="dep-sub">' + esc(x.coach || 'Coach à désigner') + ' · ' + x.duree_min + ' min</span></div>' +
             chip(x.nb_inscrits + ' / ' + x.capacite + ' inscrit(s)', plein ? 'st-installe' : 'st-planifie') + chip(ST_SESS[x.statut] || x.statut, 'st-s-' + x.statut) +
-            (x.lien_visio ? '<a class="dep-btn sm" href="' + esc(x.lien_visio) + '" target="_blank" rel="noopener">Rejoindre</a>' : '<span class="dep-attn dep-mini">lien visio manquant</span>') +
+            (x.lien_visio ? '<a class="dep-btn sm" href="' + esc(x.lien_visio) + '" target="_blank" rel="noopener">Rejoindre</a>'
+              : (auto && x.peut_modifier && x.statut === 'planifiee' ? '<button class="dep-btn sm" data-act="sess_meet" data-id="' + x.id + '">Créer le lien Meet</button>' : '<span class="dep-attn dep-mini">lien visio manquant</span>')) +
             '</div>';
           if (x.peut_modifier && x.statut === 'planifiee') {
             h += '<div class="dep-sess-edit"><input class="dep-in" data-sess-lien="' + x.id + '" placeholder="Lien Google Meet" value="' + esc(x.lien_visio || '') + '">' +
@@ -903,6 +945,7 @@ OD.define('deploiement', {
         if (S.onglet === 'formation') await chargerFormation(true);
         if (S.onglet === 'cockpit') { if (!S.coach) await chargerCoaching(true); await chargerCockpit(true); }
         if (S.onglet === 'sujets') await chargerSujets(true);
+        if (S.onglet === 'journal') await chargerMails(true);
         render(); return;
       }
       if (t.dataset.filtre) { S.filtre = t.dataset.filtre; render(); return; }
@@ -981,11 +1024,34 @@ OD.define('deploiement', {
         case 'session_creer': {
           const v = k => { const el = __anchor.querySelector('[data-ns="' + k + '"]'); return el ? el.value.trim() : ''; };
           if (!v('module') || !v('debut')) { toast('Choisissez le module, la date et l\'heure', 'err'); break; }
-          await action('dep_session_creer', { p_projet: S.projetId, p_module_id: Number(v('module')), p_debut: new Date(v('debut')).toISOString(),
-            p_coach: v('coach') ? Number(v('coach')) : null, p_lien: v('lien') || null, p_capacite: v('capacite') ? Number(v('capacite')) : null,
+          const debutIso = new Date(v('debut')).toISOString(), modId = Number(v('module')), lienSaisi = v('lien');
+          const avant = new Set(((S.coach && S.coach.sessions) || []).map(x => x.id));
+          await action('dep_session_creer', { p_projet: S.projetId, p_module_id: modId, p_debut: debutIso,
+            p_coach: v('coach') ? Number(v('coach')) : null, p_lien: lienSaisi || null, p_capacite: v('capacite') ? Number(v('capacite')) : null,
             p_duree_min: null, p_note: null }, 'Session créée', async d => { S.coach = d; render(); });
+          if (!lienSaisi && S.google && S.google.connecte && S.coach) {
+            const nouvelle = (S.coach.sessions || []).find(x => !avant.has(x.id) && x.module_id === modId && !x.lien_visio);
+            if (nouvelle && await creerMeet(nouvelle.id, true)) { toast('Lien Google Meet créé'); await chargerCoaching(); }
+          }
           break;
         }
+        case 'sess_meet': {
+          t.disabled = true;
+          if (await creerMeet(id)) { toast('Lien Google Meet créé'); await chargerCoaching(); } else t.disabled = false;
+          break;
+        }
+        case 'google_connecter': {
+          try {
+            const res = await ctx.fn('dep-google', { action: 'connecter', projet_id: S.projetId });
+            const j = await res.json().catch(() => ({}));
+            if (!res.ok || j.error) throw new Error(j.error || ('Erreur ' + res.status));
+            win.open(j.url, 'od_google_meet', 'width=520,height=680');
+          } catch (e) { toast(e.message, 'err'); }
+          break;
+        }
+        case 'mails_relancer':
+          try { S.mails = await rpc('dep_mails_relancer', { p_projet: S.projetId }); toast((S.mails.relances || 0) + ' e-mail(s) remis dans la file'); } catch (e) { toast(e.message, 'err'); }
+          render(); break;
         case 'sess_annuler':
           if (!win.confirm('Annuler cette session ? Les inscrits sont prévenus dans One Data.')) break;
           await action('dep_session_maj', { p_session: id, p_champs: { statut: 'annulee' } }, 'Session annulée', async d => { S.coach = d; render(); });
@@ -1150,6 +1216,12 @@ OD.define('deploiement', {
         }, 300);
       }
     });
+    win.addEventListener('message', ev => {
+      if (ev && ev.data && typeof ev.data.odGoogleMeet === 'boolean' && __anchor.isConnected && S.projetId) {
+        if (ev.data.odGoogleMeet) toast('Google Meet connecté');
+        chargerCoaching();
+      }
+    });
     doc.addEventListener('keydown', ev => {
       if (ev.key !== 'Escape' || !__anchor.isConnected) return;
       if (S.sujetId) { S.sujetId = null; S.sujet = null; render(); }
@@ -1309,6 +1381,11 @@ OD.define('deploiement', {
 .nat-risque{background:#fdecea;color:#B42318}.nat-remontee{background:#ece6f8;color:#5b3fa0}
 .prio-haute{background:#fdecea;color:#B42318}.prio-moyenne{background:#faeeda;color:#8a5a0c}.prio-basse{background:#eef1f6;color:#5A72A0}
 .sst-ouvert{background:#e3ecfa;color:#2a5ea9}.sst-en_cours{background:#faeeda;color:#8a5a0c}.sst-resolu{background:#e1f5ee;color:#2c7a68}.sst-sans_suite{background:#eef1f6;color:#8b99b0}
+.dep-gmeet{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px;padding:12px 14px;border-radius:10px;background:#f5f8fc;border:1px solid #c9d6ea;color:#14305A;font-size:13.5px}
+.dep-gmeet.ok{background:#e1f5ee;border-color:#b9e3d4}
+.dep-mails{display:flex;align-items:center;gap:26px;flex-wrap:wrap}
+.dep-mails>div b{display:block;font-size:22px;font-weight:800;color:#1F4A85}
+.dep-mails>div.dep-attn b{color:#B42318}
 .dep-co{display:flex;flex-wrap:wrap;gap:6px 16px;margin-top:6px}
 .dep-coi{display:inline-flex;align-items:center;gap:6px;font-size:13px;color:#14305A}
 .dep-coi label{text-transform:none;letter-spacing:0;font-weight:600;font-size:13px;color:#14305A;margin:0;cursor:pointer}
