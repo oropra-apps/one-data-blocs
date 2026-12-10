@@ -1,5 +1,11 @@
 // ============================================================================
-//  TOP NAV — module One Data (OD.define)  v56 — CHARGEMENT SANS SECOUSSES
+//  TOP NAV — module One Data (OD.define)  v57 — CHARGEMENT SANS SECOUSSES
+//  v57 (10/12/2026) : module Déploiement.
+//    · menu de l'avatar, entrée « Déploiement » (page /deploiement), affichée
+//      si la base répond oui (RPC dep_acces : membre d'un projet actif) ;
+//    · invités du projet (rôles 14 Intervenant projet et 15 Coach : comptes
+//      sans site) : aucun menu métier, ni Delco, ni recherche, ni client, ni
+//      sélecteur de site ; le logo et toute autre page ramènent à /deploiement.
 //  v56 (09/12/2026) : Management › Reporting (page Performances, vue reporting),
 //    affiché seulement si reporting_acces() répond oui.
 //  v55 (08/12/2026) : au premier affichage de la session, les titres du menu
@@ -216,7 +222,7 @@ OD.define('topnav', {
   const wwLib = window.wwLib;
   const doc = __anchor.ownerDocument || wwLib.getFrontDocument();
   const ROOT_ID = 'nav-root';
-  const NAV_VER = 55; // <- numéro de version (témoin de chargement)
+  const NAV_VER = 57; // <- numéro de version (témoin de chargement)
 
   // ------------------------------------------------------------- favicon
   // Posée une fois par chargement de l'app ; les balises existantes (icônes
@@ -293,6 +299,7 @@ OD.define('topnav', {
     delco:     '/delco',
     annuaire:  '/annuaire',
     tutos:     '/tutos',
+    deploiement: '/deploiement',
     auth:      '/authentification',
     ficheClient: '/fiche-client'
   };
@@ -490,6 +497,7 @@ OD.define('topnav', {
     { t: 'Doublons', act: 'doublons', badge: true },
     { t: 'Annuaire', p: P.annuaire },
     { t: 'Tutos', p: P.tutos },
+    { t: 'Déploiement', p: P.deploiement, acces: 'dep_acces' },
     { t: 'Se déconnecter', act: 'logout', danger: true }
   ];
 
@@ -684,10 +692,12 @@ OD.define('topnav', {
     var __appels = (__roleMenu === 13);
     // v38 : préparateur (rôle 12) — aucun menu.
     var __prep = (__roleMenu === 12);
+    // v57 : invités d'un projet de déploiement (14, 15) — aucun menu métier.
+    var __invite = (__roleMenu === 14 || __roleMenu === 15);
     // v35 : compteur du Pool pour les vendeurs et les chefs des ventes.
     var __leadsBadge = (__roleMenu === 3 || __roleMenu === 4);
     MENUS.forEach(function (m, mi) {
-      if (__prep) return;
+      if (__prep || __invite) return;
       if (!m.items.some(function (it) { return __masque.indexOf(it.p) === -1 && (!it.roles || it.roles.indexOf(__roleMenu) !== -1); })) return;
       let items = '';
       m.items.forEach(function (it) {
@@ -707,11 +717,13 @@ OD.define('topnav', {
     var __u = user();
     var __role = Number(__u.ID_Role != null ? __u.ID_Role : __u.id_role);
     // v32 : Delco suit la licence (Intelligence, Full) ; repli : ancienne règle par rôle.
-    var __delcoOk = (__role !== 10) && (__role !== 12) && (__role !== 13) && ((typeof OD !== 'undefined' && typeof OD.peut === 'function') ? OD.peut('delco') : (__role !== 4 && __role !== 9));
+    var __invite2 = (__role === 14 || __role === 15);
+    var __delcoOk = (__role !== 10) && (__role !== 12) && (__role !== 13) && !__invite2 && ((typeof OD !== 'undefined' && typeof OD.peut === 'function') ? OD.peut('delco') : (__role !== 4 && __role !== 9));
     // Arbitrage des doublons : administrateur, vendeur, secretaire (07/10/2026).
     var __arbOk = (__role === 1 || __role === 4 || __role === 9);
     var __userMenu = USER_MENU.filter(function (it) { return __arbOk || it.act !== 'doublons'; });
     if (__role === 12) __userMenu = USER_MENU.filter(function (it) { return it.act === 'logout'; });
+    if (__invite2) __userMenu = USER_MENU.filter(function (it) { return it.act === 'account' || it.act === 'logout' || it.p === P.deploiement; });
     if (__role === 1 || __role === 8) { __userMenu.splice(__userMenu.length - 1, 0, { t: 'Administration', p: P.admin }); }
     let userItems = '';
     __userMenu.forEach(function (it) {
@@ -726,7 +738,7 @@ OD.define('topnav', {
     var __navHtml = STYLE +
       '<div class="od-nav">' +
         '<div class="od-bar"><div class="od-bar-inner">' +
-          '<div class="od-logo" data-page="' + (__appels ? P.client : P.accueil) + '">' + (LOGO_URL ? '<img class="od-logo-img" src="' + LOGO_URL + '" alt="Oropra">' : 'Oropra') + '</div>' +
+          '<div class="od-logo" data-page="' + (__invite2 ? P.deploiement : __appels ? P.client : P.accueil) + '">' + (LOGO_URL ? '<img class="od-logo-img" src="' + LOGO_URL + '" alt="Oropra">' : 'Oropra') + '</div>' +
           '<button class="od-burger" data-burger>' + I.burger + '</button>' +
           // v55 : au tout premier affichage de la session, les titres attendent leurs pastilles
           // (Leads, Delco…) avant d'apparaître, au lieu de glisser à chaque pastille qui arrive.
@@ -752,18 +764,18 @@ OD.define('topnav', {
         '</div></div>' +
         '<div class="od-sub"><div class="od-sub-inner">' +
           '<span class="od-client">' +
-            (__role === 12 ? '' : '<button class="od-client-btn" data-act="fiche">' + I.person + '<span class="od-client-name"></span></button>') +
+            (__role === 12 || __invite2 ? '' : '<button class="od-client-btn" data-act="fiche">' + I.person + '<span class="od-client-name"></span></button>') +
             // Ancre : le loader y monte le module 'client-history'. Il vivait
             // dans auth.js et n'était initialisé qu'au login -> absent après un
             // F5 ou en navigation. Monté ici, il est présent partout.
             '<div id="oropra-client-history" data-od-module="client-history"></div>' +
           '</span>' +
           // v41 : ancre du module 'recherche' (champ + listes catégorisées).
-          (__role === 12 ? '' : '<div class="od-rech-slot"><div id="od-recherche" data-od-module="recherche"></div></div>') +
-          (__role === 12 || __role === 13 ? '' : '<div class="od-prepa" style="display:none"><button type="button" data-toggle="prepa" class="od-prepa-btn"></button><div class="od-drop od-prepa-drop"></div></div>') +
-          '<div class="od-site"><button data-toggle="site">' + I.pin.replace('<svg', '<svg class="od-pin"') +
+          (__role === 12 || __invite2 ? '' : '<div class="od-rech-slot"><div id="od-recherche" data-od-module="recherche"></div></div>') +
+          (__role === 12 || __role === 13 || __invite2 ? '' : '<div class="od-prepa" style="display:none"><button type="button" data-toggle="prepa" class="od-prepa-btn"></button><div class="od-drop od-prepa-drop"></div></div>') +
+          (__invite2 ? '' : '<div class="od-site"><button data-toggle="site">' + I.pin.replace('<svg', '<svg class="od-pin"') +
             '<span class="od-site-name">Site</span></button>' +
-            '<div class="od-drop"></div></div>' +
+            '<div class="od-drop"></div></div>') +
         '</div></div>' +
       '</div>';
 
@@ -799,6 +811,21 @@ OD.define('topnav', {
       __garde();
       try { clearInterval(window.__odGardeAppels); } catch (e) {}
       window.__odGardeAppels = setInterval(__garde, 1500);
+    }
+    // v57 : invités d'un projet de déploiement (14, 15) — seule la page
+    // Déploiement (et l'authentification) ; le reste y ramène.
+    if ((__role === 14 || __role === 15) && !inEditor()) {
+      var __gardeDep = function () {
+        try {
+          var fw = (window.wwLib && wwLib.getFrontWindow && wwLib.getFrontWindow()) || window;
+          var path = String((fw.location && fw.location.pathname) || '');
+          var ok = [P.deploiement, P.auth].some(function (p) { return path.indexOf(p) !== -1; });
+          if (!ok && !/^\/(fr\/?)?$/.test(path)) goPage(P.deploiement);
+        } catch (e) {}
+      };
+      __gardeDep();
+      try { clearInterval(window.__odGardeDep); } catch (e) {}
+      window.__odGardeDep = setInterval(__gardeDep, 1500);
     }
     refreshClient();
     refreshNotifs();
