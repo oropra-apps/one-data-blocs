@@ -124,3 +124,9 @@ connecteur-ia = demo-public,oropra
 # propale_fiche et les lignes BACS (bacs_document_lignes), qui n'existent
 # que chez Team Colin. Le reste de la flotte reste en v7.
 propale-vn    = teamcolin
+
+# Déploiement (10/12/2026) : module générique de gestion de projet de
+# déploiement, mais ses fonctions dep_* (migration 20261210140000_deploiement_lot1)
+# ne sont encore que chez Team Colin. À ouvrir aux autres clients après
+# ./fleet.sh migrate.
+deploiement   = teamcolin
