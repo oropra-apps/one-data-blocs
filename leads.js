@@ -371,7 +371,10 @@
       var jour = function (d) { return d.getFullYear() + '-' + d2(d.getMonth() + 1) + '-' + d2(d.getDate()); };
       return Promise.all([
         rpc('poste_site_leads', { p_sites: sitesVus(), p_du: jour(dep), p_au: jour(auj) }).then(function (r) {
-          M.pool = (r || []).filter(function (x) { return !x.id_user_attribue && (x.statut === 'recu' || x.statut === 'resolu'); });
+          // Ticket #60 : le Pool, c'est la zone « piscine » calculée en base, comme la pastille
+          // de la barre du haut (lead_pool_compte). Filtrer sur le statut écartait les leads
+          // libres au statut « attribue » sans vendeur (BACS des sites sans Vroom Team).
+          M.pool = (r || []).filter(function (x) { return !x.id_user_attribue && x.zone === 'piscine'; });
         }).catch(function () { M.pool = []; }),
         rpc('campagne_libres', { p_viewer_id_user: M.moi, p_site_ids: sitesVus() }).then(function (r) { M.camp = r || []; return chargerCampInfos(); }).catch(function () { M.camp = []; M.campInf = {}; }),
         rpc('poste_congelateur', { p_sites: sitesVus(), p_depuis: null }).then(function (r) { M.cong = Array.isArray(r) ? r : ((r && r.leads) || []); }).catch(function () { M.cong = []; })
