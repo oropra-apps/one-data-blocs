@@ -1,5 +1,9 @@
 // ============================================================================
 //  PERFORMANCES ÉQUIPE — module One Data (OD.define)  v1
+//  v73 (12/12/2026) : ticket #65 — export Excel des commandes BACS (VN « Commandes et
+//    livraisons » et VO) : colonne « N° commande BACS » (B-… / BO-…, ajoutée côté SQL),
+//    et export d'un trimestre ou d'une année découpé en un appel par mois (3 en
+//    parallèle) — fini le time-out ; le bouton affiche l'avancement (n/12 mois).
 //  v72 (12/12/2026) : VITESSE et ERGONOMIE DE LA PÉRIODE.
 //    • Chiffres : perf_lire_tout() rend toute la période en UN appel (jsonb), au lieu
 //      de relancer le calcul pour chaque page de 1 000 lignes (repli : lireTout).
@@ -4301,13 +4305,31 @@ OD.define('performances', {
       const suf = Lm.length === 1 ? a + '-' + String(m).padStart(2, '0') : deb.slice(0, 7) + '_' + fin.slice(0, 7);
       btn.disabled = true; const lib = btn.textContent; btn.textContent = '⇩ Préparation…';
       try {
-        const r = await sb.rpc('cg_commandes_export', quoi === 'carnet'
-          ? { p_deb: null, p_fin: null, p_univers: univ, p_carnet: true }
-          : { p_deb: deb, p_fin: fin, p_univers: univ, p_carnet: false });
-        if (r.error) throw r.error;
+        // v73 (ticket #65) : un appel par mois (3 en parallèle), concaténés dans l'ordre,
+        // pour qu'un export trimestriel ou annuel reste loin du délai de 8 s de l'API.
+        let rows;
+        if (quoi === 'carnet') {
+          const r = await sb.rpc('cg_commandes_export', { p_deb: null, p_fin: null, p_univers: univ, p_carnet: true });
+          if (r.error) throw r.error;
+          rows = r.data || [];
+        } else {
+          const parts = new Array(Lm.length); let i = 0, faits = 0;
+          const tranche = async () => {
+            while (i < Lm.length) {
+              const k = i++, [ak, mk] = Lm[k];
+              const d0 = ak + '-' + String(mk).padStart(2, '0') + '-01', d1 = ymdC(new Date(ak, mk, 0, 12));
+              const r = await sb.rpc('cg_commandes_export', { p_deb: d0, p_fin: d1, p_univers: univ, p_carnet: false });
+              if (r.error) throw r.error;
+              parts[k] = r.data || [];
+              faits++; if (Lm.length > 1) btn.textContent = '⇩ Préparation… ' + faits + '/' + Lm.length + ' mois';
+            }
+          };
+          await Promise.all([tranche(), tranche(), tranche()]);
+          rows = [].concat(...parts);
+        }
         btn.disabled = false; btn.textContent = lib;
         const u = univ === 'tout' ? 'VN_VO' : univ;
-        await envoyerXls(btn, r.data || [], quoi === 'carnet' ? 'carnet_non_livre_' + u + '_' + ymdC(new Date()) + '.xlsx' : 'commandes_BACS_' + u + '_' + suf + '.xlsx', quoi === 'carnet' ? 'Carnet non livré' : 'Commandes BACS');
+        await envoyerXls(btn, rows, quoi === 'carnet' ? 'carnet_non_livre_' + u + '_' + ymdC(new Date()) + '.xlsx' : 'commandes_BACS_' + u + '_' + suf + '.xlsx', quoi === 'carnet' ? 'Carnet non livré' : 'Commandes BACS');
       } catch (x) {
         btn.disabled = false; btn.textContent = lib;
         toast = 'L\'export a échoué : ' + e((x && x.message) || x); rendre(); setTimeout(() => { toast = ''; rendre(); }, 6000);
