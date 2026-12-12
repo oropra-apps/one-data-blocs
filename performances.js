@@ -1,5 +1,10 @@
 // ============================================================================
 //  PERFORMANCES ÉQUIPE — module One Data (OD.define)  v1
+//  v74 (12/12/2026) : CHOIX DU PÉRIMÈTRE EN HAUT DE PAGE (Ventes). Une barre
+//    « Périmètre » sous les filtres — Marque › Affaire › Concession › Vendeur, listes en
+//    cascade — remplace le bandeau de sélection ; elle reste accrochée en haut de
+//    l'écran au défilement. Le tableau du bas garde son clic de ligne (les deux restent
+//    synchronisés) ; « Tableau ↓ » y descend, « ↑ » dans le tableau remonte.
 //  v73 (12/12/2026) : ticket #65 — export Excel des commandes BACS (VN « Commandes et
 //    livraisons » et VO) : colonne « N° commande BACS » (B-… / BO-…, ajoutée côté SQL),
 //    et export d'un trimestre ou d'une année découpé en un appel par mois (3 en
@@ -1057,6 +1062,16 @@ OD.define('performances', {
 #perf-root .pf-resume { font-size:11px; color:var(--text-mut); font-style:italic; margin-left:auto; }
 #perf-root .pf-sel-banner { display:inline-flex; align-items:center; gap:8px; background:var(--blue-dk); color:#fff; padding:6px 12px; border-radius:6px; font-size:12px; }
 #perf-root .pf-sel-banner button { background:rgba(255,255,255,.18); color:#fff; border:none; padding:3px 9px; border-radius:4px; cursor:pointer; font-size:11px; font-weight:600; }
+#perf-root .pf-per { position:sticky; top:0; z-index:20; background:var(--card); border:1px solid var(--border); border-radius:10px; padding:8px 15px; margin-bottom:16px; display:flex; align-items:center; gap:8px; flex-wrap:wrap; box-shadow:0 4px 12px rgba(42,94,169,.08); }
+#perf-root .pf-per-f { display:inline-flex; }
+#perf-root .pf-per-sel { height:30px; max-width:230px; border:1px solid var(--blue-lt); border-radius:8px; background:#fff; color:var(--blue-dk); font:inherit; font-size:12px; font-weight:600; padding:0 8px; cursor:pointer; }
+#perf-root .pf-per-sel.on { background:var(--blue-dk); color:#fff; border-color:var(--blue-dk); }
+#perf-root .pf-per-sel.on option { background:#fff; color:var(--blue-dk); }
+#perf-root .pf-per-chev { color:var(--blue-lt); font-weight:700; }
+#perf-root .pf-per-x { height:30px; padding:0 10px; border:1px solid var(--blue-lt); border-radius:8px; background:#fff; color:var(--blue-dk); font:inherit; font-size:11px; font-weight:700; cursor:pointer; }
+#perf-root .pf-per-x:hover, #perf-root .pf-per-go:hover, #perf-root .pf-up:hover { background:#f5f8fc; }
+#perf-root .pf-per-go { margin-left:auto; height:30px; padding:0 12px; border:1px solid var(--blue-lt); border-radius:8px; background:#fff; color:var(--blue-dk); font:inherit; font-size:11px; font-weight:700; cursor:pointer; }
+#perf-root .pf-up { margin-left:8px; padding:2px 8px; border:1px solid var(--blue-lt); border-radius:6px; background:#fff; color:var(--blue-dk); font:inherit; font-size:10px; font-weight:700; cursor:pointer; }
 #perf-root .pf-bus-chip { font-size:10px; color:#085041; background:#e1f5ee; border:1px solid #9ad9c5; border-radius:999px; padding:1px 8px; font-weight:600; }
 
 #perf-root .pf-card { background:var(--card); border:1px solid var(--border); border-radius:10px; padding:15px; margin-bottom:16px; }
@@ -1657,12 +1672,8 @@ OD.define('performances', {
     const agg = sumAgg(selRows);
     const scopeLabel = state.selection.level === 'all' ? 'Tout le périmètre' : state.selection.label;
 
-    if (state.selection.level !== 'all') {
-      const isBusScope = state.selection.level === 'site' && String(state.selection.key) === String(state.busSite);
-      html += '<div style="margin-bottom:12px"><span class="pf-sel-banner">' + esc(scopeLabel) +
-        (isBusScope ? ' <span class="pf-bus-chip">📍 site global</span>' : '') +
-        ' <button type="button" id="pf-clear">✕</button></span></div>';
-    }
+    // v73 : le choix du périmètre est en haut (barre accrochée), plus seulement dans le tableau du bas.
+    html += renderPerimBar();
 
     if (state.compare.active) html += renderCompare();
 
@@ -1755,15 +1766,111 @@ OD.define('performances', {
       html += '</div>';
     }
 
-    html += '<div class="pf-card">';
+    html += '<div class="pf-card" id="pf-tree-card">';
     html += shead('var(--blue-dk)', 'Périmètre',
-      state.compare.active ? 'MODE COMPARAISON : cliquez 2 lignes' : 'Cliquez une ligne pour filtrer · un SITE devient le site global · un chiffre = détail');
+      state.compare.active ? 'MODE COMPARAISON : cliquez 2 lignes' : 'Cliquez une ligne pour filtrer · un SITE devient le site global · un chiffre = détail')
+      .replace('</div></div>', '</div><button type="button" class="pf-up" data-pf-haut title="Remonter en haut de la page">↑ Haut</button></div>');
     html += renderTree(selRows);
     html += '</div>';
 
     root.innerHTML = html;
     bind();
+    bindPerimBar(root);
     setTimeout(drawCharts, 0);
+  }
+
+  // --- v73 : BARRE « PÉRIMÈTRE » EN HAUT DE PAGE -------------------------------------
+  // Listes en cascade Marque › Affaire › Concession › Vendeur, bâties sur les lignes
+  // chargées (filtres Type / Activité / Mois appliqués, pas la sélection elle-même).
+  // Elles posent la même state.selection que le clic d'une ligne du tableau.
+  function perimCtx() {
+    const sel = state.selection || { level: 'all' };
+    const ctx = Object.assign({ reseau: '', affaire: '', site: '', vendeur: '' }, state.perimCtx || {});
+    const trouver = f => allRawData.find(f);
+    if (sel.level === 'all') return { reseau: '', affaire: '', site: '', vendeur: '' };
+    if (sel.level === 'reseau') return { reseau: sel.key, affaire: '', site: '', vendeur: '' };
+    if (sel.level === 'affaire') {
+      const r = trouver(x => (x.AFFAIRE || '__sa') === sel.key);
+      return { reseau: r ? (r.RESEAU || '__sr') : ctx.reseau, affaire: sel.key, site: '', vendeur: '' };
+    }
+    if (sel.level === 'site' || sel.level === 'vntype') {
+      const sid = String(sel.key).split('~~')[0];
+      const r = trouver(x => String(x.id_site) === sid);
+      return { reseau: r ? (r.RESEAU || '__sr') : '', affaire: r ? (r.AFFAIRE || '__sa') : '', site: sid, vendeur: '' };
+    }
+    if (sel.level === 'vendeur') {
+      // Un vendeur multisite : on garde la concession d'où on l'a choisi, sinon la première.
+      let r = ctx.site ? trouver(x => String(vendeurId(x)) === String(sel.key) && String(x.id_site) === String(ctx.site)) : null;
+      if (!r) r = trouver(x => String(vendeurId(x)) === String(sel.key));
+      return { reseau: r ? (r.RESEAU || '__sr') : '', affaire: r ? (r.AFFAIRE || '__sa') : '', site: r ? String(r.id_site) : '', vendeur: String(sel.key) };
+    }
+    return ctx;
+  }
+  function renderPerimBar() {
+    const c = perimCtx();
+    let rows = allRawData.filter(segOk);
+    if (state.vnvo !== 'ALL') rows = rows.filter(r => r.vn_vo === state.vnvo);
+    const opts = (list, cur, tous) => '<option value="">' + tous + '</option>' + list.map(o =>
+      '<option value="' + esc(o.k) + '"' + (String(o.k) === String(cur) ? ' selected' : '') + '>' + esc(o.l) + '</option>').join('');
+    const uniq = (rs, kf, lf) => { const m = new Map(); rs.forEach(r => { const k = kf(r); if (!m.has(k)) m.set(k, lf(r)); }); return [...m].map(([k, l]) => ({ k, l })).sort((a, b) => String(a.l).localeCompare(String(b.l), 'fr')); };
+    const lR = uniq(rows, r => r.RESEAU || '__sr', r => r.RESEAU || 'Sans réseau');
+    const rA = c.reseau ? rows.filter(r => (r.RESEAU || '__sr') === c.reseau) : rows;
+    const lA = uniq(rA, r => r.AFFAIRE || '__sa', r => r.AFFAIRE || 'Sans affaire');
+    const rS = c.affaire ? rA.filter(r => (r.AFFAIRE || '__sa') === c.affaire) : rA;
+    const lS = uniq(rS, r => String(r.id_site), r => r.SITE || ('Site ' + r.id_site));
+    const rV = c.site ? rS.filter(r => String(r.id_site) === String(c.site)) : rS;
+    const lV = uniq(rV.filter(r => r.id_user != null), r => String(vendeurId(r)),
+      r => (r.nom_complet_affichage || r.nomComplet || ('Vendeur ' + vendeurId(r))) + (estVendeurPerf(r) ? '' : ' · encadrement'));
+    const seule = list => list.length === 1;
+    const sel = (attr, list, cur, tous, titre) => '<label class="pf-per-f" title="' + esc(titre) + '"><select class="pf-per-sel' + (cur ? ' on' : '') + '" ' + attr
+      + (seule(list) && !cur ? '' : '') + '>' + opts(list, cur, tous) + '</select></label>';
+    const isBus = state.selection.level === 'site' && String(state.selection.key) === String(state.busSite);
+    let h = '<div class="pf-per" id="pf-per">';
+    h += '<span class="pf-label">Périmètre</span>';
+    h += sel('data-per="reseau"', lR, c.reseau, 'Toutes marques', 'Marque');
+    h += '<span class="pf-per-chev">›</span>' + sel('data-per="affaire"', lA, c.affaire, 'Toutes affaires', 'Affaire');
+    h += '<span class="pf-per-chev">›</span>' + sel('data-per="site"', lS, c.site, 'Toutes concessions', 'Concession');
+    h += '<span class="pf-per-chev">›</span>' + sel('data-per="vendeur"', lV, c.vendeur, lV.length + ' vendeur' + (lV.length > 1 ? 's' : ''), 'Vendeur');
+    if (state.selection.level === 'vntype') h += '<span class="pf-bus-chip">' + esc(String(state.selection.key).split('~~')[1] || '') + ' seulement</span>';
+    if (isBus) h += '<span class="pf-bus-chip">📍 site global</span>';
+    if (state.selection.level !== 'all') h += '<button type="button" class="pf-per-x" id="pf-clear" title="Revenir à tout le périmètre">✕ Tout</button>';
+    h += '<button type="button" class="pf-per-go" data-pf-tableau title="Descendre au tableau détaillé">Tableau ↓</button>';
+    h += '</div>';
+    return h;
+  }
+  function bindPerimBar(root) {
+    root.querySelectorAll('[data-per]').forEach(s => s.addEventListener('change', () => {
+      const niv = s.getAttribute('data-per'), v = s.value, c = perimCtx();
+      const lib = () => (s.options[s.selectedIndex] ? s.options[s.selectedIndex].text : '').replace(/ · encadrement$/, '');
+      if (niv === 'reseau') {
+        state.selection = v ? { level: 'reseau', key: v, label: lib() } : { level: 'all', key: null, label: 'Tout le périmètre' };
+        state.perimCtx = { reseau: v };
+      } else if (niv === 'affaire') {
+        state.selection = v ? { level: 'affaire', key: v, label: lib() }
+          : (c.reseau ? { level: 'reseau', key: c.reseau, label: (allRawData.find(r => (r.RESEAU || '__sr') === c.reseau) || {}).RESEAU || 'Sans réseau' } : { level: 'all', key: null, label: 'Tout le périmètre' });
+        state.perimCtx = { reseau: c.reseau, affaire: v };
+      } else if (niv === 'site') {
+        if (v) {
+          state.selection = { level: 'site', key: v, label: lib() };
+          try { const b = siteBus(); if (b) b.setSiteId(Number(v)); } catch (x) { }
+        } else if (c.affaire) state.selection = { level: 'affaire', key: c.affaire, label: (allRawData.find(r => (r.AFFAIRE || '__sa') === c.affaire) || {}).AFFAIRE || 'Sans affaire' };
+        else if (c.reseau) state.selection = { level: 'reseau', key: c.reseau, label: (allRawData.find(r => (r.RESEAU || '__sr') === c.reseau) || {}).RESEAU || 'Sans réseau' };
+        else state.selection = { level: 'all', key: null, label: 'Tout le périmètre' };
+        state.perimCtx = { reseau: c.reseau, affaire: c.affaire, site: v };
+      } else if (niv === 'vendeur') {
+        if (v) state.selection = { level: 'vendeur', key: v, label: lib() };
+        else if (c.site) state.selection = { level: 'site', key: c.site, label: (allRawData.find(r => String(r.id_site) === String(c.site)) || {}).SITE || ('Site ' + c.site) };
+        else if (c.affaire) state.selection = { level: 'affaire', key: c.affaire, label: (allRawData.find(r => (r.AFFAIRE || '__sa') === c.affaire) || {}).AFFAIRE || 'Sans affaire' };
+        else if (c.reseau) state.selection = { level: 'reseau', key: c.reseau, label: (allRawData.find(r => (r.RESEAU || '__sr') === c.reseau) || {}).RESEAU || 'Sans réseau' };
+        else state.selection = { level: 'all', key: null, label: 'Tout le périmètre' };
+        state.perimCtx = { reseau: c.reseau, affaire: c.affaire, site: c.site, vendeur: v };
+      }
+      render();
+    }));
+    const go = root.querySelector('[data-pf-tableau]');
+    if (go) go.addEventListener('click', () => { const t = root.querySelector('#pf-tree-card'); if (t) t.scrollIntoView({ behavior: 'smooth', block: 'start' }); });
+    const up = root.querySelector('[data-pf-haut]');
+    if (up) up.addEventListener('click', ev => { ev.stopPropagation(); root.scrollIntoView({ behavior: 'smooth', block: 'start' }); });
   }
 
   function periodResume(deb, fin) {
@@ -2703,6 +2810,7 @@ OD.define('performances', {
           state.selection = { level: 'all', key: null, label: 'Tout le périmètre' };
         } else {
           state.selection = { level: lvl, key, label };
+          state.perimCtx = null; // v73 : la barre du haut se recale sur la ligne cliquée
           if (expKey) state.expanded[expKey] = true;
           if (lvl === 'site') {
             try { const b = siteBus(); if (b) b.setSiteId(Number(key)); } catch (x) { }
