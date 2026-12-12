@@ -1,5 +1,12 @@
 // ============================================================================
 //  PERFORMANCES ÉQUIPE — module One Data (OD.define)  v1
+//  v71 (11/12/2026) : CORRECTIF chiffres tronqués — l'API Supabase rend au plus 1 000
+//    lignes par appel ; sur une année entière, perf_lire en rend ~1 950 (vendeur × site ×
+//    mois × VN/VO). La page n'en recevait donc qu'une partie, différente d'un chargement
+//    à l'autre (Villiers 2026 : 96 puis 194 affichées pour 332 réelles ; oct.-nov. quasi
+//    vides dans la tendance, août absent). Les trois lectures (perf_equipe_tc, perf_lire,
+//    vue de repli) passent par lireTout() : pages de 1 000 dans un ordre stable, jusqu'à
+//    la dernière.
 //  v70 (10/12/2026) : Primes constructeur SIMPLIFIÉ — deux filtres (Année, Périmètre :
 //    groupe, marque ou concession dans une seule liste) ; quatre tuiles (Total, VN, VO,
 //    APV) ; tableau par concession ouvert d'emblée, un clic sur un montant ouvre le
@@ -422,6 +429,28 @@ OD.define('performances', {
   // en rafale se servent du même aller-retour.
   const TTL_MS = 1000;
 
+  // v71 : l'API rend au plus 1 000 lignes par appel (réglage max-rows de
+  // PostgREST). Sur une année, perf_lire en rend près de 2 000 : on lit donc
+  // par pages, triées sur une clé stable (sans tri, deux pages peuvent se
+  // chevaucher ou laisser des trous), jusqu'à une page incomplète.
+  const PAGE_PERF = 1000;
+  async function lireTout(fabrique) {
+    const tout = [];
+    for (let de = 0; ; de += PAGE_PERF) {
+      const { data, error } = await fabrique()
+        .order('date_mois', { ascending: true })
+        .order('id_site', { ascending: true })
+        .order('id_user', { ascending: true })
+        .order('vn_vo', { ascending: true })
+        .range(de, de + PAGE_PERF - 1);
+      if (error) return { data: null, error };
+      const lot = Array.isArray(data) ? data : [];
+      tout.push.apply(tout, lot);
+      if (lot.length < PAGE_PERF) return { data: tout, error: null };
+      if (de > 200000) return { data: tout, error: null }; // garde-fou
+    }
+  }
+
   async function loadPerfData(deb, fin) {
     if (!perimSites.length) await loadPerimeter();
     const d = String(deb).slice(0, 10), f = String(fin).slice(0, 10);
@@ -438,7 +467,7 @@ OD.define('performances', {
     C.enVol = (async () => {
       try {
         if (IS_TC && EST_VENDEUR()) {
-          const { data, error } = await sb.rpc('perf_equipe_tc', { p_deb: d, p_fin: f });
+          const { data, error } = await lireTout(() => sb.rpc('perf_equipe_tc', { p_deb: d, p_fin: f }));
           if (!error) { allRawData = data || []; return allRawData; }
           // La fonction peut manquer sur un tenant non migré : on retombe alors
           // sur la vue, c'est-à-dire sur l'ancien comportement, plutôt que sur
@@ -451,7 +480,7 @@ OD.define('performances', {
         // pour six lignes, contre 244 ms maintenant. Le repli sur la vue reste
         // en place pour un tenant qui n'a pas encore la fonction.
         if (IS_TC) {
-          const { data, error } = await sb.rpc('perf_lire', { p_deb: d, p_fin: f });
+          const { data, error } = await lireTout(() => sb.rpc('perf_lire', { p_deb: d, p_fin: f }));
           if (!error) {
             allRawData = (perimSites.length && Array.isArray(data))
               ? data.filter(r => perimSites.indexOf(Number(r.id_site)) >= 0)
@@ -460,9 +489,11 @@ OD.define('performances', {
           }
           console.warn('[perf] perf_lire indisponible, repli sur la vue', error);
         }
-        let q = sb.from(PERF_VIEW).select('*').gte('date_mois', d).lte('date_mois', f);
-        if (perimSites.length) q = q.in('id_site', perimSites);
-        const { data, error } = await q;
+        const { data, error } = await lireTout(() => {
+          let q = sb.from(PERF_VIEW).select('*').gte('date_mois', d).lte('date_mois', f);
+          if (perimSites.length) q = q.in('id_site', perimSites);
+          return q;
+        });
         if (error) { console.error('[perf] ' + PERF_VIEW, error); return allRawData; }
         allRawData = data || [];
         return allRawData;
