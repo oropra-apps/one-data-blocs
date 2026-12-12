@@ -1,5 +1,8 @@
 // ============================================================================
 //  PERFORMANCES ÉQUIPE — module One Data (OD.define)  v1
+//  v75 (12/12/2026) : Reporting › Commandes et livraisons VN — chargement en UN appel
+//    cg_vn_suivi par année civile (plage de mois) au lieu d'un appel par mois : un
+//    trimestre passe de 3 appels à 1, une année de 12 à 1 (~1 s). Chiffres identiques.
 //  v74 (12/12/2026) : CHOIX DU PÉRIMÈTRE EN HAUT DE PAGE (Ventes). Une barre
 //    « Périmètre » sous les filtres — Marque › Affaire › Concession › Vendeur, listes en
 //    cascade — remplace le bandeau de sélection ; elle reste accrochée en haut de
@@ -4273,7 +4276,12 @@ OD.define('performances', {
     async function chargerVn(t) {
       const [a, m] = moisVn();
       try {
-        const res = await parMois(moisDe(V.du, V.au), ([aa, mm]) => sb.rpc('cg_vn_suivi', { p_annee: aa, p_mois: mm }));
+        // v75 : un appel par ANNÉE civile (p_mois → p_mois_fin) au lieu d'un par mois :
+        // la fonction rend directement les cumuls de la plage (vérifié identique au cumul
+        // mois par mois) ; une année = 1 appel (~1 s) au lieu de 12 appels concurrents.
+        const parAn = new Map();
+        moisDe(V.du, V.au).forEach(([aa, mm]) => { const x = parAn.get(aa); if (x) x[1] = mm; else parAn.set(aa, [mm, mm]); });
+        const res = await Promise.all([...parAn].map(([aa, [m1, m2]]) => sb.rpc('cg_vn_suivi', { p_annee: aa, p_mois: m1, p_mois_fin: m2 })));
         if (t !== jeton) return;
         const ko = res.find(r => r.error); if (ko) throw ko.error;
         dataVn = fusionVn(res.map(r => r.data || {})); chargeVn = true; erreurVn = null;
