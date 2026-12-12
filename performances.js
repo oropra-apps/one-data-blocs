@@ -1,5 +1,16 @@
 // ============================================================================
 //  PERFORMANCES ÉQUIPE — module One Data (OD.define)  v1
+//  v72 (12/12/2026) : VITESSE et ERGONOMIE DE LA PÉRIODE.
+//    • Chiffres : perf_lire_tout() rend toute la période en UN appel (jsonb), au lieu
+//      de relancer le calcul pour chaque page de 1 000 lignes (repli : lireTout).
+//      Côté base, bdc_attributs_tc(date,date) ROWS 20000 : 6,8 s → ~1 s sur un an.
+//    • Exports Excel générés DANS LE NAVIGATEUR (ExcelJS chargé une fois, même mise en
+//      forme que export-xslx) et téléchargés directement : plus d'aller-retour serveur
+//      ni d'onglet ouvert. export-xslx reste le repli si la bibliothèque ne charge pas.
+//    • Sélecteur de période (toutes les vues qui l'utilisent) : un 2e clic sur le seul
+//      trimestre choisi le désélectionne (retour à « Toute l'année ») ; « Toute
+//      l'année » n'allume plus aussi T1-T4 ; un clic sur « Toute l'année » déjà active
+//      revient au mois en cours ; recalcul 0,35 s après le dernier clic (au lieu de 0,6 s).
 //  v71 (11/12/2026) : CORRECTIF chiffres tronqués — l'API Supabase rend au plus 1 000
 //    lignes par appel ; sur une année entière, perf_lire en rend ~1 950 (vendeur × site ×
 //    mois × VN/VO). La page n'en recevait donc qu'une partie, différente d'un chargement
@@ -480,7 +491,12 @@ OD.define('performances', {
         // pour six lignes, contre 244 ms maintenant. Le repli sur la vue reste
         // en place pour un tenant qui n'a pas encore la fonction.
         if (IS_TC) {
-          const { data, error } = await lireTout(() => sb.rpc('perf_lire', { p_deb: d, p_fin: f }));
+          // v72 : un seul appel (jsonb), puis repli paginé si la fonction manque.
+          let { data, error } = await sb.rpc('perf_lire_tout', { p_deb: d, p_fin: f });
+          if (error || !Array.isArray(data)) {
+            if (error) console.warn('[perf] perf_lire_tout indisponible, repli paginé', error);
+            ({ data, error } = await lireTout(() => sb.rpc('perf_lire', { p_deb: d, p_fin: f })));
+          }
           if (!error) {
             allRawData = (perimSites.length && Array.isArray(data))
               ? data.filter(r => perimSites.indexOf(Number(r.id_site)) >= 0)
@@ -1424,6 +1440,80 @@ OD.define('performances', {
     return h;
   }
 
+  // --- v72 : EXCEL GÉNÉRÉ DANS LE NAVIGATEUR ---------------------------------------
+  // Même rendu que l'edge function export-xslx (en-tête bleu One Data, filtre,
+  // largeurs ajustées, dates ISO en dates Excel) mais sans aller-retour serveur :
+  // ExcelJS est chargé une fois depuis jsDelivr, le fichier est téléchargé
+  // directement. Si la bibliothèque ne charge pas, on retombe sur export-xslx.
+  const XLSX_DATE_KEYS = new Set(['D_1MEC', 'D_ACHAT']);
+  let __excelJs = null;
+  function chargerExcelJs() {
+    if (__excelJs) return __excelJs;
+    const w = doc.defaultView || window;
+    if (w.ExcelJS) return (__excelJs = Promise.resolve(w.ExcelJS));
+    __excelJs = new Promise((ok, ko) => {
+      const sc = doc.createElement('script');
+      sc.src = 'https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js';
+      sc.async = true;
+      sc.onload = () => (w.ExcelJS ? ok(w.ExcelJS) : ko(new Error('ExcelJS absent')));
+      sc.onerror = () => ko(new Error('ExcelJS non chargé'));
+      (doc.head || doc.documentElement).appendChild(sc);
+    }).catch(e => { __excelJs = null; throw e; });
+    return __excelJs;
+  }
+  async function xlsxLocal(rows, fileName, sheetName) {
+    const ExcelJS = await chargerExcelJs();
+    const cols = Object.keys(rows[0] || {}).filter(k => k !== 'full_count');
+    const wb = new ExcelJS.Workbook(); wb.creator = 'One Data'; wb.created = new Date();
+    const ws = wb.addWorksheet(String(sheetName || 'Export').slice(0, 31));
+    ws.columns = cols.map(k => ({ header: k, key: k }));
+    const bleu = 'FF2A5EA9', hr = ws.getRow(1); hr.height = 22;
+    hr.eachCell({ includeEmpty: true }, c => {
+      c.font = { bold: true, color: { argb: 'FFFFFFFF' } };
+      c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: bleu } };
+      c.alignment = { vertical: 'middle', horizontal: 'center', wrapText: false };
+      const b = { style: 'thin', color: { argb: bleu } }; c.border = { top: b, left: b, bottom: b, right: b };
+    });
+    ws.autoFilter = { from: { row: 1, column: 1 }, to: { row: 1, column: cols.length || 1 } };
+    const larg = cols.map(k => Math.max(10, String(k).length + 6));
+    for (const r of rows) {
+      const o = {};
+      cols.forEach((k, i) => {
+        let v = r[k];
+        if (XLSX_DATE_KEYS.has(k) && typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v)) { const [y, m, d] = v.split('-').map(Number); v = new Date(Date.UTC(y, m - 1, d)); }
+        else if (v != null && typeof v === 'object' && !(v instanceof Date)) { try { v = JSON.stringify(v); } catch (x) { v = String(v); } }
+        o[k] = v == null ? null : v;
+        const t = v instanceof Date ? 10 : (v == null ? 0 : String(v).length);
+        if (t + 2 > larg[i]) larg[i] = t + 2;
+      });
+      ws.addRow(o);
+    }
+    cols.forEach((k, i) => { const c = ws.getColumn(i + 1); c.width = Math.min(larg[i], 120); if (XLSX_DATE_KEYS.has(k)) c.numFmt = 'yyyy-mm-dd'; });
+    const buf = await wb.xlsx.writeBuffer();
+    const w = doc.defaultView || window;
+    const url = w.URL.createObjectURL(new w.Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
+    const a = doc.createElement('a'); a.href = url; a.download = String(fileName || 'export.xlsx').replace(/[\\/]/g, '-');
+    doc.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => w.URL.revokeObjectURL(url), 30000);
+  }
+  async function xlsxServeur(rows, fileName, sheetName) {
+    if (!SUPABASE_KEY) SUPABASE_KEY = getSupabaseKey();
+    const jwt = await getUserJwt();
+    const res = await fetch(SUPABASE_URL + '/functions/v1/export-xslx', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'apikey': SUPABASE_KEY, 'Authorization': 'Bearer ' + (jwt || SUPABASE_KEY) },
+      body: JSON.stringify({ rows, fileName, sheetName: String(sheetName || 'Export').slice(0, 31), expiresIn: 300 })
+    });
+    const j = await res.json();
+    if (!res.ok || !j.url) throw new Error(j.error || ('HTTP ' + res.status));
+    const a = doc.createElement('a'); a.href = j.url; a.target = '_blank'; a.rel = 'noopener';
+    doc.body.appendChild(a); a.click(); a.remove();
+  }
+  async function telechargerXlsx(rows, fileName, sheetName) {
+    try { await xlsxLocal(rows, fileName, sheetName); }
+    catch (e) { console.warn('[perf] Excel local impossible, repli serveur', e); await xlsxServeur(rows, fileName, sheetName); }
+  }
+
   // --- EXPORT EXCEL (edge function export-xlsx-to-url) ----------------------------
   function exportRows() {
     const rows = rowsForSelection();
@@ -1473,32 +1563,11 @@ OD.define('performances', {
     if (!rows.length) return;
     btn.disabled = true; btn.classList.add('is-busy'); btn.classList.remove('is-err');
     try {
-      if (!SUPABASE_KEY) SUPABASE_KEY = getSupabaseKey();
-      // getUserJwt est asynchrone : sans await, l'en-tête valait
-      // « Bearer [object Promise] » et la passerelle renvoyait 401.
-      const jwt = await getUserJwt();
       const deb = String(getPeriode('deb') || '').slice(0, 10);
       const fin = String(getPeriode('fin') || '').slice(0, 10);
       const scope = (state.selection.level === 'all' ? 'perimetre' : state.selection.label)
         .normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-zA-Z0-9]+/g, '_').slice(0, 40);
-      const res = await fetch(SUPABASE_URL + '/functions/v1/export-xslx', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'apikey': SUPABASE_KEY,
-          'Authorization': 'Bearer ' + (jwt || SUPABASE_KEY)
-        },
-        body: JSON.stringify({
-          rows,
-          fileName: 'performances_' + scope + '_' + deb + '_' + fin + '.xlsx',
-          sheetName: 'Performances',
-          expiresIn: 300
-        })
-      });
-      const j = await res.json();
-      if (!res.ok || !j.url) throw new Error(j.error || ('HTTP ' + res.status));
-      const a = doc.createElement('a'); a.href = j.url; a.target = '_blank'; a.rel = 'noopener';
-      doc.body.appendChild(a); a.click(); a.remove();
+      await telechargerXlsx(rows, 'performances_' + scope + '_' + deb + '_' + fin + '.xlsx', 'Performances');
     } catch (e) {
       console.error('[perf] export xlsx', e);
       btn.classList.remove('is-busy'); btn.classList.add('is-err');
@@ -2683,9 +2752,9 @@ OD.define('performances', {
     function barre(du, au, pre, dateHtml) {
       const an = anDe(du), t = trims(du, au), k = actif(du, au), cur = new Date().getFullYear();
       let ans = ''; for (let y = cur; y >= 2023; y--) ans += '<option value="' + y + '"' + (y === an ? ' selected' : '') + '>' + y + '</option>';
-      const b = q => { const c = 'T' + q, on = t && q >= t[0] && q <= t[1];
+      const b = q => { const c = 'T' + q, on = k !== 'A' && !!t && q >= t[0] && q <= t[1];
         return '<button type="button" class="' + (on ? 'on' : '') + '" data-' + pre + '-odp="' + c + '"' + (debTrim(an, q) > auj() ? ' disabled' : '')
-          + ' aria-pressed="' + (on ? 'true' : 'false') + '" title="' + TITRES[c] + ' ' + an + ' — cliquez un trimestre voisin pour l\'ajouter">' + c + '</button>'; };
+          + ' aria-pressed="' + (on ? 'true' : 'false') + '" title="' + TITRES[c] + ' ' + an + ' — clic : choisir / retirer ; un trimestre voisin s\'ajoute">' + c + '</button>'; };
       return '<span class="odp">'
         + '<select class="odp-an" data-' + pre + '-odp-an aria-label="Année">' + ans + '</select>'
         + '<span class="odp-seg">' + [1, 2, 3, 4].map(b).join('') + '</span>'
@@ -2705,7 +2774,7 @@ OD.define('performances', {
         const t = trims(du, au), k = actif(du, au);
         host.querySelectorAll('[data-' + pre + '-odp]').forEach(btn => {
           const c = btn.getAttribute('data-' + pre + '-odp');
-          const on = c === 'A' ? k === 'A' : !!(t && Number(c.slice(1)) >= t[0] && Number(c.slice(1)) <= t[1]);
+          const on = c === 'A' ? k === 'A' : (k !== 'A' && !!(t && Number(c.slice(1)) >= t[0] && Number(c.slice(1)) <= t[1]));
           btn.classList.toggle('on', on); btn.setAttribute('aria-pressed', on ? 'true' : 'false');
         });
         const lab = host.querySelector('.odp .od-range, .odp .pf-range, .odp .odp-lib');
@@ -2732,16 +2801,24 @@ OD.define('performances', {
             return;
           }
           appliquer(p[0], p[1]);
-        }, 600);
+        }, 350);
       }
       host.querySelectorAll('[data-' + pre + '-odp]').forEach(x => x.addEventListener('click', () => {
         const code = x.getAttribute('data-' + pre + '-odp'), [du, au] = cur(), an = anDe(du);
-        if (code === 'A') { const A = bornes('A', an); planifier(A[0], A[1]); return; }
+        // v72 : tout bouton allumé se rééteint au 2e clic.
+        const moisCourant = () => { const n = new Date(); const d0 = new Date(n.getFullYear(), n.getMonth(), 1, 12); return [ymd(d0), auj()]; };
+        if (code === 'A') {
+          if (actif(du, au) === 'A') { const M = moisCourant(); planifier(M[0], M[1]); return; }
+          const A = bornes('A', an); planifier(A[0], A[1]); return;
+        }
         const k = Number(code.slice(1)), t = actif(du, au) === 'A' ? null : trims(du, au);
         let a = k, b = k;
         if (t) {
           [a, b] = t;
-          if (k >= a && k <= b) { if (a === b) { a = b = k; } else if (k === a) a = a + 1; else if (k === b) b = b - 1; else { a = b = k; } }
+          if (k >= a && k <= b) {
+            if (a === b) { const A = bornes('A', an); planifier(A[0], A[1]); return; } // seul trimestre choisi : désélection
+            else if (k === a) a = a + 1; else if (k === b) b = b - 1; else { a = b = k; }
+          }
           else if (k === a - 1) a = k;
           else if (k === b + 1) b = k;
           else { a = b = k; }
@@ -3427,17 +3504,7 @@ OD.define('performances', {
       const [d0, f0] = periodeP();
       btn.disabled = true;
       try {
-        if (!SUPABASE_KEY) SUPABASE_KEY = getSupabaseKey();
-        const jwt = await getUserJwt();
-        const res = await fetch(SUPABASE_URL + '/functions/v1/export-xslx', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', 'apikey': SUPABASE_KEY, 'Authorization': 'Bearer ' + (jwt || SUPABASE_KEY) },
-          body: JSON.stringify({ rows, fileName: 'respect_des_process_' + (P.univers || 'VN_VO') + '_' + d0 + '_' + f0 + '.xlsx', sheetName: 'Process', expiresIn: 300 })
-        });
-        const j = await res.json();
-        if (!res.ok || !j.url) throw new Error(j.error || ('HTTP ' + res.status));
-        const a = doc.createElement('a'); a.href = j.url; a.target = '_blank'; a.rel = 'noopener';
-        doc.body.appendChild(a); a.click(); a.remove();
+        await telechargerXlsx(rows, 'respect_des_process_' + (P.univers || 'VN_VO') + '_' + d0 + '_' + f0 + '.xlsx', 'Process');
       } catch (x) { console.error('[perf] export process', x); }
       btn.disabled = false;
     }
@@ -5275,17 +5342,7 @@ OD.define('performances', {
       if (!rows.length) { toast = 'Rien à exporter avec ces filtres.'; rendre(); setTimeout(() => { toast = ''; rendre(); }, 4000); return; }
       btn.disabled = true; const lib = btn.textContent; btn.textContent = '⇩ Export…';
       try {
-        if (!SUPABASE_KEY) SUPABASE_KEY = getSupabaseKey();
-        const jwt = await getUserJwt();
-        const res = await fetch(SUPABASE_URL + '/functions/v1/export-xslx', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', 'apikey': SUPABASE_KEY, 'Authorization': 'Bearer ' + (jwt || SUPABASE_KEY) },
-          body: JSON.stringify({ rows, fileName: nom, sheetName: String(feuille || 'Export').slice(0, 31), expiresIn: 300 })
-        });
-        const j = await res.json();
-        if (!res.ok || !j.url) throw new Error(j.error || ('HTTP ' + res.status));
-        const a = doc.createElement('a'); a.href = j.url; a.target = '_blank'; a.rel = 'noopener';
-        doc.body.appendChild(a); a.click(); a.remove();
+        await telechargerXlsx(rows, nom, feuille || 'Export');
       } catch (x) {
         console.error('[perf] export contrôle', x);
         toast = 'L\'export Excel a échoué : ' + e((x && x.message) || x);
