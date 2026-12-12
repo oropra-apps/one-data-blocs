@@ -1,5 +1,10 @@
 // ============================================================================
 //  PERFORMANCES ÉQUIPE — module One Data (OD.define)  v1
+//  v77 (12/12/2026) : Reporting › Stock et portefeuille Toyota-Lexus — la liste de toutes
+//    les commandes devient paginée (25, 50, 100 ou 200 lignes par page), avec une
+//    recherche libre (n° de commande, client, VIN, modèle, vendeur) et un filtre sur
+//    chaque colonne (concession, client, véhicule, étape, hub, âge, site, vendeur, DBS,
+//    écarts) ; « Effacer les filtres » ; l'export Excel reprend la liste filtrée.
 //  v76 (12/12/2026) : REPORTING « Stock et portefeuille Toyota-Lexus » (rapport
 //    stock_cstr, univers VN). Lit stock_constructeur() : les commandes du portail Toyota
 //    France (Toyota et Lexus, relu toutes les heures) rapprochées de DBS et de BACS.
@@ -3771,12 +3776,15 @@ OD.define('performances', {
   //  par concession, vieillissement du stock facturé, arrivages au hub,
   //  commandes bloquées, flottes, écarts DMS / BACS, entrées et sorties.
   //  Chaque nombre cliquable filtre la liste détaillée en bas de page.
+  //  v77 : liste détaillée paginée (25 à 200 lignes), recherche libre et filtres par
+  //  colonne ; l'export Excel suit les filtres.
   // ==========================================================================
   function montageStock(host) {
     const S = window.__OD_PERF_STOCK__ = window.__OD_PERF_STOCK__ || {
-      marque: '', ce: '', dest: '', f: null, flib: '', page: 100, tri: 'age', sens: -1
+      marque: '', ce: '', dest: '', f: null, flib: '', pg: 0, taille: 50, cf: {}, tri: 'age', sens: -1
     };
-    let data = null, err = null, enCours = false, jeton = 0;
+    if (!S.cf) S.cf = {}; if (!S.taille) S.taille = 50; if (S.pg == null) S.pg = 0;
+    let data = null, err = null, enCours = false, jeton = 0, tSaisie = null;
     const e = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
     const nf = n => Number(n || 0).toLocaleString('fr-FR');
     const dFr = d => d ? String(d).slice(8, 10) + '/' + String(d).slice(5, 7) + '/' + String(d).slice(0, 4) : '';
@@ -3833,6 +3841,39 @@ OD.define('performances', {
     function lundi(iso) { const d = new Date(iso + 'T12:00:00'); const j = (d.getDay() + 6) % 7; d.setDate(d.getDate() - j); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
     const semaine = iso => lundi(iso);
     const lien = (n, f, lib, cls) => n ? '<button type="button" class="st-n' + (cls ? ' ' + cls : '') + '" data-st-f=\'' + e(JSON.stringify(f)) + '\' data-st-flib="' + e(lib) + '">' + nf(n) + '</button>' : '<span class="st-0">–</span>';
+
+    // Sélection venue d'un clic sur un nombre (S.f), puis filtres de colonnes (S.cf).
+    const selection = l => S.f && S.f.ecart ? (l.codes || []).length && (!S.f.ce || l.ce === S.f.ce) : filtre(l);
+    function filtreColonnes(l) {
+      const c = S.cf;
+      if (c.q) {
+        const q = c.q.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
+        const t = [l.cde, l.client, l.vin, l.modele, l.version, nomVendeur(l.id_vendeur)].join(' ').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
+        if (!q.split(/\s+/).filter(Boolean).every(m => t.indexOf(m) >= 0)) return false;
+      }
+      if (c.client && (l.client || '').toLowerCase().indexOf(c.client.toLowerCase()) < 0) return false;
+      if (c.ce && l.ce !== c.ce) return false;
+      if (c.modele && (l.modele || '') !== c.modele) return false;
+      if (c.etape && l.etape !== c.etape) return false;
+      if (c.hub && (!l.hub ? 'sans' : l.hub < aujourdHui() ? 'passe' : 'avenir') !== c.hub) return false;
+      if (c.age && !(l.etape === 'stock' && l.age != null && String(tranche(l.age)) === c.age)) return false;
+      if (c.site && String(l.id_site) !== c.site) return false;
+      if (c.vendeur && String(l.id_vendeur) !== c.vendeur) return false;
+      if (c.dms && (l.dms || 'absent') !== c.dms) return false;
+      if (c.ecart === 'aucun' && (l.codes || []).length) return false;
+      if (c.ecart && c.ecart !== 'aucun' && !(l.codes || []).includes(c.ecart)) return false;
+      return true;
+    }
+    function pagination(total, nbPages) {
+      if (!total) return '';
+      const p = S.pg, d = p * S.taille + 1, f = Math.min(total, (p + 1) * S.taille);
+      const nums = [];
+      for (let i = 0; i < nbPages; i++) if (i === 0 || i === nbPages - 1 || Math.abs(i - p) <= 2) nums.push(i); else if (nums[nums.length - 1] !== -1) nums.push(-1);
+      const b = (i, lib, dis, on) => '<button type="button" class="st-pg' + (on ? ' on' : '') + '"' + (dis ? ' disabled' : ' data-st-pg="' + i + '"') + '>' + lib + '</button>';
+      return '<div class="st-pag"><span class="st-pag-i">' + nf(d) + '–' + nf(f) + ' sur ' + nf(total) + '</span>'
+        + (nbPages > 1 ? '<div class="st-pag-b">' + b(p - 1, '‹', p === 0) + nums.map(i => i < 0 ? '<span class="st-pag-e">…</span>' : b(i, i + 1, false, i === p)).join('') + b(p + 1, '›', p >= nbPages - 1) + '</div>' : '')
+        + '<label class="st-pag-t">Lignes par page <select data-st-taille>' + [25, 50, 100, 200].map(n => '<option' + (S.taille === n ? ' selected' : '') + '>' + n + '</option>').join('') + '</select></label></div>';
+    }
 
     function rendre() {
       if (!host) return;
@@ -3951,34 +3992,68 @@ OD.define('performances', {
         + (debut && debut >= il7 ? '<p class="st-note">Le suivi a commencé le ' + dFr(debut) + ' : les mouvements se lisent à partir du lendemain.</p>' : '')
         + '</section>';
 
-      // ---- Liste détaillée
-      const F = L.filter(l => S.f && S.f.ecart ? (l.codes || []).length && (!S.f.ce || l.ce === S.f.ce) : filtre(l));
+      // ---- Liste détaillée : recherche, filtres par colonne, tri, pagination
+      const F0 = L.filter(selection);
+      const F = F0.filter(filtreColonnes);
       const cle = {
         age: l => l.age == null ? -1 : l.age, cde: l => l.cde, conc: l => l.conc || '', client: l => (l.client || '').toLowerCase(),
-        modele: l => (l.modele || '') + (l.version || ''), etape: l => ETAPES.findIndex(x => x[0] === l.etape), hub: l => l.hub || '', site: l => nomSite(l.id_site), vendeur: l => nomVendeur(l.id_vendeur)
+        modele: l => (l.modele || '') + (l.version || ''), etape: l => ETAPES.findIndex(x => x[0] === l.etape), hub: l => l.hub || '',
+        site: l => nomSite(l.id_site), vendeur: l => nomVendeur(l.id_vendeur), dms: l => l.dms || '', ecarts: l => (l.codes || []).length
       }[S.tri] || (l => l.age);
       F.sort((a, b) => { const x = cle(a), y = cle(b); return (x < y ? -1 : x > y ? 1 : 0) * S.sens; });
+      const nbPages = Math.max(1, Math.ceil(F.length / S.taille));
+      if (S.pg >= nbPages) S.pg = nbPages - 1;
+      const debutP = S.pg * S.taille, page = F.slice(debutP, debutP + S.taille);
       const th = (k, l) => '<th class="tri' + (S.tri === k ? ' on' : '') + '" data-st-tri="' + k + '">' + l + (S.tri === k ? (S.sens > 0 ? ' ▲' : ' ▼') : '') + '</th>';
-      h += '<section class="st-card"><header class="st-lh"><div><h3>' + (S.f ? e(S.flib || 'Sélection') : 'Toutes les commandes') + ' <small>' + nf(F.length) + '</small></h3>'
-        + (S.f ? '<button type="button" class="st-raz" data-st-raz>× Toutes les commandes</button>' : '<p>Cliquez un nombre ci-dessus pour filtrer cette liste.</p>') + '</div>'
-        + '<button type="button" class="st-btn" data-st-xls title="Les commandes de cette liste, avec leurs rapprochements DBS et BACS">⇩ Excel · commandes</button></header>'
+      // Listes de choix : valeurs présentes dans la sélection, avec leur nombre.
+      const choix = (cleF, val, lib, tri) => {
+        const m = new Map();
+        F0.forEach(l => { const v = val(l); if (v == null || v === '') return; const k = String(v); m.set(k, { n: ((m.get(k) || {}).n || 0) + 1, lib: lib ? lib(l) : k }); });
+        let o = [...m.entries()];
+        o.sort(tri || ((x, y) => x[1].lib.localeCompare(y[1].lib, 'fr')));
+        const cur = S.cf[cleF] || '';
+        return '<select class="st-cf' + (cur ? ' on' : '') + '" data-st-cf="' + cleF + '"><option value="">Tous</option>'
+          + o.map(([k, x]) => '<option value="' + e(k) + '"' + (cur === k ? ' selected' : '') + '>' + e(x.lib) + ' (' + x.n + ')</option>').join('') + '</select>';
+      };
+      const saisie = (cleF, ph) => '<input type="search" class="st-cf' + (S.cf[cleF] ? ' on' : '') + '" data-st-cft="' + cleF + '" placeholder="' + ph + '" value="' + e(S.cf[cleF] || '') + '">';
+      const ordreEtape = (x, y) => ETAPES.findIndex(z => z[0] === x[0]) - ETAPES.findIndex(z => z[0] === y[0]);
+      const nbFiltres = Object.values(S.cf).filter(Boolean).length;
+      h += '<section class="st-card"><header class="st-lh"><div><h3>' + (S.f ? e(S.flib || 'Sélection') : 'Toutes les commandes') + ' <small>' + nf(F.length) + (F.length !== F0.length ? ' sur ' + nf(F0.length) : '') + '</small></h3>'
+        + (S.f ? '<button type="button" class="st-raz" data-st-raz>× Toutes les commandes</button>' : '<p>Cliquez un nombre ci-dessus, ou filtrez les colonnes.</p>') + '</div>'
+        + '<div class="st-lh-d"><input type="search" class="st-q" data-st-cft="q" placeholder="Rechercher : n° de commande, client, VIN…" value="' + e(S.cf.q || '') + '">'
+        + (nbFiltres ? '<button type="button" class="st-raz" data-st-razcf>× Effacer les filtres (' + nbFiltres + ')</button>' : '')
+        + '<button type="button" class="st-btn" data-st-xls title="Les commandes de cette liste (filtres compris), avec leurs rapprochements DBS et BACS">⇩ Excel · commandes</button></div></header>'
         + '<div class="st-tw"><table class="st-t"><thead><tr>' + th('cde', 'Commande') + th('conc', 'Concession') + th('client', 'Client constructeur') + th('modele', 'Véhicule') + th('etape', 'Étape') + th('hub', 'Hub') + th('age', 'Âge stock')
-        + th('site', 'Site') + th('vendeur', 'Vendeur BACS') + '<th>DBS</th><th>Écarts</th></tr></thead><tbody>'
-        + F.slice(0, S.page).map(l => '<tr><td><b>' + e(l.cde) + '</b>' + (l.bloque ? ' <span class="st-pill r" title="' + e(l.raison || '') + '">bloquée</span>' : '') + '</td>'
+        + th('site', 'Site') + th('vendeur', 'Vendeur BACS') + th('dms', 'DBS') + th('ecarts', 'Écarts') + '</tr>'
+        + '<tr class="st-fl"><th></th>'
+        + '<th>' + choix('ce', l => l.ce, l => l.conc) + '</th>'
+        + '<th>' + saisie('client', 'Client…') + '</th>'
+        + '<th>' + choix('modele', l => l.modele) + '</th>'
+        + '<th>' + choix('etape', l => l.etape, l => LIB_ETAPE[l.etape] || l.etape, ordreEtape) + '</th>'
+        + '<th>' + choix('hub', l => !l.hub ? 'sans' : l.hub < aujourdHui() ? 'passe' : 'avenir', l => !l.hub ? 'Sans date' : l.hub < aujourdHui() ? 'Date passée' : 'À venir') + '</th>'
+        + '<th>' + choix('age', l => l.etape === 'stock' && l.age != null ? String(tranche(l.age)) : null, l => AGES[tranche(l.age)][2], (x, y) => Number(x[0]) - Number(y[0])) + '</th>'
+        + '<th>' + choix('site', l => l.id_site, l => nomSite(l.id_site) || ('site ' + l.id_site)) + '</th>'
+        + '<th>' + choix('vendeur', l => l.id_vendeur, l => nomVendeur(l.id_vendeur) || ('vendeur ' + l.id_vendeur)) + '</th>'
+        + '<th>' + choix('dms', l => l.dms || 'absent', l => l.dms || 'Inconnue de DBS') + '</th>'
+        + '<th><select class="st-cf' + (S.cf.ecart ? ' on' : '') + '" data-st-cf="ecart"><option value="">Tous</option><option value="aucun"' + (S.cf.ecart === 'aucun' ? ' selected' : '') + '>Sans écart</option>'
+        + Object.entries(CODES).map(([k, [t]]) => { const c = F0.filter(l => (l.codes || []).includes(k)).length; return c ? '<option value="' + k + '"' + (S.cf.ecart === k ? ' selected' : '') + '>' + e(t) + ' (' + c + ')</option>' : ''; }).join('')
+        + '</select></th></tr></thead><tbody>'
+        + (page.length ? page.map(l => '<tr><td><b>' + e(l.cde) + '</b>' + (l.bloque ? ' <span class="st-pill r" title="' + e(l.raison || '') + '">bloquée</span>' : '') + '</td>'
           + '<td>' + e(l.conc) + '</td><td>' + e(l.client || '') + (l.dest === 'libre' ? ' <span class="st-pill o">libre</span>' : '') + '</td>'
           + '<td>' + e([l.modele, l.version, l.moto].filter(Boolean).join(' · ')) + (l.coul ? '<small> ' + e(l.coul) + '</small>' : '') + '</td>'
           + '<td>' + e(l.marque === 'LEXUS' && l.cat ? l.cat : LIB_ETAPE[l.etape] || l.etape) + '</td><td>' + dFr(l.hub) + '</td>'
           + '<td class="n">' + (l.age == null ? '' : l.age + ' j') + '</td><td>' + e(nomSite(l.id_site)) + '</td><td>' + e(nomVendeur(l.id_vendeur)) + '</td>'
           + '<td>' + e(l.dms || '') + '</td><td>' + (l.codes || []).map(c => '<span class="st-pill" title="' + e((CODES[c] || [])[1] || '') + '">' + e((CODES[c] || [c])[0]) + '</span>').join(' ') + '</td></tr>').join('')
+          : '<tr><td colspan="11" class="st-vide">Aucune commande ne correspond à ces filtres.</td></tr>')
         + '</tbody></table></div>'
-        + (F.length > S.page ? '<div class="st-plus"><button type="button" class="st-btn2" data-st-plus>Afficher ' + Math.min(200, F.length - S.page) + ' de plus (' + nf(F.length - S.page) + ' restantes)</button></div>' : '')
+        + pagination(F.length, nbPages)
         + '</section></div>';
       host.innerHTML = h;
       lier();
     }
 
     function lignesExport() {
-      const L = base().filter(l => S.f && S.f.ecart ? (l.codes || []).length && (!S.f.ce || l.ce === S.f.ce) : filtre(l));
+      const L = base().filter(selection).filter(filtreColonnes);
       return L.map(l => ({
         'N° commande': l.cde, 'Marque': l.marque, 'Code concession': l.ce, 'Concession': l.conc,
         'Client constructeur': l.client || '', 'Destination': l.dest === 'libre' ? 'Libre à la vente' : 'Client',
@@ -3995,17 +4070,32 @@ OD.define('performances', {
 
     function lier() {
       host.querySelectorAll('[data-st-relire]').forEach(b => b.addEventListener('click', charger));
-      host.querySelectorAll('[data-st-marque]').forEach(b => b.addEventListener('click', () => { S.marque = b.getAttribute('data-st-marque'); if (S.ce && !(data.concessions || []).find(c => c.code_ce === S.ce && (!S.marque || c.marque === S.marque))) S.ce = ''; S.page = 100; rendre(); }));
-      host.querySelectorAll('[data-st-dest]').forEach(b => b.addEventListener('click', () => { S.dest = b.getAttribute('data-st-dest'); S.page = 100; rendre(); }));
-      const sc = host.querySelector('[data-st-ce]'); if (sc) sc.addEventListener('change', () => { S.ce = sc.value; S.page = 100; rendre(); });
+      host.querySelectorAll('[data-st-marque]').forEach(b => b.addEventListener('click', () => { S.marque = b.getAttribute('data-st-marque'); if (S.ce && !(data.concessions || []).find(c => c.code_ce === S.ce && (!S.marque || c.marque === S.marque))) S.ce = ''; S.pg = 0; rendre(); }));
+      host.querySelectorAll('[data-st-dest]').forEach(b => b.addEventListener('click', () => { S.dest = b.getAttribute('data-st-dest'); S.pg = 0; rendre(); }));
+      const sc = host.querySelector('[data-st-ce]'); if (sc) sc.addEventListener('change', () => { S.ce = sc.value; S.pg = 0; rendre(); });
       host.querySelectorAll('[data-st-f]').forEach(b => b.addEventListener('click', () => {
         try { S.f = JSON.parse(b.getAttribute('data-st-f')); } catch (x) { S.f = null; }
-        S.flib = b.getAttribute('data-st-flib') || ''; S.page = 100; rendre();
+        S.flib = b.getAttribute('data-st-flib') || ''; S.pg = 0; rendre();
         const lst = host.querySelector('.st-lh'); if (lst && lst.scrollIntoView) lst.scrollIntoView({ behavior: 'smooth', block: 'start' });
       }));
-      const rz = host.querySelector('[data-st-raz]'); if (rz) rz.addEventListener('click', () => { S.f = null; S.flib = ''; S.page = 100; rendre(); });
+      const rz = host.querySelector('[data-st-raz]'); if (rz) rz.addEventListener('click', () => { S.f = null; S.flib = ''; S.pg = 0; rendre(); });
       host.querySelectorAll('[data-st-tri]').forEach(t => t.addEventListener('click', () => { const k = t.getAttribute('data-st-tri'); if (S.tri === k) S.sens = -S.sens; else { S.tri = k; S.sens = k === 'age' ? -1 : 1; } rendre(); }));
-      const pl = host.querySelector('[data-st-plus]'); if (pl) pl.addEventListener('click', () => { S.page += 200; rendre(); });
+      host.querySelectorAll('[data-st-pg]').forEach(b => b.addEventListener('click', () => {
+        S.pg = Number(b.getAttribute('data-st-pg')) || 0; rendre();
+        const lst = host.querySelector('.st-lh'); if (lst && lst.scrollIntoView) lst.scrollIntoView({ block: 'start' });
+      }));
+      const tl = host.querySelector('[data-st-taille]'); if (tl) tl.addEventListener('change', () => { S.taille = Number(tl.value) || 50; S.pg = 0; rendre(); });
+      host.querySelectorAll('[data-st-cf]').forEach(sl => sl.addEventListener('change', () => { S.cf[sl.getAttribute('data-st-cf')] = sl.value; S.pg = 0; rendre(); }));
+      host.querySelectorAll('[data-st-cft]').forEach(inp => inp.addEventListener('input', () => {
+        const k = inp.getAttribute('data-st-cft'); S.cf[k] = inp.value; S.pg = 0;
+        clearTimeout(tSaisie);
+        tSaisie = setTimeout(() => {
+          rendre();
+          const i2 = host.querySelector('[data-st-cft="' + k + '"]');
+          if (i2) { i2.focus(); const n = i2.value.length; try { i2.setSelectionRange(n, n); } catch (x) { } }
+        }, 250);
+      }));
+      const rc = host.querySelector('[data-st-razcf]'); if (rc) rc.addEventListener('click', () => { S.cf = {}; S.pg = 0; rendre(); });
       const bx = host.querySelector('[data-st-xls]');
       if (bx) bx.addEventListener('click', async () => {
         const rows = lignesExport();
@@ -4084,7 +4174,21 @@ OD.define('performances', {
 .st-btn{border:1px solid #1F4A85;background:#1F4A85;color:#fff;font:inherit;font-size:12px;font-weight:700;border-radius:8px;padding:7px 12px;cursor:pointer;white-space:nowrap}
 .st-btn:disabled{opacity:.6;cursor:wait}
 .st-btn2{border:1px solid #acc5e4;background:#fff;color:#2a5ea9;font:inherit;font-size:12px;font-weight:700;border-radius:8px;padding:7px 12px;cursor:pointer}
-.st-plus{text-align:center;padding-top:12px}
+.st-lh-d{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:flex-end}
+.st-q{border:1px solid #acc5e4;border-radius:8px;padding:7px 10px;font:inherit;font-size:12.5px;color:#1F4A85;width:280px;max-width:100%;background:#fff}
+.st-q:focus,.st-cf:focus{outline:2px solid #acc5e4;outline-offset:0}
+.st-t tr.st-fl th{background:#fff;padding:5px 6px;position:sticky;top:31px;text-transform:none;letter-spacing:0}
+.st-cf{width:100%;min-width:90px;border:1px solid #dbe5f2;border-radius:6px;padding:4px 6px;font:inherit;font-size:11.5px;font-weight:600;color:#4a6a8a;background:#fff}
+.st-cf.on{border-color:#2a5ea9;color:#1F4A85;background:#eef4fc}
+.st-pag{display:flex;flex-wrap:wrap;gap:10px 18px;align-items:center;justify-content:space-between;padding-top:12px}
+.st-pag-i{font-size:12px;color:#4a6a8a;font-weight:700}
+.st-pag-b{display:flex;gap:4px;align-items:center}
+.st-pg{min-width:30px;height:30px;border:1px solid #dbe5f2;background:#fff;color:#2a5ea9;font:inherit;font-size:12px;font-weight:700;border-radius:7px;cursor:pointer;padding:0 8px}
+.st-pg.on{background:#2a5ea9;border-color:#2a5ea9;color:#fff}
+.st-pg:disabled{color:#c4cfdd;cursor:default}
+.st-pag-e{color:#8b99b0;padding:0 2px}
+.st-pag-t{font-size:12px;color:#4a6a8a;font-weight:600;display:flex;gap:6px;align-items:center}
+.st-pag-t select{border:1px solid #acc5e4;border-radius:6px;padding:3px 6px;font:inherit;font-size:12px;color:#1F4A85;background:#fff}
 .st-pill{display:inline-block;font-size:10.5px;font-weight:700;border-radius:999px;padding:1px 8px;background:#eef4fc;color:#2a5ea9;margin:1px 0}
 .st-pill.o{background:#fff3dc;color:#6b4500}.st-pill.r{background:#fbeaea;color:#a03b38}
 .st-vide{padding:22px;text-align:center;color:#7a98c5;font-weight:600}
