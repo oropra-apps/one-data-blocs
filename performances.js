@@ -1,5 +1,11 @@
 // ============================================================================
 //  PERFORMANCES ÉQUIPE — module One Data (OD.define)  v1
+//  v76 (12/12/2026) : REPORTING « Stock et portefeuille Toyota-Lexus » (rapport
+//    stock_cstr, univers VN). Lit stock_constructeur() : les commandes du portail Toyota
+//    France (Toyota et Lexus, relu toutes les heures) rapprochées de DBS et de BACS.
+//    Photo par concession et par étape (non affectée, en route, au hub, en stock),
+//    vieillissement du stock facturé, arrivages au hub par semaine, écarts DBS / BACS et
+//    blocages, flottes, mouvements ; chaque nombre filtre la liste détaillée (Excel).
 //  v75 (12/12/2026) : Reporting › Commandes et livraisons VN — chargement en UN appel
 //    cg_vn_suivi par année civile (plage de mois) au lieu d'un appel par mois : un
 //    trimestre passe de 3 appels à 1, une année de 12 à 1 (~1 s). Chiffres identiques.
@@ -3757,6 +3763,338 @@ OD.define('performances', {
   //  secrétaires commerciales (alerte One Data). SQL : cg_lire, cg_notifier,
   //  cg_destinataires, cg_recalculer — propres au tenant.
   // ==========================================================================
+  // ==========================================================================
+  //  v76 (12/12/2026) — RAPPORT « STOCK ET PORTEFEUILLE TOYOTA-LEXUS »
+  //  Source : stock_constructeur() — les commandes chez Toyota France (portail
+  //  « Suivi Performance Commerciale », relu toutes les heures), rapprochées du
+  //  DMS (DWH E04) et de BACS. Une seule lecture, tout est calculé ici : photo
+  //  par concession, vieillissement du stock facturé, arrivages au hub,
+  //  commandes bloquées, flottes, écarts DMS / BACS, entrées et sorties.
+  //  Chaque nombre cliquable filtre la liste détaillée en bas de page.
+  // ==========================================================================
+  function montageStock(host) {
+    const S = window.__OD_PERF_STOCK__ = window.__OD_PERF_STOCK__ || {
+      marque: '', ce: '', dest: '', f: null, flib: '', page: 100, tri: 'age', sens: -1
+    };
+    let data = null, err = null, enCours = false, jeton = 0;
+    const e = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    const nf = n => Number(n || 0).toLocaleString('fr-FR');
+    const dFr = d => d ? String(d).slice(8, 10) + '/' + String(d).slice(5, 7) + '/' + String(d).slice(0, 4) : '';
+    const hFr = t => { if (!t) return ''; const d = new Date(t); return d.toLocaleDateString('fr-FR') + ' à ' + d.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }); };
+    const ETAPES = [
+      ['non_affecte', 'Non affectées', 'commande sans véhicule chez le constructeur', '#acc5e4'],
+      ['route', 'En route', 'en fabrication ou en transport', '#7a9cc4'],
+      ['hub', 'Au hub', 'arrivées au hub, pas encore facturées', '#2a5ea9'],
+      ['stock', 'En stock', 'facturées à la concession', '#1F4A85']
+    ];
+    const LIB_ETAPE = Object.fromEntries(ETAPES.map(x => [x[0], x[1]]));
+    const CODES = {
+      livraison_depassee: ['Livraison promise dépassée', 'Commande gagnée dans BACS dont la date de livraison souhaitée est passée.'],
+      bacs_abandon: ['Commande BACS abandonnée', 'La commande client liée est perdue ou abandonnée dans BACS : véhicule à réaffecter.'],
+      hors_dms: ['Inconnue du DMS', 'Commande constructeur sans véhicule correspondant dans DBS (n° de commande fournisseur).'],
+      dms_sorti: ['Sortie dans le DMS', 'Véhicule « Parc client » ou « Ferraillage » dans DBS mais toujours au portefeuille Toyota.']
+    };
+    const AGES = [[0, 30, '0-30 j'], [31, 60, '31-60 j'], [61, 90, '61-90 j'], [91, 180, '91-180 j'], [181, 1e9, '+ de 180 j']];
+
+    async function charger() {
+      const t = ++jeton; enCours = true; err = null; rendre();
+      try {
+        const r = await sb.rpc('stock_constructeur');
+        if (t !== jeton) return;
+        if (r.error) throw r.error;
+        data = r.data || { lignes: [] };
+      } catch (x) {
+        if (t !== jeton) return;
+        err = (x && x.message) || String(x);
+      }
+      enCours = false; rendre();
+    }
+
+    const nomSite = id => { const s = ((data && data.sites) || []).find(x => String(x.id_site) === String(id)); return s ? s.site : ''; };
+    const nomVendeur = id => { const v = ((data && data.vendeurs) || []).find(x => String(x.id_user) === String(id)); return v ? v.nom : ''; };
+    const base = () => ((data && data.lignes) || []).filter(l => !l.sorti
+      && (!S.marque || l.marque === S.marque) && (!S.ce || l.ce === S.ce) && (!S.dest || l.dest === S.dest));
+    const tranche = a => AGES.findIndex(x => a >= x[0] && a <= x[1]);
+    function filtre(l) {
+      const f = S.f; if (!f) return true;
+      if (f.etape && l.etape !== f.etape) return false;
+      if (f.ce && l.ce !== f.ce) return false;
+      if (f.dest && l.dest !== f.dest) return false;
+      if (f.tranche != null && !(l.etape === 'stock' && l.age != null && tranche(l.age) === f.tranche)) return false;
+      if (f.vieux && !(l.etape === 'stock' && l.age != null && l.age > f.vieux)) return false;
+      if (f.semaine && !(l.hub && semaine(l.hub) === f.semaine && (l.etape === 'route' || l.etape === 'hub') && l.hub >= aujourdHui())) return false;
+      if (f.bloque && !l.bloque) return false;
+      if (f.code && !(l.codes || []).includes(f.code)) return false;
+      if (f.client && (l.client || '') !== f.client) return false;
+      if (f.modele && (l.modele || '') !== f.modele) return false;
+      return true;
+    }
+    const aujourdHui = () => { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
+    function lundi(iso) { const d = new Date(iso + 'T12:00:00'); const j = (d.getDay() + 6) % 7; d.setDate(d.getDate() - j); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
+    const semaine = iso => lundi(iso);
+    const lien = (n, f, lib, cls) => n ? '<button type="button" class="st-n' + (cls ? ' ' + cls : '') + '" data-st-f=\'' + e(JSON.stringify(f)) + '\' data-st-flib="' + e(lib) + '">' + nf(n) + '</button>' : '<span class="st-0">–</span>';
+
+    function rendre() {
+      if (!host) return;
+      injecterCss();
+      if (enCours && !data) { host.innerHTML = '<div class="st-root"><div class="st-vide">Lecture du stock constructeur…</div></div>'; return; }
+      if (err && !data) { host.innerHTML = '<div class="st-root"><div class="st-vide">Le stock constructeur n’a pas pu être lu : ' + e(err) + '<br><button type="button" class="st-btn" data-st-relire>Réessayer</button></div></div>'; lier(); return; }
+      if (!data) { host.innerHTML = '<div class="st-root"></div>'; return; }
+      const L = base();
+      const conc = (data.concessions || []).filter(c => (!S.marque || c.marque === S.marque));
+      let h = '<div class="st-root">';
+
+      // ---- Filtres
+      h += '<div class="st-bar"><span class="st-lbl">Marque</span><div class="st-seg">'
+        + [['', 'Toutes'], ['TOYOTA', 'Toyota'], ['LEXUS', 'Lexus']].map(([v, l]) => '<button type="button" class="' + (S.marque === v ? 'on' : '') + '" data-st-marque="' + v + '">' + l + '</button>').join('') + '</div>'
+        + '<span class="st-lbl">Concession</span><select class="st-sel" data-st-ce><option value="">Toutes</option>'
+        + conc.map(c => '<option value="' + e(c.code_ce) + '"' + (S.ce === c.code_ce ? ' selected' : '') + '>' + e(c.libelle) + ' (' + e(c.code_ce) + ')</option>').join('') + '</select>'
+        + '<span class="st-lbl">Destination</span><div class="st-seg">'
+        + [['', 'Toutes'], ['client', 'Commandes client'], ['libre', 'Libres à la vente']].map(([v, l]) => '<button type="button" class="' + (S.dest === v ? 'on' : '') + '" data-st-dest="' + v + '">' + l + '</button>').join('') + '</div>'
+        + '<span class="st-maj">Portail Toyota relu le ' + e(hFr(data.maj_toyota)) + (data.maj_lexus ? ' · Lexus le ' + e(hFr(data.maj_lexus)) : '') + '</span></div>';
+
+      // ---- Tuiles
+      const n = k => L.filter(l => l.etape === k).length;
+      const stock = L.filter(l => l.etape === 'stock');
+      const stockLibre = stock.filter(l => l.dest === 'libre');
+      const vieux = stock.filter(l => l.age != null && l.age > 90);
+      const ages = stock.filter(l => l.age != null).map(l => l.age);
+      const ageMoy = ages.length ? Math.round(ages.reduce((a, b) => a + b, 0) / ages.length) : null;
+      const bloq = L.filter(l => l.bloque);
+      const ecarts = L.filter(l => (l.codes || []).length);
+      const tuile = (t, v, s, f, flib, cls) => '<div class="st-tile' + (cls ? ' ' + cls : '') + '"><span class="st-tile-t">' + t + '</span><span class="st-tile-v">' + (f ? lien(v, f, flib, 'gros') : nf(v)) + '</span><span class="st-tile-s">' + s + '</span></div>';
+      h += '<div class="st-tiles">'
+        + tuile('Commandes', L.length, nf(L.filter(l => l.dest === 'libre').length) + ' libres à la vente', null)
+        + ETAPES.map(x => tuile(x[1], n(x[0]), x[2], { etape: x[0] }, x[1])).join('')
+        + tuile('Stock facturé libre', stockLibre.length, ageMoy == null ? 'sans client affecté' : 'âge moyen du stock : ' + ageMoy + ' j', { etape: 'stock', dest: 'libre' }, 'Stock facturé libre à la vente', stockLibre.length ? 'warn' : '')
+        + tuile('Facturé depuis + de 90 j', vieux.length, 'frais de portage', { vieux: 90 }, 'Stock facturé depuis plus de 90 jours', vieux.length ? 'crit' : 'ok')
+        + tuile('Bloquées', bloq.length, 'chez le constructeur', { bloque: true }, 'Commandes bloquées', bloq.length ? 'warn' : 'ok')
+        + '</div>';
+
+      // ---- 1. Photo par concession
+      const parCe = {};
+      L.forEach(l => { (parCe[l.ce] = parCe[l.ce] || []).push(l); });
+      const lignesCe = conc.filter(c => parCe[c.code_ce]).map(c => ({ c, l: parCe[c.code_ce] }));
+      h += '<section class="st-card"><header><h3>Photo par concession</h3><p>Commandes en cours chez le constructeur, par étape. Les commandes « libres » n’ont pas de client affecté.</p></header>'
+        + '<div class="st-tw"><table class="st-t"><thead><tr><th>Concession</th>' + ETAPES.map(x => '<th class="n">' + x[1] + '</th>').join('')
+        + '<th class="n">dont stock libre</th><th class="n">Total</th><th class="n">Âge moyen stock</th><th class="n">+ de 90 j</th><th class="n">Bloquées</th><th class="n">Écarts</th></tr></thead><tbody>';
+      const tot = { stock_libre: 0, total: 0, vieux: 0, bloq: 0, ecarts: 0 }; ETAPES.forEach(x => tot[x[0]] = 0);
+      lignesCe.forEach(({ c, l }) => {
+        const st = l.filter(x => x.etape === 'stock'), ag = st.filter(x => x.age != null).map(x => x.age);
+        const v = { stock_libre: st.filter(x => x.dest === 'libre').length, total: l.length, vieux: st.filter(x => x.age > 90).length, bloq: l.filter(x => x.bloque).length, ecarts: l.filter(x => (x.codes || []).length).length };
+        ETAPES.forEach(x => { v[x[0]] = l.filter(y => y.etape === x[0]).length; tot[x[0]] += v[x[0]]; });
+        Object.keys(tot).forEach(k => { if (!ETAPES.find(x => x[0] === k)) tot[k] += v[k]; });
+        const lib = c.libelle;
+        h += '<tr><th><span class="st-m ' + (c.marque === 'LEXUS' ? 'lx' : 'ty') + '">' + (c.marque === 'LEXUS' ? 'LX' : 'TY') + '</span>' + e(lib) + '</th>'
+          + ETAPES.map(x => '<td class="n">' + lien(v[x[0]], { ce: c.code_ce, etape: x[0] }, lib + ' · ' + x[1]) + '</td>').join('')
+          + '<td class="n">' + lien(v.stock_libre, { ce: c.code_ce, etape: 'stock', dest: 'libre' }, lib + ' · stock libre', v.stock_libre ? 'warn' : '') + '</td>'
+          + '<td class="n b">' + lien(v.total, { ce: c.code_ce }, lib) + '</td>'
+          + '<td class="n">' + (ag.length ? Math.round(ag.reduce((a, b) => a + b, 0) / ag.length) + ' j' : '–') + '</td>'
+          + '<td class="n">' + lien(v.vieux, { ce: c.code_ce, vieux: 90 }, lib + ' · facturé depuis + de 90 j', v.vieux ? 'crit' : '') + '</td>'
+          + '<td class="n">' + lien(v.bloq, { ce: c.code_ce, bloque: true }, lib + ' · bloquées') + '</td>'
+          + '<td class="n">' + lien(v.ecarts, { ce: c.code_ce, code: null, ecart: true }, lib + ' · écarts') + '</td></tr>';
+      });
+      h += '</tbody><tfoot><tr><th>Total</th>' + ETAPES.map(x => '<td class="n">' + nf(tot[x[0]]) + '</td>').join('')
+        + '<td class="n">' + nf(tot.stock_libre) + '</td><td class="n b">' + nf(tot.total) + '</td><td class="n">' + (ageMoy == null ? '–' : ageMoy + ' j') + '</td><td class="n">' + nf(tot.vieux) + '</td><td class="n">' + nf(tot.bloq) + '</td><td class="n">' + nf(tot.ecarts) + '</td></tr></tfoot></table></div></section>';
+
+      h += '<div class="st-grid">';
+      // ---- 2. Vieillissement
+      const parT = AGES.map(() => ({ client: 0, libre: 0 }));
+      stock.forEach(l => { if (l.age == null) return; const i = tranche(l.age); if (i >= 0) parT[i][l.dest === 'libre' ? 'libre' : 'client']++; });
+      const maxT = Math.max(1, ...parT.map(x => x.client + x.libre));
+      h += '<section class="st-card"><header><h3>Vieillissement du stock facturé</h3><p>Jours depuis la facture du constructeur (Toyota : portail ; Lexus : facture fournisseur dans DBS).</p></header><div class="st-barres">'
+        + AGES.map((a, i) => { const x = parT[i], t = x.client + x.libre; return '<div class="st-br"><span class="st-br-l">' + a[2] + '</span><div class="st-br-b"><i class="c" style="width:' + (100 * x.client / maxT) + '%"></i><i class="l" style="width:' + (100 * x.libre / maxT) + '%"></i></div><span class="st-br-v">' + lien(t, { tranche: i }, 'Stock facturé ' + a[2]) + (x.libre ? '<small> dont ' + x.libre + ' libres</small>' : '') + '</span></div>'; }).join('')
+        + '</div><div class="st-leg"><span><i style="background:#2a5ea9"></i>Avec client</span><span><i style="background:#fac055"></i>Libre à la vente</span>'
+        + (stock.filter(l => l.age == null).length ? '<span>' + stock.filter(l => l.age == null).length + ' sans date de facture</span>' : '') + '</div></section>';
+
+      // ---- 3. Arrivages au hub
+      const auj = aujourdHui();
+      const arr = {};
+      L.filter(l => (l.etape === 'route' || l.etape === 'hub') && l.hub && l.hub >= auj).forEach(l => { const s = semaine(l.hub); (arr[s] = arr[s] || []).push(l); });
+      const sems = Object.keys(arr).sort().slice(0, 8);
+      const maxS = Math.max(1, ...sems.map(s => arr[s].length));
+      h += '<section class="st-card"><header><h3>Arrivages au hub</h3><p>Date d’arrivée au hub annoncée par Toyota, sur les 8 prochaines semaines' + (S.marque === 'LEXUS' ? ' (le portail Lexus ne donne pas cette date)' : ' (Toyota seulement : le portail Lexus ne la donne pas)') + '.</p></header>'
+        + (sems.length ? '<div class="st-barres">' + sems.map(s => { const l = arr[s], lb = l.filter(x => x.dest === 'libre').length; const d = new Date(s + 'T12:00:00'); const lib = 'Sem. du ' + d.toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit' });
+          const mods = {}; l.forEach(x => mods[x.modele || '?'] = (mods[x.modele || '?'] || 0) + 1);
+          const top = Object.entries(mods).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([m, c]) => e(m) + ' ' + c).join(' · ');
+          return '<div class="st-br"><span class="st-br-l">' + lib + '</span><div class="st-br-b"><i class="c" style="width:' + (100 * (l.length - lb) / maxS) + '%"></i><i class="l" style="width:' + (100 * lb / maxS) + '%"></i></div><span class="st-br-v">' + lien(l.length, { semaine: s }, 'Arrivages ' + lib) + '<small> ' + top + '</small></span></div>'; }).join('') + '</div>'
+          + '<div class="st-leg"><span><i style="background:#2a5ea9"></i>Avec client</span><span><i style="background:#fac055"></i>Libre à la vente</span></div>'
+          : '<div class="st-vide">Aucun arrivage daté sur la sélection.</div>')
+        + '</section>';
+      h += '</div><div class="st-grid">';
+
+      // ---- 4. Écarts DMS / BACS
+      h += '<section class="st-card"><header><h3>Écarts avec DBS et BACS</h3><p>Commandes constructeur rapprochées du DMS (n° de commande fournisseur) et de BACS (n° de commande constructeur).</p></header><div class="st-codes">'
+        + Object.entries(CODES).map(([k, [t, d]]) => { const c = L.filter(l => (l.codes || []).includes(k)).length; return '<div class="st-code"><div><b>' + t + '</b><small>' + d + '</small></div><span>' + lien(c, { code: k }, t, c ? 'warn' : '') + '</span></div>'; }).join('')
+        + '<div class="st-code"><div><b>Bloquées chez le constructeur</b><small>' + (() => { const r = {}; bloq.forEach(l => { const k = l.raison || 'sans motif'; r[k] = (r[k] || 0) + 1; }); return Object.entries(r).sort((a, b) => b[1] - a[1]).map(([k, v]) => e(k) + ' : ' + v).join(' · ') || 'aucune'; })() + '</small></div><span>' + lien(bloq.length, { bloque: true }, 'Commandes bloquées', bloq.length ? 'warn' : '') + '</span></div>'
+        + '</div></section>';
+
+      // ---- 5. Flottes et grands comptes
+      const cl = {};
+      L.forEach(l => { if (!l.client) return; (cl[l.client] = cl[l.client] || []).push(l); });
+      const top = Object.entries(cl).filter(([, l]) => l.length >= 5).sort((a, b) => b[1].length - a[1].length).slice(0, 12);
+      const poids = top.reduce((a, [, l]) => a + l.length, 0);
+      h += '<section class="st-card"><header><h3>Flottes et grands comptes</h3><p>Clients du portail avec au moins 5 commandes en cours : ' + nf(poids) + ' commandes, ' + (L.length ? Math.round(100 * poids / L.length) : 0) + ' % du portefeuille.</p></header>'
+        + (top.length ? '<table class="st-t compact"><thead><tr><th>Client</th>' + ETAPES.map(x => '<th class="n">' + x[1] + '</th>').join('') + '<th class="n">Total</th></tr></thead><tbody>'
+          + top.map(([c, l]) => '<tr><th>' + e(c) + '</th>' + ETAPES.map(x => '<td class="n">' + lien(l.filter(y => y.etape === x[0]).length, { client: c, etape: x[0] }, c + ' · ' + x[1]) + '</td>').join('') + '<td class="n b">' + lien(l.length, { client: c }, c) + '</td></tr>').join('')
+          + '</tbody></table>' : '<div class="st-vide">Aucun client avec 5 commandes ou plus.</div>')
+        + '</section></div>';
+
+      // ---- 6. Mouvements
+      const debut = data.debut_suivi ? String(data.debut_suivi).slice(0, 10) : null;
+      const tous = ((data && data.lignes) || []).filter(l => (!S.marque || l.marque === S.marque) && (!S.ce || l.ce === S.ce) && (!S.dest || l.dest === S.dest));
+      const il7 = new Date(Date.now() - 7 * 864e5).toISOString().slice(0, 10);
+      const entrees = tous.filter(l => l.entre && debut && l.entre > debut && l.entre >= il7);
+      const sorties = tous.filter(l => l.sorti && l.sorti >= il7);
+      h += '<section class="st-card"><header><h3>Mouvements des 7 derniers jours</h3><p>' + (debut ? 'Suivi depuis le ' + dFr(debut) + '. ' : '') + 'Entrée : nouvelle commande au portefeuille Toyota. Sortie : commande disparue du portail (livrée, annulée ou transférée).</p></header>'
+        + '<div class="st-mvt"><div><span class="st-tile-t">Entrées</span><b>' + nf(entrees.length) + '</b></div><div><span class="st-tile-t">Sorties</span><b>' + nf(sorties.length) + '</b></div></div>'
+        + (debut && debut >= il7 ? '<p class="st-note">Le suivi a commencé le ' + dFr(debut) + ' : les mouvements se lisent à partir du lendemain.</p>' : '')
+        + '</section>';
+
+      // ---- Liste détaillée
+      const F = L.filter(l => S.f && S.f.ecart ? (l.codes || []).length && (!S.f.ce || l.ce === S.f.ce) : filtre(l));
+      const cle = {
+        age: l => l.age == null ? -1 : l.age, cde: l => l.cde, conc: l => l.conc || '', client: l => (l.client || '').toLowerCase(),
+        modele: l => (l.modele || '') + (l.version || ''), etape: l => ETAPES.findIndex(x => x[0] === l.etape), hub: l => l.hub || '', site: l => nomSite(l.id_site), vendeur: l => nomVendeur(l.id_vendeur)
+      }[S.tri] || (l => l.age);
+      F.sort((a, b) => { const x = cle(a), y = cle(b); return (x < y ? -1 : x > y ? 1 : 0) * S.sens; });
+      const th = (k, l) => '<th class="tri' + (S.tri === k ? ' on' : '') + '" data-st-tri="' + k + '">' + l + (S.tri === k ? (S.sens > 0 ? ' ▲' : ' ▼') : '') + '</th>';
+      h += '<section class="st-card"><header class="st-lh"><div><h3>' + (S.f ? e(S.flib || 'Sélection') : 'Toutes les commandes') + ' <small>' + nf(F.length) + '</small></h3>'
+        + (S.f ? '<button type="button" class="st-raz" data-st-raz>× Toutes les commandes</button>' : '<p>Cliquez un nombre ci-dessus pour filtrer cette liste.</p>') + '</div>'
+        + '<button type="button" class="st-btn" data-st-xls title="Les commandes de cette liste, avec leurs rapprochements DBS et BACS">⇩ Excel · commandes</button></header>'
+        + '<div class="st-tw"><table class="st-t"><thead><tr>' + th('cde', 'Commande') + th('conc', 'Concession') + th('client', 'Client constructeur') + th('modele', 'Véhicule') + th('etape', 'Étape') + th('hub', 'Hub') + th('age', 'Âge stock')
+        + th('site', 'Site') + th('vendeur', 'Vendeur BACS') + '<th>DBS</th><th>Écarts</th></tr></thead><tbody>'
+        + F.slice(0, S.page).map(l => '<tr><td><b>' + e(l.cde) + '</b>' + (l.bloque ? ' <span class="st-pill r" title="' + e(l.raison || '') + '">bloquée</span>' : '') + '</td>'
+          + '<td>' + e(l.conc) + '</td><td>' + e(l.client || '') + (l.dest === 'libre' ? ' <span class="st-pill o">libre</span>' : '') + '</td>'
+          + '<td>' + e([l.modele, l.version, l.moto].filter(Boolean).join(' · ')) + (l.coul ? '<small> ' + e(l.coul) + '</small>' : '') + '</td>'
+          + '<td>' + e(l.marque === 'LEXUS' && l.cat ? l.cat : LIB_ETAPE[l.etape] || l.etape) + '</td><td>' + dFr(l.hub) + '</td>'
+          + '<td class="n">' + (l.age == null ? '' : l.age + ' j') + '</td><td>' + e(nomSite(l.id_site)) + '</td><td>' + e(nomVendeur(l.id_vendeur)) + '</td>'
+          + '<td>' + e(l.dms || '') + '</td><td>' + (l.codes || []).map(c => '<span class="st-pill" title="' + e((CODES[c] || [])[1] || '') + '">' + e((CODES[c] || [c])[0]) + '</span>').join(' ') + '</td></tr>').join('')
+        + '</tbody></table></div>'
+        + (F.length > S.page ? '<div class="st-plus"><button type="button" class="st-btn2" data-st-plus>Afficher ' + Math.min(200, F.length - S.page) + ' de plus (' + nf(F.length - S.page) + ' restantes)</button></div>' : '')
+        + '</section></div>';
+      host.innerHTML = h;
+      lier();
+    }
+
+    function lignesExport() {
+      const L = base().filter(l => S.f && S.f.ecart ? (l.codes || []).length && (!S.f.ce || l.ce === S.f.ce) : filtre(l));
+      return L.map(l => ({
+        'N° commande': l.cde, 'Marque': l.marque, 'Code concession': l.ce, 'Concession': l.conc,
+        'Client constructeur': l.client || '', 'Destination': l.dest === 'libre' ? 'Libre à la vente' : 'Client',
+        'Modèle': l.modele || '', 'Version': l.version || '', 'Motorisation': l.moto || '', 'Carrosserie': l.carr || '', 'Couleur': l.coul || '',
+        'Étape': LIB_ETAPE[l.etape] || l.etape, 'Catégorie Lexus': l.cat || '',
+        'Date hub': l.hub || '', 'Date facture constructeur': l.fact || '', 'Âge stock (j)': l.age == null ? '' : l.age,
+        'Bloquée': l.bloque ? 'oui' : '', 'Motif blocage': l.raison || '',
+        'Site': nomSite(l.id_site), 'Vendeur BACS': nomVendeur(l.id_vendeur), 'Statut BACS': l.bacs || '', 'Livraison promise': l.promise || '',
+        'Statut DBS': l.dms || '', 'VIN': l.vin || '',
+        'Écarts': (l.codes || []).map(c => (CODES[c] || [c])[0]).join(' ; '),
+        'Entrée au suivi': l.entre || ''
+      }));
+    }
+
+    function lier() {
+      host.querySelectorAll('[data-st-relire]').forEach(b => b.addEventListener('click', charger));
+      host.querySelectorAll('[data-st-marque]').forEach(b => b.addEventListener('click', () => { S.marque = b.getAttribute('data-st-marque'); if (S.ce && !(data.concessions || []).find(c => c.code_ce === S.ce && (!S.marque || c.marque === S.marque))) S.ce = ''; S.page = 100; rendre(); }));
+      host.querySelectorAll('[data-st-dest]').forEach(b => b.addEventListener('click', () => { S.dest = b.getAttribute('data-st-dest'); S.page = 100; rendre(); }));
+      const sc = host.querySelector('[data-st-ce]'); if (sc) sc.addEventListener('change', () => { S.ce = sc.value; S.page = 100; rendre(); });
+      host.querySelectorAll('[data-st-f]').forEach(b => b.addEventListener('click', () => {
+        try { S.f = JSON.parse(b.getAttribute('data-st-f')); } catch (x) { S.f = null; }
+        S.flib = b.getAttribute('data-st-flib') || ''; S.page = 100; rendre();
+        const lst = host.querySelector('.st-lh'); if (lst && lst.scrollIntoView) lst.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }));
+      const rz = host.querySelector('[data-st-raz]'); if (rz) rz.addEventListener('click', () => { S.f = null; S.flib = ''; S.page = 100; rendre(); });
+      host.querySelectorAll('[data-st-tri]').forEach(t => t.addEventListener('click', () => { const k = t.getAttribute('data-st-tri'); if (S.tri === k) S.sens = -S.sens; else { S.tri = k; S.sens = k === 'age' ? -1 : 1; } rendre(); }));
+      const pl = host.querySelector('[data-st-plus]'); if (pl) pl.addEventListener('click', () => { S.page += 200; rendre(); });
+      const bx = host.querySelector('[data-st-xls]');
+      if (bx) bx.addEventListener('click', async () => {
+        const rows = lignesExport();
+        if (!rows.length) return;
+        const lib = bx.textContent; bx.disabled = true; bx.textContent = '⇩ Export…';
+        const nom = 'stock_constructeur_' + (S.marque || 'toyota_lexus').toLowerCase() + '_' + (S.f ? String(S.flib || 'selection').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-zA-Z0-9]+/g, '_').slice(0, 40) + '_' : '') + aujourdHui() + '.xlsx';
+        try { await telechargerXlsx(rows, nom, 'Stock constructeur'); }
+        catch (x) { console.error('[perf] export stock constructeur', x); }
+        finally { bx.disabled = false; bx.textContent = lib; }
+      });
+    }
+
+    function injecterCss() {
+      if (doc.getElementById('st-css')) return;
+      const st = doc.createElement('style'); st.id = 'st-css';
+      st.textContent = `
+.st-root{font-size:13px;color:#1c2b45;line-height:1.45}
+.st-root *{box-sizing:border-box}
+.st-bar{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;background:#fff;border:1px solid #e3e9f3;border-radius:12px;padding:10px 14px;margin-bottom:14px}
+.st-lbl{font-size:10.5px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:#8b99b0}
+.st-seg{display:inline-flex;border:1px solid #acc5e4;border-radius:8px;overflow:hidden}
+.st-seg button{border:0;background:#fff;padding:6px 11px;font:inherit;font-size:12px;font-weight:700;color:#2a5ea9;cursor:pointer}
+.st-seg button+button{border-left:1px solid #acc5e4}
+.st-seg button.on{background:#2a5ea9;color:#fff}
+.st-sel{border:1px solid #acc5e4;border-radius:8px;padding:6px 10px;font:inherit;font-size:12px;font-weight:700;color:#1F4A85;background:#fff;max-width:260px}
+.st-maj{margin-left:auto;font-size:11.5px;color:#8b99b0;font-weight:600}
+.st-tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px;margin-bottom:14px}
+.st-tile{background:#f5f8fc;border-radius:8px;padding:12px 14px;display:grid;gap:3px}
+.st-tile-t{font-size:10.5px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:#7a9cc4}
+.st-tile-v{font-size:26px;font-weight:800;color:#2a5ea9;line-height:1.1;font-variant-numeric:tabular-nums}
+.st-tile.ok .st-tile-v,.st-tile.ok .st-n{color:#00997f}.st-tile.warn .st-tile-v,.st-tile.warn .st-n{color:#c7820a}.st-tile.crit .st-tile-v,.st-tile.crit .st-n{color:#c0524f}
+.st-tile-s{font-size:11.5px;color:#4a6a8a;font-weight:600}
+.st-card{background:#fff;border:1px solid #e3e9f3;border-radius:14px;padding:16px 18px;margin-bottom:14px;min-width:0}
+.st-card header{margin-bottom:12px}
+.st-card h3{margin:0;font-size:14.5px;font-weight:800;color:#1F4A85}
+.st-card h3 small{font-size:12px;color:#7a9cc4;font-weight:700;margin-left:6px}
+.st-card header p{margin:2px 0 0;font-size:12px;color:#7a98c5;font-weight:600}
+.st-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+.st-grid>.st-card{margin-bottom:14px}
+@media (max-width:980px){.st-grid{grid-template-columns:minmax(0,1fr)}}
+.st-tw{overflow-x:auto}
+.st-t{width:100%;border-collapse:collapse;font-size:12.5px}
+.st-t th,.st-t td{padding:7px 9px;border-bottom:1px solid #eef2f8;text-align:left;vertical-align:middle;white-space:nowrap}
+.st-t thead th{font-size:10.5px;font-weight:800;letter-spacing:.04em;text-transform:uppercase;color:#7a9cc4;background:#f7f9fc;position:sticky;top:0}
+.st-t tbody th{font-weight:700;color:#1F4A85}
+.st-t tfoot th,.st-t tfoot td{font-weight:800;color:#1F4A85;background:#f5f8fc;border-bottom:0}
+.st-t .n{text-align:right;font-variant-numeric:tabular-nums}
+.st-t .b{font-weight:800}
+.st-t td small{color:#8b99b0;font-weight:600}
+.st-t.compact th,.st-t.compact td{padding:5px 8px}
+.st-t th.tri{cursor:pointer;user-select:none}.st-t th.tri.on{color:#2a5ea9}
+.st-n{border:0;background:none;padding:0;font:inherit;font-weight:800;color:#2a5ea9;cursor:pointer;text-decoration:underline dotted #acc5e4;text-underline-offset:3px}
+.st-n:hover{color:#1F4A85;text-decoration-color:#2a5ea9}
+.st-n.gros{font-size:inherit;text-decoration:none}
+.st-n.warn{color:#c7820a}.st-n.crit{color:#c0524f}
+.st-0{color:#c4cfdd}
+.st-m{display:inline-block;font-size:9px;font-weight:800;border-radius:4px;padding:1px 4px;margin-right:7px;vertical-align:1px}
+.st-m.ty{background:#e8f6f2;color:#0a3d33}.st-m.lx{background:#eef1f7;color:#1F4A85}
+.st-barres{display:grid;gap:9px}
+.st-br{display:grid;grid-template-columns:96px minmax(0,1fr) auto;gap:10px;align-items:center}
+.st-br-l{font-size:12px;font-weight:700;color:#4a6a8a}
+.st-br-b{display:flex;height:16px;background:#f4f7fb;border-radius:6px;overflow:hidden}
+.st-br-b i.c{background:#2a5ea9}.st-br-b i.l{background:#fac055}
+.st-br-v{font-size:12.5px;min-width:70px}.st-br-v small{color:#8b99b0;font-weight:600}
+.st-leg{display:flex;flex-wrap:wrap;gap:6px 16px;margin-top:10px;font-size:11.5px;color:#4a6a8a;font-weight:600}
+.st-leg i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:6px;vertical-align:-1px}
+.st-codes{display:grid;gap:8px}
+.st-code{display:flex;justify-content:space-between;gap:12px;align-items:center;padding:9px 12px;background:#f7f9fc;border-radius:10px}
+.st-code b{display:block;color:#1F4A85;font-size:12.5px}.st-code small{display:block;color:#7a98c5;font-weight:600;font-size:11.5px}
+.st-code>span{font-size:17px}
+.st-mvt{display:flex;gap:28px}.st-mvt b{display:block;font-size:24px;color:#2a5ea9}
+.st-note{margin:10px 0 0;font-size:11.5px;color:#7a98c5;font-weight:600}
+.st-lh{display:flex;justify-content:space-between;align-items:flex-start;gap:12px}
+.st-lh p{margin:2px 0 0;font-size:12px;color:#7a98c5;font-weight:600}
+.st-raz{border:0;background:#eef4fc;color:#2a5ea9;font:inherit;font-size:11.5px;font-weight:700;border-radius:6px;padding:3px 9px;margin-top:4px;cursor:pointer}
+.st-btn{border:1px solid #1F4A85;background:#1F4A85;color:#fff;font:inherit;font-size:12px;font-weight:700;border-radius:8px;padding:7px 12px;cursor:pointer;white-space:nowrap}
+.st-btn:disabled{opacity:.6;cursor:wait}
+.st-btn2{border:1px solid #acc5e4;background:#fff;color:#2a5ea9;font:inherit;font-size:12px;font-weight:700;border-radius:8px;padding:7px 12px;cursor:pointer}
+.st-plus{text-align:center;padding-top:12px}
+.st-pill{display:inline-block;font-size:10.5px;font-weight:700;border-radius:999px;padding:1px 8px;background:#eef4fc;color:#2a5ea9;margin:1px 0}
+.st-pill.o{background:#fff3dc;color:#6b4500}.st-pill.r{background:#fbeaea;color:#a03b38}
+.st-vide{padding:22px;text-align:center;color:#7a98c5;font-weight:600}
+@media (max-width:700px){.st-maj{margin-left:0}.st-br{grid-template-columns:72px minmax(0,1fr) auto}}
+`;
+      (doc.head || doc.documentElement).appendChild(st);
+    }
+    return { charger, rendre };
+  }
+
   function montageControle(host, DPL, mode) {
     // v51 : la même mécanique sert l'onglet Facturation (mode 'facturation'),
     // avec ses deux vues VO et VN et un état à part.
@@ -5803,9 +6141,9 @@ td.pr-clic:hover{background:#eef4fc;box-shadow:inset 0 -2px 0 #2a5ea9}
     const ECRANS = {
       vn: { h: 'fact', ctl: 'vn' }, vo_fact: { h: 'fact', ctl: 'vo_fact' }, labels: { h: 'fact', ctl: 'labels' },
       vop: { h: 'cg', ctl: 'vop' }, primes: { h: 'cg', ctl: 'primes' }, controles: { h: 'cg', ctl: 'stock_dbs' },
-      process: { h: 'process' }
+      process: { h: 'process' }, stock_cstr: { h: 'stock' }
     };
-    const SEL_XLS = '[data-cg-xls],[data-vn-xls],[data-vf-xls],[data-vf-cmd],[data-pr-xls],[data-pr-xlsper],[data-pr-xlsdet],[data-pp-xls]';
+    const SEL_XLS = '[data-st-xls],[data-cg-xls],[data-vn-xls],[data-vf-xls],[data-vf-cmd],[data-pr-xls],[data-pr-xlsper],[data-pr-xlsdet],[data-pp-xls]';
     const R = window.__OD_REP__ = window.__OD_REP__ || { cle: null, q: '' };
     let catalogue = null, catErreur = null, catJeton = 0;
     const eR = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -5829,6 +6167,9 @@ td.pr-clic:hover{background:#eef4fc;box-shadow:inset 0 -2px 0 #2a5ea9}
     __repHote.appendChild(__repCat); __repHote.appendChild(__repRap);
     // Les écrans existants vivent désormais dans le cadre du rapport.
     [__factHote, __controleHote, __processHote].forEach(h => { h.style.display = 'none'; __repCorps.appendChild(h); });
+    // v76 : écran du rapport « Stock et portefeuille Toyota-Lexus ».
+    const __stockHote = doc.createElement('div'); __stockHote.style.display = 'none'; __repCorps.appendChild(__stockHote);
+    const ctlStock = montageStock(__stockHote); let stockCharge = false;
     injecterCssReporting();
 
     function hashRep(cle) {
@@ -5948,12 +6289,14 @@ td.pr-clic:hover{background:#eef4fc;box-shadow:inset 0 -2px 0 #2a5ea9}
       __factHote.style.display = ec.h === 'fact' ? '' : 'none';
       __controleHote.style.display = ec.h === 'cg' ? '' : 'none';
       __processHote.style.display = ec.h === 'process' ? '' : 'none';
+      __stockHote.style.display = ec.h === 'stock' ? '' : 'none';
       rendreEntete();
       if (ec.h === 'fact' || ec.h === 'cg') {
         const G = ec.h === 'fact' ? window.__OD_PERF_FACT__ : window.__OD_PERF_CG__;
         if (G) { G.rep = cle; if (cle !== 'controles' || (G.ctl !== 'stock_dbs' && G.ctl !== 'financement')) G.ctl = ec.ctl; if (G.sel && G.sel.clear) G.sel.clear(); G.code = ''; G.page = 200; }
         if (ec.h === 'fact') { factCharge = true; ctlFact.charger(); } else { controleCharge = true; ctlControle.charger(); }
-      } else if (!processCharge) { processCharge = true; ctlProcess.charger(); }
+      } else if (ec.h === 'stock') { if (!stockCharge) { stockCharge = true; ctlStock.charger(); } else ctlStock.rendre(); }
+      else if (!processCharge) { processCharge = true; ctlProcess.charger(); }
       try { (doc.defaultView || window).scrollTo(0, 0); } catch (x) { }
     }
     function fermerRapport() {
@@ -6131,6 +6474,7 @@ td.pr-clic:hover{background:#eef4fc;box-shadow:inset 0 -2px 0 #2a5ea9}
       __factHote.style.display = h === 'fact' ? '' : 'none';
       __controleHote.style.display = h === 'cg' ? '' : 'none';
       __processHote.style.display = h === 'process' ? '' : 'none';
+      __stockHote.style.display = 'none';
       if (h === 'fact') {
         const G = window.__OD_PERF_FACT__;
         if (G) { G.rep = null; if (['vn', 'vo_fact', 'labels'].indexOf(G.ctl) < 0) G.ctl = (String(((((wwLib.getFrontWindow && wwLib.getFrontWindow()) || window).oropraUser) || {}).VN_VO || '').toUpperCase() === 'VO') ? 'vo_fact' : 'vn'; }
