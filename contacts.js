@@ -1,4 +1,6 @@
 // CONTACTS — module One Data (OD.define) v1 (Lot B)
+// v19 (11/12/2026) : bouton lecture des appels visible sur la ligne, sans déplier
+//   le détail (retour Lexus) ; mêmes règles d'accès (v_voip_calls_masked).
 // v17 (07/12/2026) : le même fil dans la modale des échanges d'un cycle (Historique).
 // v16 (07/12/2026) : nouveau rendu du fil (par jour, une ligne par échange,
 //   couleurs par média, « + » pour le détail, filtres et recherche). Voir ctLigne.
@@ -542,7 +544,7 @@ OD.define('contacts', {
     + '.ct-r{margin:0;padding:6px 10px;border-radius:10px;max-width:82%;font-size:13.5px;background:#f8fbff;border:1px solid #e3ecf6;overflow-wrap:anywhere}'
     + '.ct-r span{display:block;font:800 10.5px/14px var(--ct-f);letter-spacing:.04em;text-transform:uppercase;color:#085041}'
     + '.ct-r--v{align-self:flex-end;background:#e8eff9;border-color:#d6e4f5}.ct-r--v span{color:#2a5ea9}'
-    + '.ct-audio{margin-top:10px}'
+    + '.ct-audio{margin-top:6px}'
     + '.ct-via{font-size:11px;font-weight:700;color:#7a98c5}'
     + '.ct-email{overflow-wrap:anywhere;color:#374151}.ct-email img{max-width:100%;height:auto}'
     + '@media (max-width:640px){.ct-l{grid-template-columns:30px minmax(0,1fr) 26px;gap:0 8px;padding:8px 4px}.ct-h{display:none}.ct-hm{display:inline}.ct-ic{width:30px;height:30px}.ct-det,.ct-corps--plein{grid-column:1/4}.ct-rech{min-width:0;flex:1 1 100%}.ct-q{max-width:180px}}'
@@ -601,10 +603,12 @@ OD.define('contacts', {
         var pts = Array.isArray(s.points_cles) ? s.points_cles.filter(Boolean) : [];
         o.det = (pts.length ? '<h4>Points clés</h4><ul>' + pts.map(function (x) { return '<li>' + esc(typeof x === 'string' ? x : JSON.stringify(x)) + '</li>'; }).join('') + '</ul>' : '')
           + (suite ? '<h4>Suite</h4><p>' + esc(suite) + '</p>' : '')
-          + (dlg ? '<h4>Transcription</h4>' + ctDialogue(dlg) : '')
-          + (r.voip_recording_url ? '<div class="ct-audio">' + audioPill(r.voip_recording_url, dur, accent, uid) + '</div>' : '');
+          + (dlg ? '<h4>Transcription</h4>' + ctDialogue(dlg) : '');
+        // v19 (11/12/2026, retour Lexus) : le bouton lecture est sur la ligne de l'appel,
+        // sans déplier le détail. L'URL n'arrive que pour le vendeur de l'appel et sa
+        // hiérarchie (v_voip_calls_masked).
+        if (r.voip_recording_url) o.corps = '<div class="ct-audio">' + audioPill(r.voip_recording_url, dur, accent, uid) + '</div>';
         if (!o.ap && dlg) o.ap = 'Transcription disponible';
-        if (!o.ap && r.voip_recording_url) o.ap = 'Enregistrement disponible';
       }
     }
     else if (f === 'SMS') {
