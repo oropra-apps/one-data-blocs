@@ -1,4 +1,8 @@
 // ============================================================================
+//  v59 (14/12/2026) : le rendez-vous trouvé par la recherche reste ENCADRÉ
+//    EN ROUGE (#c2554d) après son clignotement, pour qu'on ne le perde pas de
+//    vue. Le cadre tient aux rechargements de l'agenda ; il s'efface quand on
+//    choisit un autre résultat ou qu'on vide le champ de recherche.
 //  v58 (14/12/2026) : RECHERCHE DE RENDEZ-VOUS. Champ « Rechercher un
 //    rendez-vous » sous l'en-tête : client (nom, prénom, e-mail, téléphone),
 //    commentaire, type, immatriculation, VIN, propriétaire ; bilatérales par
@@ -2013,6 +2017,9 @@ OD.define('agenda', {
 #agenda-root .agr-msg.agr-pied{font-size:11.5px;color:#9bb3d1;border-top:1.5px solid #eef2f8;margin-top:4px}
 @keyframes ag-trouve{0%,100%{box-shadow:0 0 0 0 rgba(250,192,85,0)}25%,75%{box-shadow:0 0 0 4px rgba(250,192,85,.95)}50%{box-shadow:0 0 0 2px rgba(250,192,85,.5)}}
 #agenda-root .fc .fc-event.ag-trouve{animation:ag-trouve 1.3s ease-in-out 3;z-index:6!important}
+#agenda-root .fc .fc-event.ag-trouve-fixe{outline:3px solid #c2554d!important;outline-offset:1px;z-index:6!important}
+#agenda-root .fc .fc-list-event.ag-trouve-fixe td{background:rgba(194,85,77,.10)!important}
+#agenda-root .fc .fc-list-event.ag-trouve-fixe{outline:none!important;box-shadow:inset 3px 0 0 #c2554d}
 @media(max-width:640px){#agenda-root #agenda-rech{max-width:none;margin-bottom:8px}#agenda-root .agr-q{flex-basis:auto}#agenda-root .agr-it{flex-wrap:wrap;gap:4px 10px}#agenda-root .agr-t{flex-basis:100%;padding-left:19px}}
 #agenda-ov .agm-foot-edit .agm-save{flex:1}
 #agenda-ov .agm-del{border:1.5px solid #f0b6b6;border-radius:10px;padding:12px 16px;background:#fff;color:#c0392b;font-family:inherit;font-weight:800;font-size:14px;cursor:pointer;transition:all .15s}
@@ -2297,6 +2304,17 @@ OD.define('agenda', {
   ======================================================================== */
   const rech = { q: '', equipe: false, rows: null, enCours: false, err: null, seq: 0, timer: null, ouvert: false, limite: false };
   let cibleRech = null;                 // { uid, jusqua } : événement à mettre en évidence
+  let trouveUid = null;                 // v59 : événement trouvé, encadré tant qu'on ne l'efface pas
+  function estTrouve(ev) {
+    if (!trouveUid || !ev) return false;
+    if (String(ev.id) === trouveUid) return true;
+    const lot = (ev.extendedProps && ev.extendedProps._groupe) || null;
+    return !!(lot && lot.some(x => String(x.id) === trouveUid));
+  }
+  function effacerTrouve() {
+    trouveUid = null;
+    try { const r = __anchor; if (r) r.querySelectorAll('.fc-event.ag-trouve-fixe').forEach(el => el.classList.remove('ag-trouve-fixe')); } catch (e) {}
+  }
   const RECH_LIMITE = 40;
   function rechEquipePossible() {
     if (vueSite()) return false;
@@ -2466,6 +2484,7 @@ OD.define('agenda', {
     const s = String(r.event_start_time || '');
     const jour = s.slice(0, 10), heure = s.slice(11, 16) || '08:00';
     cibleRech = { uid: String(r.uid), jusqua: Date.now() + 15000 };
+    effacerTrouve(); trouveUid = String(r.uid);
     try {
       if (calendar.view && calendar.view.type === 'timeGridDay') calendar.gotoDate(jour);
       else calendar.changeView('timeGridDay', jour);
@@ -2485,7 +2504,7 @@ OD.define('agenda', {
   }
   function flasher(el) {
     if (!el) return;
-    el.classList.remove('ag-trouve'); void el.offsetWidth; el.classList.add('ag-trouve');
+    el.classList.remove('ag-trouve'); void el.offsetWidth; el.classList.add('ag-trouve'); el.classList.add('ag-trouve-fixe');
     try { el.scrollIntoView({ block: 'center', behavior: 'smooth' }); } catch (e) {}
     setTimeout(() => { try { el.classList.remove('ag-trouve'); } catch (e) {} }, 4200);
     cibleRech = null;
@@ -2510,6 +2529,7 @@ OD.define('agenda', {
     const majX = () => { x.style.display = inp.value ? 'inline-flex' : 'none'; };
     inp.addEventListener('input', () => {
       rech.q = inp.value; rech.ouvert = true; majX();
+      if (!inp.value) effacerTrouve();
       clearTimeout(rech.timer);
       if (!rechSuffisant(rechNettoyer(rech.q))) { rech.seq++; rech.rows = null; rech.enCours = false; renderRechRes(); return; }
       rech.timer = setTimeout(lancerRecherche, 280);
@@ -2518,10 +2538,10 @@ OD.define('agenda', {
     inp.addEventListener('focus', () => { if (rech.q) { rech.ouvert = true; renderRechRes(); } });
     inp.addEventListener('blur', () => setTimeout(fermerRech, 150));
     inp.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape') { if (inp.value) { inp.value = ''; rech.q = ''; rech.rows = null; rech.seq++; majX(); } fermerRech(); inp.blur(); }
+      if (e.key === 'Escape') { if (inp.value) { inp.value = ''; rech.q = ''; rech.rows = null; rech.seq++; majX(); effacerTrouve(); } fermerRech(); inp.blur(); }
       else if (e.key === 'Enter') { e.preventDefault(); clearTimeout(rech.timer); if (rech.rows && rech.rows.length === 1) allerAuResultat(rech.rows[0]); else lancerRecherche(); }
     });
-    x.addEventListener('mousedown', (e) => { e.preventDefault(); inp.value = ''; rech.q = ''; rech.rows = null; rech.seq++; majX(); fermerRech(); inp.focus(); });
+    x.addEventListener('mousedown', (e) => { e.preventDefault(); inp.value = ''; rech.q = ''; rech.rows = null; rech.seq++; majX(); effacerTrouve(); fermerRech(); inp.focus(); });
   }
 
   // --- init FullCalendar ------------------------------------------------------
@@ -2685,7 +2705,8 @@ OD.define('agenda', {
       // de trente minutes sans marquage pendant qu'un bloc de deux heures
       // l'avait. eventClassNames est reapplique a chaque rendu.
       eventClassNames: (arg) => (resteAConclure(arg.event.extendedProps) && !lectureSeule() ? ['ag-aconclure'] : [])
-        .concat(vueLivr() && livInfo(arg.event.extendedProps).livre_par === 'vendeur' && familleEvt(arg.event.extendedProps) === 'livraison' ? ['ag-livr-vendeur'] : []),
+        .concat(vueLivr() && livInfo(arg.event.extendedProps).livre_par === 'vendeur' && familleEvt(arg.event.extendedProps) === 'livraison' ? ['ag-livr-vendeur'] : [])
+        .concat(estTrouve(arg.event) ? ['ag-trouve-fixe'] : []),   // v59 : cadre rouge du résultat de recherche
       eventDidMount: (info) => {
         const c = info.event.extendedProps._accent; if (c) { info.el.style.borderLeft = '3px solid ' + c; }
         // v58 : repère pour la recherche, et clignotement du résultat choisi.
