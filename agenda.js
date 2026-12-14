@@ -1,4 +1,12 @@
 // ============================================================================
+//  v58 (14/12/2026) : RECHERCHE DE RENDEZ-VOUS. Champ « Rechercher un
+//    rendez-vous » sous l'en-tête : client (nom, prénom, e-mail, téléphone),
+//    commentaire, type, immatriculation, VIN, propriétaire ; bilatérales par
+//    vendeur, résultat, actions, engagement. Tout l'historique et tout
+//    l'avenir (RPC agenda_rechercher, mêmes droits que get_calendar_events).
+//    Portée : l'agenda affiché, ou « Toute mon équipe » pour un manager ;
+//    agenda du site : les personnes du site. Clic sur un résultat : le jour
+//    s'ouvre en vue Jour, sur le bon agenda, et l'événement clignote.
 //  v57 (27/11/2026) : COMPTEUR DE LIVRAISONS DU JOUR sous la date de chaque
 //    jour (vues Jour, 3 j, Semaine) : « 🚚 N livraisons ». Compte les
 //    livraisons affichées (mêmes filtres), blocs groupés inclus, sans doublon.
@@ -1974,6 +1982,38 @@ OD.define('agenda', {
 #agenda-ov .agm-grp-it span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #agenda-ov .agm-grp-it b{color:#9bb3d1;font-size:16px}
 #agenda-root .fc .fc-event.ag-tmp{opacity:.75;outline:1.5px dashed #2a5ea9;outline-offset:-1.5px}
+/* v58 : recherche de rendez-vous */
+#agenda-root #agenda-rech{position:relative;margin:0 0 12px;max-width:560px}
+#agenda-root .agr-box{display:flex;align-items:center;gap:8px;border:1.5px solid #e2eaf5;border-radius:10px;background:#fff;padding:0 8px 0 11px;transition:border-color .15s}
+#agenda-root .agr-box:focus-within{border-color:#2a5ea9}
+#agenda-root .agr-ic{display:inline-flex;color:#9bb3d1;flex:0 0 auto}
+#agenda-root .agr-box:focus-within .agr-ic{color:#2a5ea9}
+#agenda-root #agr-in{flex:1;min-width:0;border:0;outline:0;background:transparent;padding:9px 0;font:700 13px "Nunito Sans",system-ui,sans-serif;color:#1F4A85}
+#agenda-root #agr-in::placeholder{color:#9bb3d1;font-weight:600}
+#agenda-root #agr-in::-webkit-search-cancel-button{display:none}
+#agenda-root .agr-x{border:0;background:#f2f6fc;color:#2a5ea9;border-radius:7px;width:24px;height:24px;font-size:15px;line-height:1;cursor:pointer;align-items:center;justify-content:center;flex:0 0 auto}
+#agenda-root .agr-res{position:absolute;left:0;right:0;top:calc(100% + 6px);z-index:70;background:#fff;border:1.5px solid #e8eef7;border-radius:12px;box-shadow:0 12px 32px rgba(31,74,133,.16);padding:6px;max-height:min(460px,70vh);overflow:auto}
+#agenda-root .agr-res.is-busy{opacity:.7}
+#agenda-root .agr-seg{display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding:6px 8px 8px;border-bottom:1.5px solid #eef2f8;margin-bottom:4px}
+#agenda-root .agr-seg span{font-size:10.5px;font-weight:800;text-transform:uppercase;letter-spacing:.05em;color:#9bb3d1;margin-right:2px}
+#agenda-root .agr-seg button{border:1.5px solid #e2eaf5;background:#fff;color:#2a5ea9;border-radius:8px;padding:4px 10px;font:800 12px "Nunito Sans",system-ui,sans-serif;cursor:pointer}
+#agenda-root .agr-seg button.is-on{background:#2a5ea9;border-color:#2a5ea9;color:#fff}
+#agenda-root .agr-g{font-size:10.5px;font-weight:800;text-transform:uppercase;letter-spacing:.05em;color:#9bb3d1;padding:8px 9px 4px}
+#agenda-root .agr-it{display:flex;align-items:flex-start;gap:10px;width:100%;text-align:left;border:0;background:transparent;border-radius:9px;padding:8px 9px;cursor:pointer;font-family:inherit;color:#1F4A85}
+#agenda-root .agr-it:hover{background:#f2f6fc}
+#agenda-root .agr-it i{width:9px;height:9px;border-radius:3px;flex:0 0 auto;margin-top:4px}
+#agenda-root .agr-q{flex:0 0 118px;font-size:12px;font-weight:800;color:#2a5ea9;white-space:nowrap;padding-top:1px}
+#agenda-root .agr-t{flex:1;min-width:0;display:grid;gap:1px}
+#agenda-root .agr-t b{font-size:13px;font-weight:800;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#agenda-root .agr-t small{font-size:12px;font-weight:700;color:#5f7aa3;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#agenda-root .agr-t em{font-style:normal;font-size:12px;font-weight:600;color:#4b628a;line-height:1.35}
+#agenda-root .agr-t mark{background:rgba(250,192,85,.45);color:inherit;border-radius:3px;padding:0 1px}
+#agenda-root .agr-msg{font-size:12.5px;font-weight:700;color:#5f7aa3;padding:10px 9px}
+#agenda-root .agr-msg.agr-err{color:#b45f1a}
+#agenda-root .agr-msg.agr-pied{font-size:11.5px;color:#9bb3d1;border-top:1.5px solid #eef2f8;margin-top:4px}
+@keyframes ag-trouve{0%,100%{box-shadow:0 0 0 0 rgba(250,192,85,0)}25%,75%{box-shadow:0 0 0 4px rgba(250,192,85,.95)}50%{box-shadow:0 0 0 2px rgba(250,192,85,.5)}}
+#agenda-root .fc .fc-event.ag-trouve{animation:ag-trouve 1.3s ease-in-out 3;z-index:6!important}
+@media(max-width:640px){#agenda-root #agenda-rech{max-width:none;margin-bottom:8px}#agenda-root .agr-q{flex-basis:auto}#agenda-root .agr-it{flex-wrap:wrap;gap:4px 10px}#agenda-root .agr-t{flex-basis:100%;padding-left:19px}}
 #agenda-ov .agm-foot-edit .agm-save{flex:1}
 #agenda-ov .agm-del{border:1.5px solid #f0b6b6;border-radius:10px;padding:12px 16px;background:#fff;color:#c0392b;font-family:inherit;font-weight:800;font-size:14px;cursor:pointer;transition:all .15s}
 #agenda-ov .agm-del:hover{background:#fcebeb}
@@ -2242,6 +2282,248 @@ OD.define('agenda', {
     } catch (e) {}
   }
 
+  /* ===== v58 : RECHERCHE DE RENDEZ-VOUS ==================================
+     Champ « Rechercher un rendez-vous » sous l'en-tête de l'agenda. Cherche
+     dans TOUT l'historique et tout l'avenir (RPC agenda_rechercher), pas
+     seulement la semaine affichée : client (nom, prénom, e-mail, téléphone),
+     commentaire, type de RDV, immatriculation, VIN, propriétaire, et pour les
+     bilatérales vendeur / résultat / actions / engagement.
+     Portée = l'agenda affiché (mêmes p_user_ids que fetchEvents) ; un
+     manager peut l'élargir à « Toute mon équipe » (collaborateursVisibles,
+     jamais les collègues de même niveau). Agenda du site : les personnes du
+     site, avec les mêmes filtres que fetchSite.
+     Un clic sur un résultat ouvre le jour en vue Jour, sur le bon agenda,
+     et fait clignoter l'événement.
+  ======================================================================== */
+  const rech = { q: '', equipe: false, rows: null, enCours: false, err: null, seq: 0, timer: null, ouvert: false, limite: false };
+  let cibleRech = null;                 // { uid, jusqua } : événement à mettre en évidence
+  const RECH_LIMITE = 40;
+  function rechEquipePossible() {
+    if (vueSite()) return false;
+    const c = collaborateursVisibles();
+    return Array.isArray(c) && c.length > 1;
+  }
+  async function rechPortee() {
+    if (vueSite()) {
+      if (siteAg.id == null) { await chargerMesSites(); siteAg.id = siteParDefaut(); }
+      const idSite = Number(siteAg.id);
+      const ms = await chargerMembresPour(idSite);
+      return { ids: ms.map(m => Number(m.id_user)), sites: null, idSite: idSite, garde: new Set(ms.map(m => Number(m.id_user))) };
+    }
+    if (rech.equipe && rechEquipePossible()) {
+      const ids = (collaborateursVisibles() || []).map(x => Number(x.id_user));
+      const uid = await getUserId(); if (uid != null && ids.indexOf(Number(uid)) < 0) ids.push(Number(uid));
+      return { ids: ids, sites: null };
+    }
+    return { ids: await effectiveUserIds(), sites: (agendaUserVal() != null) ? null : siteIds() };
+  }
+  function rechNettoyer(q) { return String(q || '').replace(/\s+/g, ' ').trim(); }
+  function rechSuffisant(q) {
+    const mots = q.split(' ').filter(m => m.length >= 2);
+    return mots.length > 0 || q.replace(/\D/g, '').length >= 6;
+  }
+  async function lancerRecherche() {
+    const q = rechNettoyer(rech.q);
+    const n = ++rech.seq;
+    if (!rechSuffisant(q)) { rech.rows = null; rech.err = null; rech.enCours = false; renderRechRes(); return; }
+    rech.enCours = true; rech.err = null; renderRechRes();
+    try {
+      const p = await rechPortee();
+      if (!p.ids.length) { if (n === rech.seq) { rech.rows = []; rech.enCours = false; renderRechRes(); } return; }
+      const { data, error } = await sb().rpc('agenda_rechercher', { p_q: q, p_user_ids: p.ids, p_site_ids: p.sites, p_limit: RECH_LIMITE });
+      if (n !== rech.seq) return;                 // une frappe plus récente a pris le relais
+      if (error) throw error;
+      let rows = Array.isArray(data) ? data : [];
+      rech.limite = rows.length >= RECH_LIMITE;
+      if (p.idSite != null) {
+        // Agenda du site : mêmes règles que fetchSite (RDV des personnes du
+        // site posés sur ce site, bilatérales ; vue Livraisons : ses natures).
+        const duSite = (r) => r.id_site == null || Number(r.id_site) === p.idSite || familleEvt(r) === 'absence';
+        rows = rows.filter(r => ((r.source_type === 'rdv' && p.garde.has(Number(r.id_user))) || r.source_type === 'bilat') && duSite(r)
+          && (!vueLivr() || FAMILLES_LIVR.indexOf(familleEvt(r)) >= 0));
+      }
+      rech.rows = rows; rech.enCours = false;
+    } catch (e) {
+      if (n !== rech.seq) return;
+      console.error('[agenda] recherche', e);
+      rech.rows = null; rech.enCours = false;
+      const m = String((e && e.message) || e || '');
+      rech.err = /agenda_rechercher|function|PGRST202/i.test(m) ? 'La recherche n’est pas encore disponible sur cet espace.' : 'Recherche impossible pour le moment.';
+    }
+    renderRechRes();
+  }
+  function rechQuand(r) {
+    const s = String(r.event_start_time || '');
+    if (!s) return '';
+    const d = new Date(s.slice(0, 10) + 'T12:00:00');
+    const auj = agToday();
+    const j = s.slice(0, 10);
+    let lib = d.toLocaleDateString('fr-FR', { weekday: 'short', day: '2-digit', month: '2-digit' });
+    if (j.slice(0, 4) !== auj.slice(0, 4)) lib += '/' + j.slice(2, 4);
+    if (j === auj) lib = 'Aujourd’hui';
+    return lib + ' · ' + s.slice(11, 16).replace(':', 'h');
+  }
+  // Surligne les mots cherchés (sans tenir compte des accents ni de la casse).
+  function rechSurligne(txt) {
+    const t = String(txt || '');
+    const mots = rechNettoyer(rech.q).split(' ').filter(m => m.length >= 2);
+    if (!mots.length || !t) return esc(t);
+    const plat = (s) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toUpperCase();
+    const base = plat(t);
+    if (base.length !== t.length) return esc(t);
+    const marques = new Array(t.length).fill(false);
+    mots.forEach(m => { const k = plat(m); let i = base.indexOf(k); while (k && i >= 0) { for (let x = i; x < i + k.length; x++) marques[x] = true; i = base.indexOf(k, i + k.length); } });
+    let out = '', dans = false;
+    for (let i = 0; i < t.length; i++) {
+      if (marques[i] && !dans) { out += '<mark>'; dans = true; }
+      if (!marques[i] && dans) { out += '</mark>'; dans = false; }
+      out += esc(t[i]);
+    }
+    return out + (dans ? '</mark>' : '');
+  }
+  function rechExtrait(desc) {
+    const d = String(desc || '').replace(/\s+/g, ' ').trim();
+    if (d.length <= 120) return d;
+    const mots = rechNettoyer(rech.q).split(' ').filter(m => m.length >= 2);
+    const plat = (s) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toUpperCase();
+    const base = plat(d);
+    let i = -1; mots.some(m => { i = base.indexOf(plat(m)); return i >= 0; });
+    if (i < 50) return d.slice(0, 118) + '…';
+    return '…' + d.slice(i - 40, i + 78) + '…';
+  }
+  function rechItem(r, i) {
+    const f = familleEvt(r);
+    const c = f === 'livraison' ? couleurLivr(r) : (CFG.colors[f] || CFG.colors.creneau);
+    const client = clientName(r);
+    const titre = client || r.title || 'Rendez-vous';
+    const moi = Number(r.id_user) === Number(CACHED_UID);
+    const l2 = [client ? r.title : '', (!moi && r.proprietaire) ? r.proprietaire : ''].filter(Boolean).join(' · ');
+    const com = rechExtrait(r.description);
+    return '<button type="button" class="agr-it" data-i="' + i + '">'
+      + '<i style="background:' + c + '"></i>'
+      + '<span class="agr-q">' + esc(rechQuand(r)) + '</span>'
+      + '<span class="agr-t"><b>' + rechSurligne(titre) + '</b>'
+      + (l2 ? '<small>' + rechSurligne(l2) + '</small>' : '')
+      + (com ? '<em>' + rechSurligne(com) + '</em>' : '') + '</span></button>';
+  }
+  function renderRechRes() {
+    const host = document.getElementById('agr-res'); if (!host) return;
+    const q = rechNettoyer(rech.q);
+    if (!rech.ouvert || !q) { host.style.display = 'none'; host.innerHTML = ''; return; }
+    let h = '';
+    if (rechEquipePossible()) {
+      h += '<div class="agr-seg"><span>Chercher dans</span><button type="button" data-agr-eq="0" class="' + (rech.equipe ? '' : 'is-on') + '">Cet agenda</button>'
+        + '<button type="button" data-agr-eq="1" class="' + (rech.equipe ? 'is-on' : '') + '">Toute mon équipe</button></div>';
+    }
+    if (!rechSuffisant(q)) h += '<div class="agr-msg">Tapez au moins deux lettres (ou six chiffres d’un téléphone).</div>';
+    else if (rech.err) h += '<div class="agr-msg agr-err">' + esc(rech.err) + '</div>';
+    else if (rech.enCours && !rech.rows) h += '<div class="agr-msg">Recherche…</div>';
+    else if (rech.rows && !rech.rows.length) h += '<div class="agr-msg">Aucun rendez-vous ne correspond à « ' + esc(q) + ' ».</div>';
+    else if (rech.rows) {
+      const av = [], pa = [];
+      rech.rows.forEach((r, i) => (r.a_venir ? av : pa).push(rechItem(r, i)));
+      if (av.length) h += '<div class="agr-g">À venir</div>' + av.join('');
+      if (pa.length) h += '<div class="agr-g">Passés</div>' + pa.join('');
+      if (rech.limite) h += '<div class="agr-msg agr-pied">Les ' + RECH_LIMITE + ' premiers résultats : précisez la recherche pour affiner.</div>';
+    }
+    host.innerHTML = h; host.style.display = 'block';
+    host.classList.toggle('is-busy', !!rech.enCours);
+    host.querySelectorAll('[data-agr-eq]').forEach(b => b.addEventListener('mousedown', (e) => {
+      e.preventDefault();
+      const v = b.getAttribute('data-agr-eq') === '1';
+      if (v === rech.equipe) return;
+      rech.equipe = v; rech.rows = null; lancerRecherche();
+    }));
+    host.querySelectorAll('.agr-it').forEach(b => b.addEventListener('mousedown', (e) => {
+      e.preventDefault();
+      const r = (rech.rows || [])[Number(b.getAttribute('data-i'))];
+      if (r) allerAuResultat(r);
+    }));
+  }
+  function fermerRech() { rech.ouvert = false; renderRechRes(); }
+  function allerAuResultat(r) {
+    fermerRech();
+    try { const inp = document.getElementById('agr-in'); if (inp) inp.blur(); } catch (e) {}
+    let recharger = false;
+    // Le résultat doit être visible : on réactive toutes les natures si sa
+    // famille était décochée, et on réaffiche sa personne dans l'agenda du site.
+    const f = familleEvt(r);
+    if (typesActifs.indexOf(f) < 0) { typesActifs = TYPES_EVT.map(x => x.cle); renderChips(); recharger = true; }
+    if (vueSite()) {
+      if (r.id_user != null && siteAg.masques.has(Number(r.id_user))) { siteAg.masques.delete(Number(r.id_user)); renderSiteBar(); recharger = true; }
+    } else {
+      // Agenda personnel : basculer sur l'agenda du propriétaire s'il n'est
+      // pas celui affiché (recherche « Toute mon équipe »). Une bilatérale
+      // reste dans l'agenda affiché : elle y figure côté vendeur et manager.
+      const affiche = agendaUserVal();
+      const idAff = affiche != null ? Number(Array.isArray(affiche) ? affiche[0] : affiche) : Number(CACHED_UID);
+      const proprio = r.id_user != null ? Number(r.id_user) : null;
+      if (r.source_type !== 'bilat' && proprio != null && proprio !== idAff) {
+        if (proprio === Number(CACHED_UID)) clearAgendaUser(); else setAgendaUser(proprio);
+        collabSig = null; renderCollab(true); recharger = true;
+      }
+    }
+    const s = String(r.event_start_time || '');
+    const jour = s.slice(0, 10), heure = s.slice(11, 16) || '08:00';
+    cibleRech = { uid: String(r.uid), jusqua: Date.now() + 15000 };
+    try {
+      if (calendar.view && calendar.view.type === 'timeGridDay') calendar.gotoDate(jour);
+      else calendar.changeView('timeGridDay', jour);
+    } catch (e) { try { calendar.gotoDate(jour); } catch (x) {} }
+    try { const hh = Math.max(7, Number(heure.slice(0, 2)) - 1); calendar.scrollToTime(String(hh).padStart(2, '0') + ':00:00'); } catch (e) {}
+    if (recharger) refetch();
+    setTimeout(mettreEnEvidence, 250);
+  }
+  // Clignotement de l'événement trouvé. Appelé à chaque montage d'événement
+  // (eventDidMount) tant que la cible est fraîche, et une fois après la
+  // navigation pour le cas où l'événement était déjà à l'écran.
+  function estCible(ev) {
+    if (!cibleRech || Date.now() > cibleRech.jusqua || !ev) return false;
+    if (String(ev.id) === cibleRech.uid) return true;
+    const lot = (ev.extendedProps && ev.extendedProps._groupe) || null;
+    return !!(lot && lot.some(x => String(x.id) === cibleRech.uid));
+  }
+  function flasher(el) {
+    if (!el) return;
+    el.classList.remove('ag-trouve'); void el.offsetWidth; el.classList.add('ag-trouve');
+    try { el.scrollIntoView({ block: 'center', behavior: 'smooth' }); } catch (e) {}
+    setTimeout(() => { try { el.classList.remove('ag-trouve'); } catch (e) {} }, 4200);
+    cibleRech = null;
+  }
+  function mettreEnEvidence() {
+    if (!cibleRech) return;
+    try {
+      const r = __anchor; if (!r) return;
+      const ev = calendar.getEvents().find(estCible);
+      if (!ev) return;
+      const el = r.querySelector('.fc-event[data-ag-uid="' + String(ev.id).replace(/"/g, '') + '"]');
+      if (el) flasher(el);
+    } catch (e) {}
+  }
+  function renderRecherche() {
+    const host = document.getElementById('agenda-rech'); if (!host) return;
+    host.innerHTML = '<div class="agr-box"><span class="agr-ic" aria-hidden="true"><svg viewBox="0 0 20 20" width="15" height="15"><circle cx="8.5" cy="8.5" r="5.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M13 13l4.5 4.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></span>'
+      + '<input id="agr-in" type="search" autocomplete="off" spellcheck="false" placeholder="Rechercher un rendez-vous : client, téléphone, immatriculation, commentaire…" aria-label="Rechercher un rendez-vous">'
+      + '<button type="button" class="agr-x" id="agr-x" title="Effacer" style="display:none">×</button></div>'
+      + '<div class="agr-res" id="agr-res" style="display:none"></div>';
+    const inp = host.querySelector('#agr-in'), x = host.querySelector('#agr-x');
+    const majX = () => { x.style.display = inp.value ? 'inline-flex' : 'none'; };
+    inp.addEventListener('input', () => {
+      rech.q = inp.value; rech.ouvert = true; majX();
+      clearTimeout(rech.timer);
+      if (!rechSuffisant(rechNettoyer(rech.q))) { rech.seq++; rech.rows = null; rech.enCours = false; renderRechRes(); return; }
+      rech.timer = setTimeout(lancerRecherche, 280);
+      renderRechRes();
+    });
+    inp.addEventListener('focus', () => { if (rech.q) { rech.ouvert = true; renderRechRes(); } });
+    inp.addEventListener('blur', () => setTimeout(fermerRech, 150));
+    inp.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') { if (inp.value) { inp.value = ''; rech.q = ''; rech.rows = null; rech.seq++; majX(); } fermerRech(); inp.blur(); }
+      else if (e.key === 'Enter') { e.preventDefault(); clearTimeout(rech.timer); if (rech.rows && rech.rows.length === 1) allerAuResultat(rech.rows[0]); else lancerRecherche(); }
+    });
+    x.addEventListener('mousedown', (e) => { e.preventDefault(); inp.value = ''; rech.q = ''; rech.rows = null; rech.seq++; majX(); fermerRech(); inp.focus(); });
+  }
+
   // --- init FullCalendar ------------------------------------------------------
   let calendar = null;
   let showSunday = false;                              // dimanche masqué par défaut
@@ -2355,8 +2637,9 @@ OD.define('agenda', {
     if (!root) { console.warn('[agenda] #' + CFG.rootId + ' absent'); return; }
     if (!window.FullCalendar) { console.error('[agenda] FullCalendar non chargé'); return; }
     injectCss();
-    root.innerHTML = '<div class="agenda-card"><div class="agenda-top"><span class="agenda-title">Agenda</span><div id="agenda-vues"></div><div id="agenda-collab" style="display:none"></div></div><div id="agenda-site" style="display:none"></div><div id="agenda-chips"></div><div id="agenda-fc"></div></div>';
+    root.innerHTML = '<div class="agenda-card"><div class="agenda-top"><span class="agenda-title">Agenda</span><div id="agenda-vues"></div><div id="agenda-collab" style="display:none"></div></div><div id="agenda-rech"></div><div id="agenda-site" style="display:none"></div><div id="agenda-chips"></div><div id="agenda-fc"></div></div>';
     const mount = root.querySelector('#agenda-fc');
+    renderRecherche();
 
     const mobile0 = isMobile();
     const lay0 = layoutOptions(mobile0);
@@ -2405,6 +2688,8 @@ OD.define('agenda', {
         .concat(vueLivr() && livInfo(arg.event.extendedProps).livre_par === 'vendeur' && familleEvt(arg.event.extendedProps) === 'livraison' ? ['ag-livr-vendeur'] : []),
       eventDidMount: (info) => {
         const c = info.event.extendedProps._accent; if (c) { info.el.style.borderLeft = '3px solid ' + c; }
+        // v58 : repère pour la recherche, et clignotement du résultat choisi.
+        try { info.el.setAttribute('data-ag-uid', String(info.event.id || '')); if (estCible(info.event)) { const el0 = info.el; setTimeout(() => flasher(el0), 80); } } catch (e) {}
         // v41 : sous le titre, le type de RDV (s'il n'est pas déjà le titre), le
         // véhicule et son immatriculation, puis le commentaire.
         try {
