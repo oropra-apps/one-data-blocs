@@ -1,5 +1,7 @@
 // ============================================================================
 //  PERFORMANCES ÉQUIPE — module One Data (OD.define)  v1
+//  v79 (14/12/2026) : Leads › « Quand arrivent les leads » : colonne « Nuit » (22 h – 7 h)
+//    après 21 h ; La Centrale et La Centrale · favori regroupées (côté base, perf_leads).
 //  v78 (14/12/2026) : chez Lexus, les VD/VK comptent en VO (règle rappelée dans
 //    Reporting › Suivi VN) ; le calcul est fait côté base.
 //  v77 (12/12/2026) : Reporting › Stock et portefeuille Toyota-Lexus — la liste de toutes
@@ -3230,20 +3232,30 @@ OD.define('performances', {
         + '<p class="pl-note">Délai entre l\'arrivée du lead et le premier contact. Un lead repris vite peut aussi être un client plus décidé au départ : l\'écart montre une tendance, pas une promesse.</p>';
     }
     function heatmap(cells) {
+      // v79 (14/12/2026) : une colonne « Nuit » regroupe les leads reçus après 21 h
+      // et avant 7 h (de 22 h à 6 h 59), après la colonne 21 h.
       const H0 = 7, H1 = 21, J = ['Lun', 'Mar', 'Mer', 'Jeu', 'Ven', 'Sam', 'Dim'];
-      const m = {}; let max = 1;
-      (cells || []).forEach(c => { m[c.dow + '-' + c.h] = c.n; if (c.n > max) max = c.n; });
-      let h = '<div class="pl-heat" style="grid-template-columns:38px repeat(' + (H1 - H0 + 1) + ',minmax(0,1fr))"><span></span>';
+      const m = {}, nuit = {}; let max = 1;
+      (cells || []).forEach(c => {
+        if (c.h < H0 || c.h > H1) nuit[c.dow] = (nuit[c.dow] || 0) + c.n;
+        else m[c.dow + '-' + c.h] = c.n;
+      });
+      Object.keys(m).forEach(k => { if (m[k] > max) max = m[k]; });
+      Object.keys(nuit).forEach(k => { if (nuit[k] > max) max = nuit[k]; });
+      const cell = (v, titre) => {
+        const a = v ? 0.12 + 0.88 * v / max : 0;
+        return '<span class="pl-hc" style="background:' + (v ? 'rgba(42,94,169,' + a.toFixed(2) + ')' : '#f4f7fb') + '" title="' + titre + ' : ' + v + ' lead' + (v > 1 ? 's' : '') + '">' + (v && a > 0.55 ? v : '') + '</span>';
+      };
+      let h = '<div class="pl-heat" style="grid-template-columns:38px repeat(' + (H1 - H0 + 1) + ',minmax(0,1fr)) minmax(0,1.3fr)"><span></span>';
       for (let x = H0; x <= H1; x++) h += '<span class="pl-hx">' + x + 'h</span>';
+      h += '<span class="pl-hx" title="De 22 h à 7 h">Nuit</span>';
       J.forEach((j, i) => {
         h += '<span class="pl-hy">' + j + '</span>';
-        for (let x = H0; x <= H1; x++) {
-          const v = m[(i + 1) + '-' + x] || 0, a = v ? 0.12 + 0.88 * v / max : 0;
-          h += '<span class="pl-hc" style="background:' + (v ? 'rgba(42,94,169,' + a.toFixed(2) + ')' : '#f4f7fb') + '" title="' + j + ' ' + x + 'h : ' + v + ' lead' + (v > 1 ? 's' : '') + '">' + (v && a > 0.55 ? v : '') + '</span>';
-        }
+        for (let x = H0; x <= H1; x++) h += cell(m[(i + 1) + '-' + x] || 0, j + ' ' + x + 'h');
+        h += cell(nuit[i + 1] || 0, j + ', nuit (22 h – 7 h)');
       });
-      const avant = (cells || []).filter(c => c.h < H0 || c.h > H1).reduce((a, c) => a + c.n, 0);
-      return h + '</div>' + (avant ? '<p class="pl-note">' + avant + ' lead' + (avant > 1 ? 's' : '') + ' reçu' + (avant > 1 ? 's' : '') + ' avant 7 h ou après 21 h, hors grille.</p>' : '');
+      const tot = Object.keys(nuit).reduce((a, k) => a + nuit[k], 0);
+      return h + '</div><p class="pl-note">Colonne « Nuit » : leads reçus entre 22 h et 7 h' + (tot ? ' (' + tot + ' sur la période)' : ', aucun sur la période') + '.</p>';
     }
     function tableau(rows, libCol, opts) {
       opts = opts || {};
