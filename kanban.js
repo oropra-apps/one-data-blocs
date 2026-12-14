@@ -1,4 +1,6 @@
 // ============================================================================
+//  v86 (14/12/2026) : chez Lexus, les VD/VK sont rangés en VO dans la gestion
+//    des ventes, quel que soit le vendeur.
 //  v84 (09/12/2026) : MODALE DE CHOIX (plusieurs commandes / propositions dans
 //    l'affaire) — chaque ligne se distingue d'un coup d'œil : visuel plus grand
 //    et plus net (560 px), secours sur une autre configuration du même modèle
@@ -411,25 +413,35 @@ OD.define('kanban', {
         const ids = state.cards.filter(estBacs).map(c => c.id_propale_bdc);
         if (ids.length) {
           const rb = await supabase.from('PROPALE_BDC')
-            .select('id_propale_bdc,statut_bacs,num_commande_constructeur,id_user_creation,force_validee_le,date_creation_bacs,created_at').in('id_propale_bdc', ids);
+            .select('id_propale_bdc,statut_bacs,num_commande_constructeur,id_user_creation,force_validee_le,date_creation_bacs,created_at,id_site').in('id_propale_bdc', ids);
           const ix = {}; (rb.data || []).forEach(x => { ix[x.id_propale_bdc] = x; });
           state.cards.forEach(c => { const x = ix[c.id_propale_bdc];
             if (x) { c.statut_bacs = x.statut_bacs; c.num_commande_constructeur = x.num_commande_constructeur; c.force_validee_le = x.force_validee_le || null;
-                     c.id_user_creation = x.id_user_creation; c.cree = x.date_creation_bacs || (x.created_at ? String(x.created_at).slice(0, 10) : null); } });
+                     c.id_user_creation = x.id_user_creation; if (x.id_site != null) c.id_site_bdc = Number(x.id_site); c.cree = x.date_creation_bacs || (x.created_at ? String(x.created_at).slice(0, 10) : null); } });
           render();
 
           // VD/VK (21/09) : filtré et coloré comme VN ou VO selon le vendeur.
           // VO pour un vendeur VO ; VN pour un vendeur VN, polyvalent ou sans
           // spécialité — même règle que les objectifs (vn_vo_objectif).
+          // v86 (14/12/2026) : chez Lexus, un VD/VK est TOUJOURS un VO, quel que
+          // soit le vendeur (même règle que vn_vo_objectif côté base).
           const vdvk = state.cards.filter(c => c.vn_vo === 'VD/VK');
           if (vdvk.length) {
             const uids = Array.from(new Set(vdvk.map(c => c.id_user_creation).filter(v => v != null)));
-            const spec = {};
+            const sids = Array.from(new Set(vdvk.map(c => c.id_site_bdc != null ? c.id_site_bdc : c.id_site).filter(v => v != null)));
+            const spec = {}, lexus = {};
             if (uids.length) {
               const ru = await supabase.from('USER').select('ID_User,VN_VO').in('ID_User', uids);
               (ru.data || []).forEach(u => { spec[u.ID_User] = String(u.VN_VO || '').toUpperCase(); });
             }
-            vdvk.forEach(c => { c.vn_vo_effectif = spec[c.id_user_creation] === 'VO' ? 'VO' : 'VN'; });
+            if (sids.length) {
+              const rs = await supabase.from('SITE').select('ID_SITE,RESEAU').in('ID_SITE', sids);
+              (rs.data || []).forEach(x => { lexus[x.ID_SITE] = String(x.RESEAU || '').toUpperCase() === 'LEXUS'; });
+            }
+            vdvk.forEach(c => {
+              const sid = c.id_site_bdc != null ? c.id_site_bdc : c.id_site;
+              c.vn_vo_effectif = (lexus[sid] || spec[c.id_user_creation] === 'VO') ? 'VO' : 'VN';
+            });
           }
         }
       } catch (e) { /* les pastilles sont un confort */ }
