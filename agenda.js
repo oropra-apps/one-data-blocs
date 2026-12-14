@@ -1,4 +1,8 @@
 // ============================================================================
+//  v60 (14/12/2026) : résultat de recherche BIEN PLUS VISIBLE (retour sur un
+//    agenda chargé) : double cadre rouge épais, étiquette « Trouvé », et tous
+//    les autres événements passent en transparence tant que le résultat est
+//    sélectionné. Tout revient à la normale en vidant le champ de recherche.
 //  v59 (14/12/2026) : le rendez-vous trouvé par la recherche reste ENCADRÉ
 //    EN ROUGE (#c2554d) après son clignotement, pour qu'on ne le perde pas de
 //    vue. Le cadre tient aux rechargements de l'agenda ; il s'efface quand on
@@ -2017,9 +2021,13 @@ OD.define('agenda', {
 #agenda-root .agr-msg.agr-pied{font-size:11.5px;color:#9bb3d1;border-top:1.5px solid #eef2f8;margin-top:4px}
 @keyframes ag-trouve{0%,100%{box-shadow:0 0 0 0 rgba(250,192,85,0)}25%,75%{box-shadow:0 0 0 4px rgba(250,192,85,.95)}50%{box-shadow:0 0 0 2px rgba(250,192,85,.5)}}
 #agenda-root .fc .fc-event.ag-trouve{animation:ag-trouve 1.3s ease-in-out 3;z-index:6!important}
-#agenda-root .fc .fc-event.ag-trouve-fixe{outline:3px solid #c2554d!important;outline-offset:1px;z-index:6!important}
-#agenda-root .fc .fc-list-event.ag-trouve-fixe td{background:rgba(194,85,77,.10)!important}
-#agenda-root .fc .fc-list-event.ag-trouve-fixe{outline:none!important;box-shadow:inset 3px 0 0 #c2554d}
+#agenda-root .fc .fc-event.ag-trouve-fixe{box-shadow:inset 0 0 0 3px #c2554d,0 0 0 3px #c2554d,0 0 0 6px rgba(194,85,77,.35),0 6px 18px rgba(194,85,77,.45);z-index:20!important;opacity:1!important;overflow:visible}
+#agenda-root .fc .fc-timegrid-event.ag-trouve-fixe::after,#agenda-root .fc .fc-daygrid-event.ag-trouve-fixe::after{content:'Trouvé';position:absolute;top:-10px;right:-4px;background:#c2554d;color:#fff;font:800 10px/1 "Nunito Sans",system-ui,sans-serif;letter-spacing:.03em;text-transform:uppercase;padding:4px 7px;border-radius:6px;box-shadow:0 2px 6px rgba(194,85,77,.45);pointer-events:none;z-index:2}
+#agenda-root .fc .fc-daygrid-event.ag-trouve-fixe{position:relative}
+#agenda-root.ag-a-trouve .fc .fc-event:not(.ag-trouve-fixe){opacity:.28;transition:opacity .25s}
+#agenda-root.ag-a-trouve .fc .fc-list-event:not(.ag-trouve-fixe){opacity:.35}
+#agenda-root .fc .fc-list-event.ag-trouve-fixe td{background:rgba(194,85,77,.14)!important;font-weight:800}
+#agenda-root .fc .fc-list-event.ag-trouve-fixe{box-shadow:inset 5px 0 0 #c2554d}
 @media(max-width:640px){#agenda-root #agenda-rech{max-width:none;margin-bottom:8px}#agenda-root .agr-q{flex-basis:auto}#agenda-root .agr-it{flex-wrap:wrap;gap:4px 10px}#agenda-root .agr-t{flex-basis:100%;padding-left:19px}}
 #agenda-ov .agm-foot-edit .agm-save{flex:1}
 #agenda-ov .agm-del{border:1.5px solid #f0b6b6;border-radius:10px;padding:12px 16px;background:#fff;color:#c0392b;font-family:inherit;font-weight:800;font-size:14px;cursor:pointer;transition:all .15s}
@@ -2313,7 +2321,16 @@ OD.define('agenda', {
   }
   function effacerTrouve() {
     trouveUid = null;
-    try { const r = __anchor; if (r) r.querySelectorAll('.fc-event.ag-trouve-fixe').forEach(el => el.classList.remove('ag-trouve-fixe')); } catch (e) {}
+    try {
+      const r = __anchor; if (!r) return;
+      r.classList.remove('ag-a-trouve');
+      r.querySelectorAll('.fc-event.ag-trouve-fixe').forEach(el => { el.classList.remove('ag-trouve-fixe'); try { if (el.parentElement) el.parentElement.style.zIndex = el.parentElement.__agZ || ''; } catch (x) {} });
+    } catch (e) {}
+  }
+  // v60 : le résultat passe au premier plan (le conteneur FullCalendar de
+  // l'événement porte un z-index en ligne qui le laissait sous ses voisins).
+  function premierPlan(el) {
+    try { const h = el && el.parentElement; if (h && h.classList.contains('fc-timegrid-event-harness')) { if (h.__agZ === undefined) h.__agZ = h.style.zIndex || ''; h.style.zIndex = '20'; } } catch (e) {}
   }
   const RECH_LIMITE = 40;
   function rechEquipePossible() {
@@ -2485,6 +2502,7 @@ OD.define('agenda', {
     const jour = s.slice(0, 10), heure = s.slice(11, 16) || '08:00';
     cibleRech = { uid: String(r.uid), jusqua: Date.now() + 15000 };
     effacerTrouve(); trouveUid = String(r.uid);
+    try { __anchor.classList.add('ag-a-trouve'); } catch (e) {}
     try {
       if (calendar.view && calendar.view.type === 'timeGridDay') calendar.gotoDate(jour);
       else calendar.changeView('timeGridDay', jour);
@@ -2504,7 +2522,7 @@ OD.define('agenda', {
   }
   function flasher(el) {
     if (!el) return;
-    el.classList.remove('ag-trouve'); void el.offsetWidth; el.classList.add('ag-trouve'); el.classList.add('ag-trouve-fixe');
+    el.classList.remove('ag-trouve'); void el.offsetWidth; el.classList.add('ag-trouve'); el.classList.add('ag-trouve-fixe'); premierPlan(el);
     try { el.scrollIntoView({ block: 'center', behavior: 'smooth' }); } catch (e) {}
     setTimeout(() => { try { el.classList.remove('ag-trouve'); } catch (e) {} }, 4200);
     cibleRech = null;
@@ -2710,7 +2728,7 @@ OD.define('agenda', {
       eventDidMount: (info) => {
         const c = info.event.extendedProps._accent; if (c) { info.el.style.borderLeft = '3px solid ' + c; }
         // v58 : repère pour la recherche, et clignotement du résultat choisi.
-        try { info.el.setAttribute('data-ag-uid', String(info.event.id || '')); if (estCible(info.event)) { const el0 = info.el; setTimeout(() => flasher(el0), 80); } } catch (e) {}
+        try { info.el.setAttribute('data-ag-uid', String(info.event.id || '')); if (estTrouve(info.event)) premierPlan(info.el); if (estCible(info.event)) { const el0 = info.el; setTimeout(() => flasher(el0), 80); } } catch (e) {}
         // v41 : sous le titre, le type de RDV (s'il n'est pas déjà le titre), le
         // véhicule et son immatriculation, puis le commentaire.
         try {
