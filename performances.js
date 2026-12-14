@@ -1,5 +1,7 @@
 // ============================================================================
 //  PERFORMANCES ÉQUIPE — module One Data (OD.define)  v1
+//  v78 (14/12/2026) : chez Lexus, les VD/VK comptent en VO (règle rappelée dans
+//    Reporting › Suivi VN) ; le calcul est fait côté base.
 //  v77 (12/12/2026) : Reporting › Stock et portefeuille Toyota-Lexus — la liste de toutes
 //    les commandes devient paginée (25, 50, 100 ou 200 lignes par page), avec une
 //    recherche libre (n° de commande, client, VIN, modèle, vendeur) et un filtre sur
@@ -4812,7 +4814,7 @@ OD.define('performances', {
       const unMoisVn = moisDe(V.du, V.au).length === 1;
       let h = '<div class="pl-bar"><span class="pl-lbl">Période</span>' + barreFact(V, 'vn')
         + '<span class="cg-outils"><button type="button" class="cg-btn" data-vn-xls="mois" title="Commandes BACS VN de la période, avec livraison souhaitée, date et code AMC">⇩ Excel · commandes VN ' + (unMoisVn ? 'du mois' : 'de la période') + '</button><button type="button" class="cg-btn" data-vn-xls="carnet" title="Commandes VN transmises à Toyota, sans AMC et non facturées">⇩ Excel · carnet non livré</button></span></div>';
-      h += '<div class="pp-regles cg-regle"><b>Les règles :</b> <b>commandes</b> = bons de commande BACS validés, transmis ou clôturés de l\'univers VN (VD/VK compris, sauf ceux des vendeurs VO), grands comptes compris (Performances les montre à part), contre l\'objectif VN de la page Objectifs (particuliers + pro). <b>Livraisons</b> = AMC Toyota du mois, contre l\'objectif AMC de la concession fixé par Toyota. <b>Reste à faire</b> = objectif − réalisé, et ce qu\'il faut faire par jour ouvré restant (lundi-samedi). <b>Carnet</b> = commandes transmises à Toyota, sans AMC et non facturées dans le DMS : « livrable » si la livraison souhaitée tombe au plus tard ce mois-ci.</div>';
+      h += '<div class="pp-regles cg-regle"><b>Les règles :</b> <b>commandes</b> = bons de commande BACS validés, transmis ou clôturés de l\'univers VN (VD/VK compris, sauf ceux des vendeurs VO et ceux des concessions Lexus, comptés en VO), grands comptes compris (Performances les montre à part), contre l\'objectif VN de la page Objectifs (particuliers + pro). <b>Livraisons</b> = AMC Toyota du mois, contre l\'objectif AMC de la concession fixé par Toyota. <b>Reste à faire</b> = objectif − réalisé, et ce qu\'il faut faire par jour ouvré restant (lundi-samedi). <b>Carnet</b> = commandes transmises à Toyota, sans AMC et non facturées dans le DMS : « livrable » si la livraison souhaitée tombe au plus tard ce mois-ci.</div>';
       if (toast) h += '<div class="cg-toast">' + toast + '</div>';
       if (!chargeVn && !dataVn) return h + '<div class="pl-vide">Chargement des commandes et livraisons…</div>';
       if (erreurVn) return h + '<div class="pl-vide err">Le suivi n\'a pas pu être chargé : ' + e(erreurVn) + '</div>';
