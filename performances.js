@@ -1,5 +1,10 @@
 // ============================================================================
 //  PERFORMANCES ÉQUIPE — module One Data (OD.define)  v1
+//  v81 (14/12/2026) : Reporting › Suivi facturation VoP — le filtre « Catégorie de facture »
+//    devient à choix multiple (VoP, VoM, Casse, Inter-groupe, Toutes) et s'applique à tout
+//    l'écran : suivi contre objectif, par mois, par périmètre et liste des factures (il ne
+//    filtrait que la liste du bas, d'où l'impression qu'il ne marchait pas). Export Excel idem.
+//    Catégorie d'une facture : type de client du DMS (règle du contrôle de gestion), via cg_categorie_vo().
 //  v80 (14/12/2026) : Management › Reporting › VO : nouveau rapport « Photos VO » (Planet VO) —
 //    stock photographié, véhicules sans photo depuis + de 7 j, annonces de moins de 10 photos,
 //    délai entre l'entrée en stock et les photos, par site et par mois ; liste et export Excel.
@@ -4502,7 +4507,14 @@ OD.define('performances', {
     G.sel = G.sel instanceof Set ? G.sel : new Set();
     let data = null, charge = false, erreur = null, jeton = 0, toast = '';
     const compteurs = { stock_dbs: null, financement: null, vop: null, primes: null, vn: null };
-    G.cat = G.cat || 'VoP';
+    // v81 : catégories de facture à choix multiple (VoP, VoM, Casse, Inter-groupe) ;
+    // elles s'appliquent au suivi contre objectif, au mois, au périmètre et aux factures.
+    const CATS = ['VoP', 'VoM', 'CASSE', 'GROUPE'];
+    const CHAMP_CAT = { VoP: 'vop', VoM: 'vom', CASSE: 'casse', GROUPE: 'groupe' };
+    if (!Array.isArray(G.cats) || !G.cats.length) G.cats = G.cat && G.cat !== 'tout' && CATS.indexOf(G.cat) >= 0 ? [G.cat] : (G.cat === 'tout' ? CATS.slice() : ['VoP']);
+    const catSel = c => G.cats.indexOf(c) >= 0;
+    const nbSel = x => G.cats.reduce((a, c) => a + Number((x || {})[CHAMP_CAT[c]] || 0), 0);
+    const libSel = () => G.cats.length === CATS.length ? 'Tous VO' : G.cats.map(c => c === 'VoP' ? 'VoP' : c === 'VoM' ? 'VoM' : c === 'CASSE' ? 'Casse' : 'Inter-groupe').join(' + ');
     let listeClasses = null, listeOuverte = false;
     injecterCssControle();
 
@@ -4703,7 +4715,7 @@ OD.define('performances', {
     function filtreesVop() {
       const q = String(G.q || '').trim().toLowerCase();
       return (data && data.lignes || []).filter(l => {
-        if (G.cat && G.cat !== 'tout' && l.cat !== G.cat) return false;
+        if (!catSel(l.cat)) return false;
         if (G.site != null && String(l.id_site) !== String(G.site)) return false;
         if (G.vend && String(l.vendeur || '(sans vendeur)') !== G.vend) return false;
         if (q && [l.client, l.utilisateur, l.vin, l.vendeur, l.site, l.num, l.desig].join(' ').toLowerCase().indexOf(q) < 0) return false;
@@ -4801,7 +4813,7 @@ OD.define('performances', {
     }
     function statsVop(n) {
       const o = { vop: 0, ca: 0, vom: 0, casse: 0, groupe: 0, total: 0 };
-      const ajout = x => { o.vop += x.vop || 0; o.ca += Number(x.ca_vop || 0); o.vom += x.vom || 0; o.casse += x.casse || 0; o.groupe += x.groupe || 0; o.total += x.total || 0; };
+      const ajout = x => { o.vop += nbSel(x); o.ca += Number(x.ca_vop || 0); o.vom += x.vom || 0; o.casse += x.casse || 0; o.groupe += x.groupe || 0; o.total += x.total || 0; };
       if (n.lv === 'vendeur') ajout(n.v);
       else (data.sites || []).filter(x => n.ids == null || n.ids.map(String).indexOf(String(x.id_site)) >= 0).forEach(ajout);
       o.O = n.lv === 'vendeur' ? (n.v.id_user != null ? objectifVop(n.v.id_site, n.v.id_user) : { obj: 0, attendu: 0, pr: 1 })
@@ -4830,18 +4842,19 @@ OD.define('performances', {
       };
       ligne(racine, 0);
       return carte('Par périmètre', 'Le chevron déplie marques, affaires, sites puis vendeurs. Un clic sur un site ou un vendeur filtre les factures ; recliquez pour revenir au groupe. Objectif d\'un vendeur : son objectif individuel de commandes VO, quand son nom DBS correspond à un compte One Data.',
-        '<div class="pl-tw"><table class="pl-t cg-sites cg-pert"><thead><tr><th class="l">Périmètre</th><th class="l">VoP / objectif VO</th><th>Écart au rythme</th><th>CA VoP HT</th><th>VoM</th><th>Casse</th><th>Inter-groupe</th><th>Part VoP</th></tr></thead><tbody>'
+        '<div class="pl-tw"><table class="pl-t cg-sites cg-pert"><thead><tr><th class="l">Périmètre</th><th class="l">' + e(libSel()) + ' / objectif VO</th><th>Écart au rythme</th><th>CA VoP HT</th><th>VoM</th><th>Casse</th><th>Inter-groupe</th><th>Part VoP</th></tr></thead><tbody>'
         + h + '</tbody></table></div>');
     }
     function rendreVop() {
       const [d, f] = periode();
       ODP.css(doc);
       let h = '<div class="pl-bar"><span class="pl-lbl">Factures du</span>' + ODP.barre(d, f, 'cg', DPL ? DPL.bouton(d, f, 'data-cg-dp="1"', 'Choisir les dates') : '')
-        + '<span class="pl-lbl">Catégorie</span><div class="pl-seg">'
-        + [['VoP', 'VoP'], ['VoM', 'VoM'], ['CASSE', 'Casse'], ['GROUPE', 'Inter-groupe'], ['tout', 'Toutes']].map(x => '<button type="button" class="' + (G.cat === x[0] ? 'on' : '') + '" data-cg-cat="' + x[0] + '">' + x[1] + '</button>').join('') + '</div>'
+        + '<span class="pl-lbl">Catégorie de facture</span><div class="pl-seg" title="Choix multiple : cliquez plusieurs catégories">'
+        + [['VoP', 'VoP'], ['VoM', 'VoM'], ['CASSE', 'Casse'], ['GROUPE', 'Inter-groupe']].map(x => '<button type="button" class="' + (catSel(x[0]) ? 'on' : '') + '" aria-pressed="' + catSel(x[0]) + '" data-cg-cat="' + x[0] + '">' + (catSel(x[0]) ? '✓ ' : '') + x[1] + '</button>').join('')
+        + '<button type="button" class="' + (G.cats.length === CATS.length ? 'on' : '') + '" data-cg-cat="tout">Toutes</button></div>'
         + '<input type="search" class="cg-q" data-cg-q placeholder="Client, VIN, n° de facture, vendeur…" value="' + e(G.q) + '">'
         + '<span class="cg-outils"><button type="button" class="cg-btn" data-cg-xls>⇩ Excel</button></span></div>';
-      h += '<div class="pp-regles cg-regle"><b>La règle :</b> une facture VO DBS est une <b>VoP</b> sauf si le client facturé est une <b>société du groupe</b> (vente inter-site : compte DBS « technique » ou affaire du groupe), un <b>marchand (VoM)</b> ou une <b>casse</b> — selon la liste de classement, que vous pouvez compléter ci-dessous. Les factures annulées par un avoir sont exclues.</div>';
+      h += '<div class="pp-regles cg-regle"><b>La règle :</b> la catégorie suit le <b>type de client du DMS</b>, comme les tableaux du contrôle de gestion. <b>Inter-groupe</b> : compte DBS « technique », client de type Rétrocession ou CG, ou société du groupe. <b>VoM</b> : Marchand VO, MRA, Garage / carrosserie. <b>Casse</b> : Casse. Tout autre type est une <b>VoP</b>. Un reclassement saisi ici (colonne Catégorie) l\'emporte sur le DMS ; sans fiche client dans le DMS, la liste de classement s\'applique. Les factures annulées par un avoir sont exclues.</div>';
       if (toast) h += '<div class="cg-toast">' + toast + '</div>';
       if (!charge) return h + '<div class="pl-vide">Chargement des factures…</div>';
       if (erreur) return h + '<div class="pl-vide err">Le suivi n\'a pas pu être chargé : ' + e(erreur) + '</div>';
@@ -4855,11 +4868,11 @@ OD.define('performances', {
         + tuile('Inter-groupe', S.groupe || 0, part(S.groupe || 0), '')
         + '</div>';
       const OG = objectifVop(G.site);
-      const vG = G.site == null ? (S.vop || 0) : ((data.sites || []).find(x => String(x.id_site) === String(G.site)) || {}).vop || 0;
+      const vG = G.site == null ? nbSel(S) : nbSel((data.sites || []).find(x => String(x.id_site) === String(G.site)));
       if (OG.obj > 0) {
         const tx = Math.round(100 * vG / OG.obj);
         const proj = OG.pr < 1 && OG.pr > 0 ? Math.round(vG / OG.pr) : null;
-        h += '<section class="pl-card large cg-hero"><div class="cg-hero-t"><div><span class="pl-tile-t">VoP facturés contre objectif de commandes VO' + (G.site != null ? ' · ' + e(G.siteLabel) : ' · groupe') + '</span>'
+        h += '<section class="pl-card large cg-hero"><div class="cg-hero-t"><div><span class="pl-tile-t">' + e(libSel()) + ' facturés contre objectif de commandes VO' + (G.site != null ? ' · ' + e(G.siteLabel) : ' · groupe') + '</span>'
           + '<div class="cg-hero-n"><b>' + vG.toLocaleString('fr-FR') + '</b><span>/ ' + OG.obj.toLocaleString('fr-FR') + '</span><em class="pl-pill ' + (tx >= 100 ? 'ok' : OG.pr < 1 && vG >= OG.attendu ? 'ok' : 'warn') + '">' + tx + ' % de l\'objectif</em></div></div>'
           + '<div class="cg-hero-leg">' + (OG.pr < 1
               ? '<span>Attendu à date : <b>' + OG.attendu.toLocaleString('fr-FR') + '</b></span><span>Écart au rythme : ' + ecartRythme(vG, OG) + '</span>' + (proj != null ? '<span>Au rythme actuel : <b>' + proj.toLocaleString('fr-FR') + '</b> en fin de période</span>' : '')
@@ -4871,16 +4884,16 @@ OD.define('performances', {
       // Par mois
       const mois = data.mois || [];
       if (mois.length) {
-        const maxV = Math.max(1, ...mois.map(m => m.vop));
+        const maxV = Math.max(1, ...mois.map(m => nbSel(m)));
         const libMois = m => { const [y, mm] = m.split('-'); return new Date(Number(y), Number(mm) - 1, 15).toLocaleDateString('fr-FR', { month: 'short', year: '2-digit' }); };
         const objMois = mm => (data.objectifs || []).filter(o => o.mois === mm && (G.site == null || String(o.id_site) === String(G.site))).reduce((a, o) => a + Number(o.obj || 0), 0);
         const auj = new Date();
         const prMois = mm => { const [y, m] = mm.split('-').map(Number); const m0 = new Date(y, m - 1, 1, 12), m1 = new Date(y, m, 0, 12);
           if (auj < m0 || auj > m1) return 1; return Math.min(1, jOuvres(m0, auj) / (jOuvres(m0, m1) || 1)); };
-        h += carte('Par mois', 'VoP du mois contre l\'objectif de commandes VO du mois' + (G.site != null ? ' · ' + e(G.siteLabel) : '') + '. Pas d\'objectif saisi pour août : les objectifs de juillet couvrent l\'été.',
-          '<div class="pl-tw"><table class="pl-t"><thead><tr><th>Mois</th><th class="l">VoP / objectif VO</th><th>Taux</th><th>CA VoP HT</th><th>VoM</th><th>Casse</th><th>Inter-groupe</th></tr></thead><tbody>'
+        h += carte('Par mois', e(libSel()) + ' du mois contre l\'objectif de commandes VO du mois' + (G.site != null ? ' · ' + e(G.siteLabel) : '') + '. Pas d\'objectif saisi pour août : les objectifs de juillet couvrent l\'été.',
+          '<div class="pl-tw"><table class="pl-t"><thead><tr><th>Mois</th><th class="l">' + e(libSel()) + ' / objectif VO</th><th>Taux</th><th>CA VoP HT</th><th>VoM</th><th>Casse</th><th>Inter-groupe</th></tr></thead><tbody>'
           + mois.map(m => {
-              const vm = G.site == null ? m.vop : (data.lignes || []).filter(l => l.cat === 'VoP' && String(l.id_site) === String(G.site) && String(l.df || '').slice(0, 7) === m.mois).length;
+              const vm = G.site == null ? nbSel(m) : (data.lignes || []).filter(l => catSel(l.cat) && String(l.id_site) === String(G.site) && String(l.df || '').slice(0, 7) === m.mois).length;
               const om = objMois(m.mois);
               return '<tr><td class="l">' + e(libMois(m.mois)) + '</td><td class="l">' + (om > 0 ? barreObj(vm, om, prMois(m.mois)) : '<span class="pl-vol"><i style="width:' + Math.max(4, 100 * vm / maxV) + '%"></i><b>' + vm + '</b></span>') + '</td>'
                 + '<td>' + (om > 0 ? '<span class="pl-pill ' + (vm >= om ? 'ok' : vm >= om * prMois(m.mois) ? 'ok' : 'warn') + '">' + Math.round(100 * vm / om) + ' %</span>' : '<span class="pl-na">—</span>') + '</td>'
@@ -6123,7 +6136,13 @@ OD.define('performances', {
         try { ((wwLib.getFrontWindow && wwLib.getFrontWindow()) || window).open(BACS_BASE + 'order/' + rid, '_blank', 'noopener'); } catch (x) { window.open(BACS_BASE + 'order/' + rid, '_blank', 'noopener'); }
       });
       on('[data-cg-xls]', 'click', ev => exporter(ev.currentTarget));
-      on('[data-cg-cat]', 'click', ev => { G.cat = ev.currentTarget.getAttribute('data-cg-cat'); G.page = 200; rendre(); });
+      on('[data-cg-cat]', 'click', ev => {
+        const c = ev.currentTarget.getAttribute('data-cg-cat');
+        if (c === 'tout') G.cats = G.cats.length === CATS.length ? ['VoP'] : CATS.slice();
+        else if (catSel(c)) { if (G.cats.length > 1) G.cats = G.cats.filter(x => x !== c); }
+        else G.cats = CATS.filter(x => x === c || catSel(x));
+        G.page = 200; rendre();
+      });
       on('[data-cg-classer]', 'click', ev => { ev.stopPropagation(); classer(ev.currentTarget.getAttribute('data-cg-lib'), ev.currentTarget.getAttribute('data-cg-classer')); });
       on('select[data-cg-reclasse]', 'change', ev => { const v = ev.currentTarget.value; if (v) classer(ev.currentTarget.getAttribute('data-cg-reclasse'), v); });
       on('[data-cg-liste]', 'click', async () => {
@@ -6204,7 +6223,7 @@ OD.define('performances', {
     }
     async function exporter(btn) {
       const [d, f] = periode();
-      const nom = (G.ctl === 'stock_dbs' ? 'controle_cdes_non_saisies_DBS_' : G.ctl === 'vop' ? 'facturation_VO_' + (G.cat || 'toutes') + '_' : 'controle_financements_DBS_') + (G.site != null ? String(G.siteLabel || G.site).normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-zA-Z0-9]+/g, '_') + '_' : '') + d + '_' + f + '.xlsx';
+      const nom = (G.ctl === 'stock_dbs' ? 'controle_cdes_non_saisies_DBS_' : G.ctl === 'vop' ? 'facturation_VO_' + (G.cats.length === CATS.length ? 'toutes' : G.cats.join('_')) + '_' : 'controle_financements_DBS_') + (G.site != null ? String(G.siteLabel || G.site).normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-zA-Z0-9]+/g, '_') + '_' : '') + d + '_' + f + '.xlsx';
       return envoyerXls(btn, lignesExport(), nom, G.ctl === 'stock_dbs' ? 'Non saisies DBS' : G.ctl === 'vop' ? 'Facturation VO' : 'Financements');
     }
     async function envoyerXls(btn, rows, nom, feuille) {
