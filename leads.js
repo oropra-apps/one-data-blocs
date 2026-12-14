@@ -1402,7 +1402,8 @@
           + lab('Motif') + '<div class="od-puces m-puces">' + PM_MOTIFS.map(function (c, i) { return puce('motif', i, m.motif) + esc(c[1]) + '</button>'; }).join('') + '</div>'
           + lab('Note pour le collègue (obligatoire)') + '<textarea id="note" class="od-input" placeholder="Ce qu\'il doit savoir avant d\'appeler">' + esc(m.note || '') + '</textarea>'
           + '<label class="m-case"><input type="checkbox" id="confier"' + (m.confier !== false ? ' checked' : '') + '> Lui confier le suivi : le lead passe dans sa liste</label>'
-          + pied('Passer la main', m.vers != null && m.motif != null);
+          // Ticket #69 : bouton toujours actif ; ce qui manque (collègue, motif, note) est dit au clic.
+          + pied('Passer la main', true);
       } else if (m.type === 'attribuer') {
         titre = 'Attribuer à'; p = (m.client ? m.client + ' · ' : '') + (m.rap ? 'le client devient un lead du vendeur, prévenu par notification, e-mail et sur son téléphone. Premier appel dans l\'heure, sinon il retourne dans la campagne.' : 'le vendeur reçoit le lead et le délai de premier appel démarre.');
         h = '<label class="pm-rech">' + ico('loupe') + '<input id="pm-q" class="od-input" type="search" placeholder="Rechercher un vendeur" value="' + esc(m.q || '') + '" aria-label="Rechercher un vendeur"></label>'
@@ -1479,6 +1480,10 @@
       var m = S.modale, l = trouve(S.fiche), note = (m.note || '').trim() || null;
       if (!m || m.envoi) return;
       // Ticket #57 : la note est exigée par passer_main ; on le dit avant l'envoi, curseur dans le champ.
+      if (m.type === 'passer' && (m.vers == null || m.motif == null)) {
+        m.err = m.vers == null ? 'Choisissez le collègue à qui passer la main.' : 'Choisissez un motif (Projet VN, Projet VO, Absence…).';
+        render(); return;
+      }
       if (m.type === 'passer' && (note || '').length < 5) {
         m.err = 'Écrivez une note pour votre collègue (quelques mots sur le besoin du client) : elle est obligatoire pour passer la main.';
         render(); var tn = root.querySelector('#note'); if (tn) try { tn.focus(); } catch (e) {}
@@ -1718,8 +1723,8 @@
       }
       else if (a === 'choix') { garderSaisie(); S.modale.c = Number(v); if (S.modale.type === 'rappel' || S.modale.type === 'rdv') S.modale.quand = isoLocal(CHOIX(S.modale.type)[Number(v)][1]()); }
       else if (a === 'objet') { garderSaisie(); S.modale.obj = Number(v); }
-      else if (a === 'motif') { garderSaisie(); S.modale.motif = Number(v); }
-      else if (a === 'collegue') { garderSaisie(); S.modale.vers = v; }
+      else if (a === 'motif') { garderSaisie(); S.modale.motif = Number(v); S.modale.err = null; }
+      else if (a === 'collegue') { garderSaisie(); S.modale.vers = v; S.modale.err = null; }
       else if (a === 'valider') { valider(); return; }
       else if (a === 'fermer-modale') { if (S.modale && S.modale.envoi) return; S.modale = null; }
       else if (a === 'menu') S.menu = !S.menu;
