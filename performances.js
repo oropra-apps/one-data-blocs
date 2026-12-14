@@ -1,5 +1,8 @@
 // ============================================================================
 //  PERFORMANCES ÉQUIPE — module One Data (OD.define)  v1
+//  v80 (14/12/2026) : Management › Reporting › VO : nouveau rapport « Photos VO » (Planet VO) —
+//    stock photographié, véhicules sans photo depuis + de 7 j, annonces de moins de 10 photos,
+//    délai entre l'entrée en stock et les photos, par site et par mois ; liste et export Excel.
 //  v79 (14/12/2026) : Leads › « Quand arrivent les leads » : colonne « Nuit » (22 h – 7 h)
 //    après 21 h ; La Centrale et La Centrale · favori regroupées (côté base, perf_leads).
 //  v78 (14/12/2026) : chez Lexus, les VD/VK comptent en VO (règle rappelée dans
@@ -4213,6 +4216,278 @@ OD.define('performances', {
     return { charger, rendre };
   }
 
+  // ==========================================================================
+  //  v80 (14/12/2026) — RAPPORT « PHOTOS VO » (Management › Reporting, univers VO)
+  //  Source Planet VO (vo_photos_reporting) : stock VO en vente, photos de chaque
+  //  véhicule (la photo générique du site d'annonces ne compte pas), date des
+  //  premières photos, délai depuis l'entrée en stock. Seuils : 7 jours pour
+  //  photographier, 10 photos pour une annonce complète.
+  // ==========================================================================
+  function montagePhotos(host) {
+    const S = window.__OD_PERF_PHOTOS__ = window.__OD_PERF_PHOTOS__ || { marque: '', site: '', f: '', q: '', tri: 'jours', sens: -1, pg: 0, taille: 50 };
+    let data = null, err = null, enCours = false, jeton = 0, tSaisie = null;
+    const e = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    const nf = n => Number(n || 0).toLocaleString('fr-FR');
+    const dFr = d => d ? String(d).slice(8, 10) + '/' + String(d).slice(5, 7) + '/' + String(d).slice(0, 4) : '';
+    const hFr = t => { if (!t) return ''; const d = new Date(t); return d.toLocaleDateString('fr-FR') + ' à ' + d.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }); };
+    const pc = (a, b) => b ? Math.round(100 * a / b) : null;
+    const med = arr => { const a = arr.filter(x => x != null).slice().sort((x, y) => x - y); if (!a.length) return null; const m = Math.floor(a.length / 2); return a.length % 2 ? a[m] : (a[m - 1] + a[m]) / 2; };
+    const jr = v => v == null ? '–' : (Math.round(v * 10) / 10).toLocaleString('fr-FR') + ' j';
+    const MOIS = ['janv.', 'févr.', 'mars', 'avr.', 'mai', 'juin', 'juil.', 'août', 'sept.', 'oct.', 'nov.', 'déc.'];
+    const libMois = m => MOIS[Number(m.slice(5, 7)) - 1] + ' ' + m.slice(0, 4);
+    const SJ = () => (data && data.seuil_jours) || 7, SP = () => (data && data.seuil_photos) || 10;
+    const ETATS = {
+      retard: ['À photographier · en retard', 'r'], attente: ['À photographier', 'o'],
+      incomplet: ['Photos incomplètes', 'o'], complet: ['Complet', 'v']
+    };
+    const etat = l => l.nb === 0 ? (l.jours > SJ() ? 'retard' : 'attente') : (l.nb < SP() ? 'incomplet' : 'complet');
+
+    async function charger() {
+      const t = ++jeton; enCours = true; err = null; rendre();
+      try {
+        const r = await sb.rpc('vo_photos_reporting');
+        if (t !== jeton) return;
+        if (r.error) throw r.error;
+        data = r.data || { lignes: [], histo: [], sites: [] };
+      } catch (x) { if (t !== jeton) return; err = (x && x.message) || String(x); }
+      enCours = false; rendre();
+    }
+    const site = id => ((data && data.sites) || []).find(s => String(s.id_site) === String(id)) || null;
+    const nomSite = id => { const s = site(id); return s ? s.site : ''; };
+    const reseau = id => { const s = site(id); return s ? String(s.reseau || '').toUpperCase() : ''; };
+    const garde = id => (!S.marque || reseau(id) === S.marque) && (!S.site || String(id) === String(S.site));
+    const base = () => ((data && data.lignes) || []).filter(l => garde(l.id_site));
+
+    function rendre() {
+      if (!host) return;
+      injecterCss();
+      if (enCours && !data) { host.innerHTML = '<div class="ph-root"><div class="ph-vide">Lecture de Planet VO…</div></div>'; return; }
+      if (err && !data) { host.innerHTML = '<div class="ph-root"><div class="ph-vide">Les photos VO n’ont pas pu être lues : ' + e(err) + '<br><button type="button" class="ph-btn" data-ph-relire>Réessayer</button></div></div>'; lier(); return; }
+      if (!data) { host.innerHTML = '<div class="ph-root"></div>'; return; }
+      const L = base();
+      const sites = (data.sites || []).filter(s => !S.marque || String(s.reseau || '').toUpperCase() === S.marque);
+      let h = '<div class="ph-root">';
+
+      // ---- Filtres
+      h += '<div class="ph-bar"><span class="ph-lbl">Marque</span><div class="ph-seg">'
+        + [['', 'Toutes'], ['TOYOTA', 'Toyota'], ['LEXUS', 'Lexus']].map(([v, l]) => '<button type="button" class="' + (S.marque === v ? 'on' : '') + '" data-ph-marque="' + v + '">' + l + '</button>').join('') + '</div>'
+        + '<span class="ph-lbl">Site</span><select class="ph-sel" data-ph-site><option value="">Tous</option>'
+        + sites.map(s => '<option value="' + e(s.id_site) + '"' + (String(S.site) === String(s.id_site) ? ' selected' : '') + '>' + e(s.site) + '</option>').join('') + '</select>'
+        + '<span class="ph-maj">Planet VO relu le ' + e(hFr(data.maj)) + ' · seuils : ' + SJ() + ' jours, ' + SP() + ' photos</span></div>';
+
+      // ---- Chiffres clés
+      const n = L.length, ph = L.filter(l => l.nb > 0).length;
+      const ret = L.filter(l => etat(l) === 'retard').length, inc = L.filter(l => etat(l) === 'incomplet').length;
+      const H = (data.histo || []).filter(x => garde(x.s));
+      const moisC = new Date().getFullYear() + '-' + String(new Date().getMonth() + 1).padStart(2, '0');
+      const mois = [...new Set(H.map(x => x.m))].sort();
+      const moisP = mois.filter(m => m < moisC).pop();
+      const mC = med(H.filter(x => x.m === moisC).map(x => x.d)), mP = moisP ? med(H.filter(x => x.m === moisP).map(x => x.d)) : null;
+      const tuile = (t, v, s, cls, f) => '<div class="ph-tile' + (cls ? ' ' + cls : '') + '"' + (f ? ' data-ph-f="' + f + '" role="button" tabindex="0"' : '') + '><span class="ph-tile-t">' + t + '</span><span class="ph-tile-v">' + v + '</span><span class="ph-tile-s">' + s + '</span></div>';
+      h += '<div class="ph-tiles">'
+        + tuile('Stock VO en vente', nf(n), 'véhicules au statut « en stock » dans Planet VO', '', '')
+        + tuile('Photographiés', (pc(ph, n) == null ? '–' : pc(ph, n) + ' %'), nf(ph) + ' véhicules avec au moins une photo', pc(ph, n) >= 90 ? 'ok' : 'warn', 'photo')
+        + tuile('Sans photo depuis + de ' + SJ() + ' j', nf(ret), 'à photographier en priorité', ret ? 'crit' : 'ok', 'retard')
+        + tuile('Moins de ' + SP() + ' photos', nf(inc), 'annonces à compléter', inc ? 'warn' : 'ok', 'incomplet')
+        + tuile('Délai médian ce mois-ci', jr(mC), 'entre l’entrée en stock et les photos' + (mP != null ? ' · ' + jr(mP) + ' en ' + libMois(moisP) : ''), mC == null ? '' : mC <= SJ() ? 'ok' : 'warn', '')
+        + '</div>';
+
+      // ---- Par site
+      const parS = {};
+      L.forEach(l => { (parS[l.id_site] = parS[l.id_site] || []).push(l); });
+      const hS = {}; H.filter(x => x.m >= (moisP || moisC)).forEach(x => { (hS[x.s] = hS[x.s] || []).push(x.d); });
+      const lien = (v, f, s, cls) => v ? '<button type="button" class="ph-n' + (cls ? ' ' + cls : '') + '" data-ph-f="' + f + '" data-ph-s="' + e(s) + '">' + nf(v) + '</button>' : '<span class="ph-0">–</span>';
+      h += '<section class="ph-card"><header><h3>Par site</h3><p>Stock VO en vente. Le délai médian porte sur les véhicules entrés depuis le début du mois précédent (vendus compris).</p></header>'
+        + '<div class="ph-tw"><table class="ph-t"><thead><tr><th>Site</th><th class="n">Stock</th><th class="n">Photographiés</th><th class="n">Sans photo</th><th class="n">dont + de ' + SJ() + ' j</th><th class="n">Moins de ' + SP() + ' photos</th><th class="n">Délai médian</th></tr></thead><tbody>';
+      const tot = { n: 0, ph: 0, sans: 0, ret: 0, inc: 0 };
+      sites.filter(s => parS[s.id_site]).forEach(s => {
+        const l = parS[s.id_site];
+        const v = { n: l.length, ph: l.filter(x => x.nb > 0).length, sans: l.filter(x => x.nb === 0).length, ret: l.filter(x => etat(x) === 'retard').length, inc: l.filter(x => etat(x) === 'incomplet').length };
+        Object.keys(tot).forEach(k => tot[k] += v[k]);
+        const m = med(hS[s.id_site] || []);
+        h += '<tr><th><span class="ph-m ' + (String(s.reseau).toUpperCase() === 'LEXUS' ? 'lx' : 'ty') + '">' + (String(s.reseau).toUpperCase() === 'LEXUS' ? 'LX' : 'TY') + '</span>' + e(s.site) + '</th>'
+          + '<td class="n b">' + lien(v.n, 'tous', s.id_site) + '</td>'
+          + '<td class="n">' + nf(v.ph) + ' <small>' + (pc(v.ph, v.n) == null ? '' : pc(v.ph, v.n) + ' %') + '</small></td>'
+          + '<td class="n">' + lien(v.sans, 'sans', s.id_site) + '</td>'
+          + '<td class="n">' + lien(v.ret, 'retard', s.id_site, v.ret ? 'crit' : '') + '</td>'
+          + '<td class="n">' + lien(v.inc, 'incomplet', s.id_site, v.inc ? 'warn' : '') + '</td>'
+          + '<td class="n"><span class="ph-pill ' + (m == null ? '' : m <= SJ() ? 'v' : 'o') + '">' + jr(m) + '</span></td></tr>';
+      });
+      h += '</tbody><tfoot><tr><th>Total</th><td class="n b">' + nf(tot.n) + '</td><td class="n">' + nf(tot.ph) + ' <small>' + (pc(tot.ph, tot.n) == null ? '' : pc(tot.ph, tot.n) + ' %') + '</small></td><td class="n">' + nf(tot.sans) + '</td><td class="n">' + nf(tot.ret) + '</td><td class="n">' + nf(tot.inc) + '</td>'
+        + '<td class="n">' + jr(med(H.filter(x => x.m >= (moisP || moisC)).map(x => x.d))) + '</td></tr></tfoot></table></div></section>';
+
+      // ---- Évolution mensuelle
+      const maxE = Math.max(1, ...mois.map(m => H.filter(x => x.m === m).length));
+      h += '<section class="ph-card"><header><h3>Évolution par mois d’entrée en stock</h3><p>Véhicules entrés chaque mois (vendus compris), part photographiée, délai médian et part photographiée dans les ' + SJ() + ' jours. Suivi depuis ' + libMois(String(data.histo_depuis || '2026-09-01').slice(0, 7)) + ' : avant, Planet VO ne donne pas tous les véhicules déjà vendus.</p></header>'
+        + (mois.length ? '<div class="ph-tw"><table class="ph-t"><thead><tr><th>Mois</th><th>Entrées</th><th class="n">Photographiés</th><th class="n">Délai médian</th><th class="n">Dans les ' + SJ() + ' j</th><th class="n">Délai connu</th></tr></thead><tbody>'
+          + mois.map(m => {
+            const x = H.filter(y => y.m === m), p = x.filter(y => y.p).length, d = x.filter(y => y.d != null), dd = d.filter(y => y.d <= SJ()).length, md = med(d.map(y => y.d));
+            return '<tr><th>' + libMois(m) + (m === moisC ? ' <small>en cours</small>' : '') + '</th>'
+              + '<td><span class="ph-vol"><i style="width:' + Math.max(3, 100 * x.length / maxE) + '%"></i><i class="p" style="width:' + (100 * p / maxE) + '%"></i><b>' + nf(x.length) + '</b></span></td>'
+              + '<td class="n">' + nf(p) + ' <small>' + (pc(p, x.length) == null ? '' : pc(p, x.length) + ' %') + '</small></td>'
+              + '<td class="n"><span class="ph-pill ' + (md == null ? '' : md <= SJ() ? 'v' : 'o') + '">' + jr(md) + '</span></td>'
+              + '<td class="n">' + (d.length ? pc(dd, d.length) + ' %' : '–') + '</td>'
+              + '<td class="n"><small>' + nf(d.length) + ' sur ' + nf(p) + '</small></td></tr>';
+          }).join('') + '</tbody></table></div>'
+          + '<div class="ph-leg"><span><i style="background:#acc5e4"></i>Entrés en stock</span><span><i style="background:#2a5ea9"></i>dont photographiés</span><span>« Délai connu » : véhicules dont Planet VO date l’ajout des photos.</span></div>'
+          : '<div class="ph-vide">Aucune entrée en stock sur la période.</div>')
+        + '</section>';
+
+      // ---- Liste
+      const LIB_F = { tous: 'Tout le stock', sans: 'Sans photo', retard: 'Sans photo depuis + de ' + SJ() + ' jours', incomplet: 'Moins de ' + SP() + ' photos', photo: 'Photographiés' };
+      const F = L.filter(l => {
+        if (!S.f && etat(l) === 'complet') return false;
+        if (S.f === 'sans' && l.nb !== 0) return false;
+        if (S.f === 'retard' && etat(l) !== 'retard') return false;
+        if (S.f === 'incomplet' && etat(l) !== 'incomplet') return false;
+        if (S.f === 'photo' && !(l.nb > 0)) return false;
+        if (S.q) {
+          const q = S.q.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
+          const t = [l.immat, l.vin, l.modele, nomSite(l.id_site), l.etape].join(' ').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
+          if (!q.split(/\s+/).filter(Boolean).every(m => t.indexOf(m) >= 0)) return false;
+        }
+        return true;
+      });
+      const cle = { jours: l => l.jours, nb: l => l.nb, site: l => nomSite(l.id_site), modele: l => l.modele || '', immat: l => l.immat || '', delai: l => l.delai == null ? -1 : l.delai, etat: l => ['retard', 'attente', 'incomplet', 'complet'].indexOf(etat(l)), etape: l => l.etape || '' }[S.tri] || (l => l.jours);
+      F.sort((a, b) => { const x = cle(a), y = cle(b); return (x < y ? -1 : x > y ? 1 : 0) * S.sens; });
+      const nbP = Math.max(1, Math.ceil(F.length / S.taille)); if (S.pg >= nbP) S.pg = nbP - 1;
+      const page = F.slice(S.pg * S.taille, (S.pg + 1) * S.taille);
+      const th = (k, l, n2) => '<th class="tri' + (n2 ? ' n' : '') + (S.tri === k ? ' on' : '') + '" data-ph-tri="' + k + '">' + l + (S.tri === k ? (S.sens > 0 ? ' ▲' : ' ▼') : '') + '</th>';
+      h += '<section class="ph-card"><header class="ph-lh"><div><h3>' + e(S.f ? LIB_F[S.f] : 'Véhicules à traiter') + (S.site ? ' · ' + e(nomSite(S.site)) : '') + ' <small>' + nf(F.length) + '</small></h3>'
+        + '<div class="ph-seg petit">' + [['', 'À traiter'], ['retard', 'En retard'], ['incomplet', 'Incomplets'], ['tous', 'Tout le stock']].map(([v, l]) => '<button type="button" class="' + ((S.f || '') === v ? 'on' : '') + '" data-ph-fl="' + v + '">' + l + '</button>').join('') + '</div></div>'
+        + '<div class="ph-lh-d"><input type="search" class="ph-q" data-ph-q placeholder="Rechercher : immatriculation, VIN, modèle…" value="' + e(S.q) + '">'
+        + '<button type="button" class="ph-btn" data-ph-xls title="Les véhicules de cette liste">⇩ Excel · véhicules</button></div></header>'
+        + '<div class="ph-tw"><table class="ph-t"><thead><tr>' + th('immat', 'Immat.') + th('modele', 'Véhicule') + th('site', 'Site') + th('jours', 'Jours en stock', 1) + th('nb', 'Photos', 1) + th('delai', 'Délai photos', 1) + th('etape', 'Étape Planet VO') + th('etat', 'État') + '</tr></thead><tbody>'
+        + (page.length ? page.map(l => { const et = ETATS[etat(l)];
+          return '<tr><td><b>' + e(l.immat || '') + '</b><small class="ph-vin">' + e(l.vin || '') + '</small></td><td>' + e(l.modele || '') + '</td><td>' + e(nomSite(l.id_site)) + '</td>'
+            + '<td class="n">' + nf(l.jours) + ' j<small> depuis le ' + dFr(l.depart) + '</small></td><td class="n">' + nf(l.nb) + '</td>'
+            + '<td class="n">' + (l.delai != null ? nf(l.delai) + ' j<small> le ' + dFr(l.p1) + '</small>' : l.nb > 0 ? '<small>date inconnue</small>' : '') + '</td>'
+            + '<td>' + e(l.etape || '') + '</td><td><span class="ph-pill ' + et[1] + '">' + et[0] + '</span></td></tr>'; }).join('')
+          : '<tr><td colspan="8" class="ph-vide">Aucun véhicule dans cette sélection.</td></tr>')
+        + '</tbody></table></div>';
+      if (F.length > S.taille || S.taille !== 50) {
+        const b = (i, lib, dis, on) => '<button type="button" class="ph-pg' + (on ? ' on' : '') + '"' + (dis ? ' disabled' : ' data-ph-pg="' + i + '"') + '>' + lib + '</button>';
+        const nums = []; for (let i = 0; i < nbP; i++) if (i === 0 || i === nbP - 1 || Math.abs(i - S.pg) <= 2) nums.push(i); else if (nums[nums.length - 1] !== -1) nums.push(-1);
+        h += '<div class="ph-pag"><span>' + nf(S.pg * S.taille + 1) + '–' + nf(Math.min(F.length, (S.pg + 1) * S.taille)) + ' sur ' + nf(F.length) + '</span>'
+          + '<div>' + b(S.pg - 1, '‹', S.pg === 0) + nums.map(i => i < 0 ? '<span>…</span>' : b(i, i + 1, false, i === S.pg)).join('') + b(S.pg + 1, '›', S.pg >= nbP - 1) + '</div>'
+          + '<label>Lignes par page <select data-ph-taille>' + [25, 50, 100, 200].map(x => '<option' + (S.taille === x ? ' selected' : '') + '>' + x + '</option>').join('') + '</select></label></div>';
+      }
+      h += '</section></div>';
+      host.innerHTML = h;
+      lier();
+    }
+
+    function lignesExport() {
+      const L = base().filter(l => {
+        if (!S.f) return etat(l) !== 'complet';
+        if (S.f === 'sans') return l.nb === 0; if (S.f === 'retard') return etat(l) === 'retard';
+        if (S.f === 'incomplet') return etat(l) === 'incomplet'; if (S.f === 'photo') return l.nb > 0; return true;
+      });
+      return L.map(l => ({
+        'Immatriculation': l.immat || '', 'VIN': l.vin || '', 'Marque': l.marque || '', 'Véhicule': l.modele || '', 'Site': nomSite(l.id_site),
+        'Entrée en stock': l.depart || '', 'Jours en stock': l.jours, 'Photos': l.nb, 'Premières photos': l.p1 || '',
+        'Délai photos (j)': l.delai == null ? '' : l.delai, 'Étape Planet VO': l.etape || '', 'État': ETATS[etat(l)][0]
+      }));
+    }
+
+    function lier() {
+      host.querySelectorAll('[data-ph-relire]').forEach(b => b.addEventListener('click', charger));
+      host.querySelectorAll('[data-ph-marque]').forEach(b => b.addEventListener('click', () => { S.marque = b.getAttribute('data-ph-marque'); if (S.site && S.marque && reseau(S.site) !== S.marque) S.site = ''; S.pg = 0; rendre(); }));
+      const ss = host.querySelector('[data-ph-site]'); if (ss) ss.addEventListener('change', () => { S.site = ss.value; S.pg = 0; rendre(); });
+      const versListe = () => { const x = host.querySelector('.ph-lh'); if (x && x.scrollIntoView) x.scrollIntoView({ behavior: 'smooth', block: 'start' }); };
+      host.querySelectorAll('[data-ph-f]').forEach(b => {
+        const go = () => { const f = b.getAttribute('data-ph-f'); S.f = f === 'tous' ? 'tous' : f; const s = b.getAttribute('data-ph-s'); if (s != null) S.site = s; S.pg = 0; rendre(); versListe(); };
+        b.addEventListener('click', go); b.addEventListener('keydown', ev => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); go(); } });
+      });
+      host.querySelectorAll('[data-ph-fl]').forEach(b => b.addEventListener('click', () => { S.f = b.getAttribute('data-ph-fl'); S.pg = 0; rendre(); }));
+      host.querySelectorAll('[data-ph-tri]').forEach(t => t.addEventListener('click', () => { const k = t.getAttribute('data-ph-tri'); if (S.tri === k) S.sens = -S.sens; else { S.tri = k; S.sens = (k === 'jours' || k === 'delai') ? -1 : 1; } rendre(); }));
+      host.querySelectorAll('[data-ph-pg]').forEach(b => b.addEventListener('click', () => { S.pg = Number(b.getAttribute('data-ph-pg')) || 0; rendre(); versListe(); }));
+      const tl = host.querySelector('[data-ph-taille]'); if (tl) tl.addEventListener('change', () => { S.taille = Number(tl.value) || 50; S.pg = 0; rendre(); });
+      const q = host.querySelector('[data-ph-q]');
+      if (q) q.addEventListener('input', () => {
+        S.q = q.value; S.pg = 0; clearTimeout(tSaisie);
+        tSaisie = setTimeout(() => { rendre(); const i2 = host.querySelector('[data-ph-q]'); if (i2) { i2.focus(); const n = i2.value.length; try { i2.setSelectionRange(n, n); } catch (x) { } } }, 250);
+      });
+      const bx = host.querySelector('[data-ph-xls]');
+      if (bx) bx.addEventListener('click', async () => {
+        const rows = lignesExport(); if (!rows.length) return;
+        const lib = bx.textContent; bx.disabled = true; bx.textContent = '⇩ Export…';
+        const d = new Date(), j = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+        try { await telechargerXlsx(rows, 'photos_vo_' + (S.marque || 'toyota_lexus').toLowerCase() + (S.site ? '_site' + S.site : '') + '_' + j + '.xlsx', 'Photos VO'); }
+        catch (x) { console.error('[perf] export photos VO', x); }
+        finally { bx.disabled = false; bx.textContent = lib; }
+      });
+    }
+
+    function injecterCss() {
+      if (doc.getElementById('ph-css')) return;
+      const st = doc.createElement('style'); st.id = 'ph-css';
+      st.textContent = `
+.ph-root{font-size:13px;color:#1c2b45;line-height:1.45}
+.ph-root *{box-sizing:border-box}
+.ph-bar{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;background:#fff;border:1px solid #e3e9f3;border-radius:12px;padding:10px 14px;margin-bottom:14px}
+.ph-lbl{font-size:10.5px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:#8b99b0}
+.ph-seg{display:inline-flex;border:1px solid #acc5e4;border-radius:8px;overflow:hidden}
+.ph-seg button{border:0;background:#fff;padding:6px 11px;font:inherit;font-size:12px;font-weight:700;color:#2a5ea9;cursor:pointer}
+.ph-seg button+button{border-left:1px solid #acc5e4}
+.ph-seg button.on{background:#2a5ea9;color:#fff}
+.ph-seg.petit{margin-top:6px}
+.ph-seg.petit button{padding:4px 10px;font-size:11.5px}
+.ph-sel{border:1px solid #acc5e4;border-radius:8px;padding:6px 10px;font:inherit;font-size:12px;font-weight:700;color:#1F4A85;background:#fff}
+.ph-maj{margin-left:auto;font-size:11.5px;color:#7a8aa3}
+.ph-tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;margin-bottom:14px}
+.ph-tile{background:#fff;border:1px solid #e3e9f3;border-left:4px solid #acc5e4;border-radius:12px;padding:12px 14px;display:flex;flex-direction:column;gap:2px}
+.ph-tile[data-ph-f]{cursor:pointer}
+.ph-tile[data-ph-f]:hover{border-color:#2a5ea9}
+.ph-tile.ok{border-left-color:#53bda7}.ph-tile.warn{border-left-color:#fac055}.ph-tile.crit{border-left-color:#c0524f}
+.ph-tile-t{font-size:10.5px;font-weight:800;letter-spacing:.05em;text-transform:uppercase;color:#7a8aa3}
+.ph-tile-v{font-size:26px;font-weight:800;color:#1F4A85;line-height:1.15}
+.ph-tile-s{font-size:11.5px;color:#7a8aa3}
+.ph-card{background:#fff;border:1px solid #e3e9f3;border-radius:14px;padding:14px 16px;margin-bottom:14px}
+.ph-card header h3{margin:0;font-size:15px;color:#1F4A85}
+.ph-card header h3 small{font-size:12px;color:#7a8aa3;font-weight:700;margin-left:4px}
+.ph-card header p{margin:3px 0 10px;font-size:12px;color:#7a8aa3}
+.ph-lh{display:flex;flex-wrap:wrap;justify-content:space-between;gap:10px;align-items:flex-start;margin-bottom:10px}
+.ph-lh-d{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.ph-q{border:1px solid #acc5e4;border-radius:8px;padding:6px 10px;font:inherit;font-size:12px;min-width:240px;color:#1c2b45}
+.ph-btn{border:1px solid #2a5ea9;background:#fff;color:#2a5ea9;border-radius:8px;padding:6px 12px;font:inherit;font-size:12px;font-weight:700;cursor:pointer}
+.ph-btn:hover{background:#eef4fb}
+.ph-tw{overflow-x:auto}
+.ph-t{width:100%;border-collapse:collapse;font-size:12.5px}
+.ph-t th,.ph-t td{padding:7px 9px;border-bottom:1px solid #eef2f8;text-align:left;vertical-align:top}
+.ph-t thead th{font-size:10.5px;font-weight:800;letter-spacing:.05em;text-transform:uppercase;color:#7a8aa3;background:#f7f9fc;white-space:nowrap}
+.ph-t th.tri{cursor:pointer}.ph-t th.tri.on{color:#2a5ea9}
+.ph-t tbody th{font-weight:700;color:#1F4A85;white-space:nowrap}
+.ph-t .n{text-align:right;white-space:nowrap}
+.ph-t .b{font-weight:800}
+.ph-t small{color:#7a8aa3;font-weight:600}
+.ph-t tfoot th,.ph-t tfoot td{font-weight:800;color:#1F4A85;border-top:2px solid #e3e9f3;border-bottom:0}
+.ph-vin{display:block;font-size:10.5px}
+.ph-m{display:inline-block;font-size:9.5px;font-weight:800;border-radius:4px;padding:1px 4px;margin-right:6px;vertical-align:1px}
+.ph-m.ty{background:#e8eff8;color:#2a5ea9}.ph-m.lx{background:#1F4A85;color:#fff}
+.ph-n{border:0;background:none;font:inherit;font-weight:800;color:#2a5ea9;cursor:pointer;padding:0;text-decoration:underline;text-underline-offset:2px}
+.ph-n.crit{color:#c0524f}.ph-n.warn{color:#9a6a00}
+.ph-0{color:#b7c3d4}
+.ph-pill{display:inline-block;border-radius:999px;padding:2px 9px;font-size:11px;font-weight:800;background:#eef2f8;color:#4a6a8a;white-space:nowrap}
+.ph-pill.v{background:#e3f5f0;color:#0a3d33}.ph-pill.o{background:#fdf1d8;color:#6b4500}.ph-pill.r{background:#f8e3e2;color:#8a2f2c}
+.ph-vol{position:relative;display:block;height:20px;min-width:160px;background:#f4f7fb;border-radius:6px;overflow:hidden}
+.ph-vol i{position:absolute;left:0;top:0;bottom:0;background:#acc5e4}
+.ph-vol i.p{background:#2a5ea9}
+.ph-vol b{position:relative;padding-left:8px;line-height:20px;font-size:11.5px;color:#fff;text-shadow:0 0 2px #1F4A85}
+.ph-leg{display:flex;flex-wrap:wrap;gap:14px;margin-top:8px;font-size:11.5px;color:#7a8aa3}
+.ph-leg i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:5px;vertical-align:-1px}
+.ph-vide{padding:18px;text-align:center;color:#7a8aa3}
+.ph-pag{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;margin-top:10px;font-size:12px;color:#7a8aa3}
+.ph-pag div{display:flex;gap:4px;align-items:center}
+.ph-pg{border:1px solid #acc5e4;background:#fff;color:#2a5ea9;border-radius:6px;min-width:28px;padding:3px 7px;font:inherit;font-weight:700;cursor:pointer}
+.ph-pg.on{background:#2a5ea9;color:#fff}.ph-pg:disabled{opacity:.4;cursor:default}
+.ph-pag select{border:1px solid #acc5e4;border-radius:6px;padding:2px 6px;font:inherit}
+`;
+      (doc.head || doc.documentElement).appendChild(st);
+    }
+    return { charger, rendre };
+  }
+
   function montageControle(host, DPL, mode) {
     // v51 : la même mécanique sert l'onglet Facturation (mode 'facturation'),
     // avec ses deux vues VO et VN et un état à part.
@@ -6259,9 +6534,9 @@ td.pr-clic:hover{background:#eef4fc;box-shadow:inset 0 -2px 0 #2a5ea9}
     const ECRANS = {
       vn: { h: 'fact', ctl: 'vn' }, vo_fact: { h: 'fact', ctl: 'vo_fact' }, labels: { h: 'fact', ctl: 'labels' },
       vop: { h: 'cg', ctl: 'vop' }, primes: { h: 'cg', ctl: 'primes' }, controles: { h: 'cg', ctl: 'stock_dbs' },
-      process: { h: 'process' }, stock_cstr: { h: 'stock' }
+      process: { h: 'process' }, stock_cstr: { h: 'stock' }, vo_photos: { h: 'photos' }
     };
-    const SEL_XLS = '[data-st-xls],[data-cg-xls],[data-vn-xls],[data-vf-xls],[data-vf-cmd],[data-pr-xls],[data-pr-xlsper],[data-pr-xlsdet],[data-pp-xls]';
+    const SEL_XLS = '[data-ph-xls],[data-st-xls],[data-cg-xls],[data-vn-xls],[data-vf-xls],[data-vf-cmd],[data-pr-xls],[data-pr-xlsper],[data-pr-xlsdet],[data-pp-xls]';
     const R = window.__OD_REP__ = window.__OD_REP__ || { cle: null, q: '' };
     let catalogue = null, catErreur = null, catJeton = 0;
     const eR = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -6288,6 +6563,9 @@ td.pr-clic:hover{background:#eef4fc;box-shadow:inset 0 -2px 0 #2a5ea9}
     // v76 : écran du rapport « Stock et portefeuille Toyota-Lexus ».
     const __stockHote = doc.createElement('div'); __stockHote.style.display = 'none'; __repCorps.appendChild(__stockHote);
     const ctlStock = montageStock(__stockHote); let stockCharge = false;
+    // v80 : écran du rapport « Photos VO ».
+    const __photosHote = doc.createElement('div'); __photosHote.style.display = 'none'; __repCorps.appendChild(__photosHote);
+    const ctlPhotos = montagePhotos(__photosHote); let photosCharge = false;
     injecterCssReporting();
 
     function hashRep(cle) {
@@ -6408,12 +6686,14 @@ td.pr-clic:hover{background:#eef4fc;box-shadow:inset 0 -2px 0 #2a5ea9}
       __controleHote.style.display = ec.h === 'cg' ? '' : 'none';
       __processHote.style.display = ec.h === 'process' ? '' : 'none';
       __stockHote.style.display = ec.h === 'stock' ? '' : 'none';
+      __photosHote.style.display = ec.h === 'photos' ? '' : 'none';
       rendreEntete();
       if (ec.h === 'fact' || ec.h === 'cg') {
         const G = ec.h === 'fact' ? window.__OD_PERF_FACT__ : window.__OD_PERF_CG__;
         if (G) { G.rep = cle; if (cle !== 'controles' || (G.ctl !== 'stock_dbs' && G.ctl !== 'financement')) G.ctl = ec.ctl; if (G.sel && G.sel.clear) G.sel.clear(); G.code = ''; G.page = 200; }
         if (ec.h === 'fact') { factCharge = true; ctlFact.charger(); } else { controleCharge = true; ctlControle.charger(); }
       } else if (ec.h === 'stock') { if (!stockCharge) { stockCharge = true; ctlStock.charger(); } else ctlStock.rendre(); }
+      else if (ec.h === 'photos') { if (!photosCharge) { photosCharge = true; ctlPhotos.charger(); } else ctlPhotos.rendre(); }
       else if (!processCharge) { processCharge = true; ctlProcess.charger(); }
       try { (doc.defaultView || window).scrollTo(0, 0); } catch (x) { }
     }
@@ -6593,6 +6873,7 @@ td.pr-clic:hover{background:#eef4fc;box-shadow:inset 0 -2px 0 #2a5ea9}
       __controleHote.style.display = h === 'cg' ? '' : 'none';
       __processHote.style.display = h === 'process' ? '' : 'none';
       __stockHote.style.display = 'none';
+      __photosHote.style.display = 'none';
       if (h === 'fact') {
         const G = window.__OD_PERF_FACT__;
         if (G) { G.rep = null; if (['vn', 'vo_fact', 'labels'].indexOf(G.ctl) < 0) G.ctl = (String(((((wwLib.getFrontWindow && wwLib.getFrontWindow()) || window).oropraUser) || {}).VN_VO || '').toUpperCase() === 'VO') ? 'vo_fact' : 'vn'; }
