@@ -75,6 +75,29 @@
     loupe: '<circle cx="11" cy="11" r="6.5"/><path d="M16 16l4 4"/>',
     maj: '<path d="M19 8a7.5 7.5 0 1 0 1 5.5M19 3.5V8h-4.5"/>'
   };
+  I.client = '<circle cx="12" cy="8" r="3.6"/><path d="M4.5 20a7.5 7.5 0 0 1 15 0"/>';
+  // 11/12 (retours Lexus) : dernier commentaire du vendeur dans la liste, lien vers la
+  // fiche client mis en avant, écoute des appels dans le journal du lead.
+  CSS += ".odl .od-liste-tete,.odl .od-ligne{grid-template-columns:minmax(0,1.35fr) minmax(0,.7fr) 128px 168px minmax(0,1.25fr) 124px 24px;column-gap:10px}"
+    + ".odl .od-liste--seul .od-liste-tete,.odl .od-liste--seul .od-ligne{grid-template-columns:minmax(0,1.1fr) 140px 180px minmax(0,1.3fr) 130px 28px}"
+    + ".odl .od-com{display:flex;align-items:flex-start;gap:6px;min-width:0;font:600 12.5px/17px var(--font-sans);color:var(--encre)}"
+    + ".odl .od-com__t{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}"
+    + ".odl .od-com--ouvert{flex-wrap:wrap}.odl .od-com--ouvert .od-com__t{white-space:pre-line;overflow-wrap:anywhere}"
+    + ".odl .od-com--vide{color:var(--encre-3)}"
+    + ".odl .od-com__plus{flex:0 0 auto;width:20px;height:20px;padding:0;border-radius:50%;border:1px solid var(--bleu-clair);background:var(--surface);color:var(--bleu);font:700 13px/1 var(--font-sans);display:inline-flex;align-items:center;justify-content:center;cursor:pointer}"
+    + ".odl .od-com__plus:hover{background:var(--bleu-pale)}"
+    + ".odl .od-com__qui{flex-basis:100%;font:600 11.5px/15px var(--font-sans);color:var(--encre-2)}"
+    + ".odl .od-carte-lead__com{grid-column:2/4;display:block;margin-top:2px}"
+    + ".odl .od-fichecli{display:inline-flex;align-items:center;gap:8px;min-height:38px;padding:0 12px;border-radius:var(--rayon-champ);border:1.5px solid var(--bleu);background:var(--bleu-pale);color:var(--bleu-fonce);font:800 14px/18px var(--font-sans);cursor:pointer;white-space:nowrap;text-decoration:none}"
+    + ".odl .od-fichecli:hover{background:var(--bleu);color:#fff}"
+    + ".odl .od-fichecli--large{display:flex;width:100%;justify-content:center;min-height:44px;font-size:15px;margin-top:4px}"
+    + ".odl .od-mobile-hero .od-fichecli{display:flex;width:100%;justify-content:center;margin-top:12px;background:#fff;border-color:#fff;color:var(--bleu-fonce)}"
+    + ".odl .jr-audio{display:flex;align-items:center;gap:8px;margin-top:6px;padding:4px 10px 4px 4px;border-radius:var(--rayon-rond);background:#e7f3fb;max-width:300px}"
+    + ".odl .jr-play{width:28px;height:28px;padding:0;border-radius:50%;border:0;background:#60AEDF;color:#fff;display:inline-flex;align-items:center;justify-content:center;cursor:pointer;flex:0 0 auto}"
+    + ".odl .jr-play:hover{background:var(--bleu)}.odl .jr-play svg{width:12px;height:12px;fill:currentColor}"
+    + ".odl .jr-audio__barre{flex:1;height:4px;border-radius:2px;background:rgba(96,174,223,.3);overflow:hidden}"
+    + ".odl .jr-audio__barre i{display:block;height:100%;width:0;background:#60AEDF}"
+    + ".odl .jr-audio__d{font:700 11.5px/14px var(--font-sans);color:var(--encre-2);font-variant-numeric:tabular-nums;white-space:nowrap}";
   function ico(n) { return '<svg class="od-ico" viewBox="0 0 24 24" aria-hidden="true">' + I[n] + '</svg>'; }
 
   // ── Outils ─────────────────────────────────────────────────────────────────
@@ -266,9 +289,13 @@
         vehicule: modeleAff(r.vehicule || ''), st: r.statut, ech: dt(r.echeance), cree: dt(r.arrive_le) || dt(r.recu_le), recu: dt(r.recu_le),
         ct: ct, contacte: !!r.contacte, statutLead: r.statut_lead, tel: r.telephone, mail: r.email, idClient: r.id_client, idSite: r.id_site,
         site: siteNom(r.site), univers: r.univers || 'VN', pro: r.clientele === 'pro', message: r.message, sf: r.sf_lead_id, prop: r.proposition, rdvPasse: !!r.rdv_passe, closLe: dt(r.clos_le),
-        idUser: r.id_user != null ? String(r.id_user) : null, vendeur: propre(r.vendeur) || '', aSolder: !!r.a_solder
+        idUser: r.id_user != null ? String(r.id_user) : null, vendeur: propre(r.vendeur) || '', aSolder: !!r.a_solder,
+        com: comDe(r.commentaire)
       };
     }
+    // 11/12 (retour Lexus) : dernier commentaire saisi par le vendeur pendant le traitement
+    // (notes du lead management et rapports du cycle, calculés en base par lead_dernier_commentaire).
+    function comDe(c) { if (!c || !c.t) return null; return { t: String(c.t).trim(), le: dt(c.le), par: propre(c.par) || '' }; }
     // 08/12 : un client revenu par un autre canal (ou dont la marque renvoie la même
     // demande) pendant que son dossier est ouvert chez le même vendeur ne fait plus
     // qu'une ligne : la demande à traiter en premier porte la ligne, les autres sont
@@ -290,6 +317,7 @@
         p.ct = ls.reduce(function (t, l) { return t.concat(l.ct); }, []).filter(function (c) { var c2 = c.k + c.q.getTime(); if (vus[c2]) return false; vus[c2] = 1; return true; }).sort(function (a, b) { return a.q - b.q; });
         p.contacte = ls.some(function (l) { return l.contacte; });
         p.aSolder = ls.every(function (l) { return l.aSolder; });
+        p.com = ls.reduce(function (m, l) { return l.com && (!m || (l.com.le || 0) > (m.le || 0)) ? l.com : m; }, null);
         out.push(p);
       });
       return out.sort(function (a, b) { return (b.recu || 0) - (a.recu || 0); });
@@ -371,7 +399,10 @@
       var jour = function (d) { return d.getFullYear() + '-' + d2(d.getMonth() + 1) + '-' + d2(d.getDate()); };
       return Promise.all([
         rpc('poste_site_leads', { p_sites: sitesVus(), p_du: jour(dep), p_au: jour(auj) }).then(function (r) {
-          M.pool = (r || []).filter(function (x) { return !x.id_user_attribue && (x.statut === 'recu' || x.statut === 'resolu'); });
+          // Ticket #60 : le Pool, c'est la zone « piscine » calculée en base, comme la pastille
+          // de la barre du haut (lead_pool_compte). Filtrer sur le statut écartait les leads
+          // libres au statut « attribue » sans vendeur (BACS des sites sans Vroom Team).
+          M.pool = (r || []).filter(function (x) { return !x.id_user_attribue && x.zone === 'piscine'; });
         }).catch(function () { M.pool = []; }),
         rpc('campagne_libres', { p_viewer_id_user: M.moi, p_site_ids: sitesVus() }).then(function (r) { M.camp = r || []; return chargerCampInfos(); }).catch(function () { M.camp = []; M.campInf = {}; }),
         rpc('poste_congelateur', { p_sites: sitesVus(), p_depuis: null }).then(function (r) { M.cong = Array.isArray(r) ? r : ((r && r.leads) || []); }).catch(function () { M.cong = []; })
@@ -606,11 +637,23 @@
       else bits.push('reçu ' + court(l.cree));
       return bits.join(' · ');
     }
+    // 11/12 (retour Lexus) : colonne « Dernier commentaire » entre Délai et Statut ;
+    // « + » l'étend quand il est trop long pour la ligne.
+    var COM_MAX = 55;
+    function comCell(l) {
+      var c = l.com;
+      if (!c) return '<span class="od-com od-com--vide">—</span>';
+      var long = c.t.length > COM_MAX || /\n/.test(c.t), ouv = !!(S.com && S.com[l.id]);
+      var info = [c.par, c.le ? court(c.le) : ''].filter(Boolean).join(' · ');
+      return '<span class="od-com' + (ouv ? ' od-com--ouvert' : '') + '" title="' + esc(ouv ? info : (info ? info + ' : ' : '') + c.t) + '"><span class="od-com__t">' + esc(ouv ? c.t : c.t.replace(/\s+/g, ' ')) + '</span>'
+        + (long ? '<button type="button" class="od-com__plus" data-a="com" data-v="' + l.id + '" aria-expanded="' + ouv + '" aria-label="' + (ouv ? 'Réduire le commentaire' : 'Lire tout le commentaire') + '">' + (ouv ? '−' : '+') + '</button>' : '')
+        + (ouv && info ? '<small class="od-com__qui">' + esc(info) + '</small>' : '') + '</span>';
+    }
     function ligne(l) {
       return '<div class="od-ligne ' + liser(l) + (ouvert(l) ? '' : ' od-ligne--close') + '" data-a="fiche" data-v="' + l.id + '" role="button" tabindex="0" title="' + esc(univLib(l) + ' · ' + l.origine) + '">'
         + '<span><span class="od-ligne__nom">' + esc(l.client) + (l.autres ? ' <span class="od-multi" title="' + esc((l.autres.length + 1) + ' demandes de ce client : ' + [l].concat(l.autres).map(function (a) { return a.origine + ' (' + court(a.cree) + ')'; }).join(', ')) + '">' + (l.autres.length + 1) + ' demandes</span>' : '') + '</span><span class="od-ligne__sous">' + esc(sous(l)) + '</span></span>'
         + (S.vue === 'chef' ? '<span class="od-ligne__cell">' + esc(vendeurDe(l)) + '</span>' : '') + '<span>' + contacts(l) + '</span>'
-        + '<span>' + delai(l) + '</span><span>' + statut(l.st, l) + '</span><span class="od-btn od-btn--discret od-btn--icone" aria-hidden="true">' + ico('chevron') + '</span></div>';
+        + '<span>' + delai(l) + '</span><span>' + comCell(l) + '</span><span>' + statut(l.st, l) + '</span><span class="od-btn od-btn--discret od-btn--icone" aria-hidden="true">' + ico('chevron') + '</span></div>';
     }
     function carte(l) {
       var appel = ouvert(l) && l.tel && !apercu(l);
@@ -618,7 +661,7 @@
         + '<span><span class="od-carte-lead__nom" style="display:block">' + esc(l.client) + '</span><span class="od-carte-lead__quand">' + esc(court(l.cree) + ' · ' + l.origine) + '</span></span>'
         + '<span class="od-carte-lead__actions">' + (appel ? '<button type="button" class="od-btn od-btn--appel-contour od-btn--icone" data-a="appeler" data-v="' + l.id + '" aria-label="Appeler par 3CX">' + ico('tel') + '</button>' : '')
         + '<span class="od-btn od-btn--discret od-btn--icone" aria-hidden="true">' + ico('chevron') + '</span></span>'
-        + '<span class="od-carte-lead__pied">' + statut(l.st, l) + delai(l) + contacts(l) + '</span></div>';
+        + '<span class="od-carte-lead__pied">' + statut(l.st, l) + delai(l) + contacts(l) + '</span>' + (l.com ? '<span class="od-carte-lead__com">' + comCell(l) + '</span>' : '') + '</div>';
     }
     // 07/12 : tri par colonne (clic sur l'en-tête ; second clic = ordre inverse).
     // Sans choix, l'ordre reste celui du délai (retards d'abord, puis échéance la plus proche).
@@ -650,7 +693,7 @@
     function liste(arr, vide) {
       if (!arr.length) return '<div class="od-liste"><div class="liste-vide">' + esc(vide) + '</div></div><div class="liste-mobile"><div class="liste-vide" style="border:0">' + esc(vide) + '</div></div>';
       arr = trie(arr);
-      return '<div class="od-liste' + (S.vue === 'chef' ? '' : ' od-liste--seul') + '"><div class="od-liste-tete">' + th('client', 'Client') + (S.vue === 'chef' ? th('vendeur', 'Vendeur') : '') + th('contacts', 'Contacts') + th('delai', 'Délai') + th('statut', 'Statut') + '<span></span></div>' + arr.map(ligne).join('') + '</div>'
+      return '<div class="od-liste' + (S.vue === 'chef' ? '' : ' od-liste--seul') + '"><div class="od-liste-tete">' + th('client', 'Client') + (S.vue === 'chef' ? th('vendeur', 'Vendeur') : '') + th('contacts', 'Contacts') + th('delai', 'Délai') + '<span>Dernier commentaire</span>' + th('statut', 'Statut') + '<span></span></div>' + arr.map(ligne).join('') + '</div>'
         + '<div class="liste-mobile">' + arr.map(carte).join('') + '</div>';
     }
     function puces() {
@@ -993,9 +1036,10 @@
       if (l.aSolder) return 'À solder : ' + raisonSolder(l) + '. Relancez (rappel ou rendez-vous) ou clôturez.';
       if (!l.ech) return 'Aucune étape prévue';
       if (l.st === 'rdv') return l.rdvPasse ? 'Rendez-vous passé le ' + quand(l.ech) + ' : compte rendu à faire dans l\'agenda' : 'Prochaine étape : rendez-vous ' + quand(l.ech);
-      if (l.st === 'a-rappeler') return 'Prochaine étape : rappel promis ' + quand(l.ech);
-      if (relance(l)) return 'Client contacté : rappelez-le ou fixez un rendez-vous avant ' + quand(l.ech);
-      return 'Prochaine étape : premier appel avant ' + quand(l.ech);
+      var passe = l.ech < maintenant();
+      if (l.st === 'a-rappeler') return passe ? 'Rappel promis pour ' + quand(l.ech) + ', pas encore fait : rappelez le client' : 'Prochaine étape : rappel promis ' + quand(l.ech);
+      if (relance(l)) return passe ? 'Client déjà contacté : la relance (rappel ou rendez-vous) était à faire au plus tard ' + quand(l.ech) : 'Client déjà contacté : rappelez-le ou fixez un rendez-vous au plus tard ' + quand(l.ech);
+      return passe ? 'Premier appel à faire au plus tard ' + quand(l.ech) + ', pas encore fait : appelez le client' : 'Prochaine étape : premier appel au plus tard ' + quand(l.ech);
     }
     var CANAL = { sms: 'SMS', rcs: 'RCS', whatsapp: 'WhatsApp', wa: 'WhatsApp', 'e-mail': 'E-mail', email: 'E-mail', appel: 'Appel' };
     function canalLib(c) { c = String(c || ''); return CANAL[c.toLowerCase()] || c; }
@@ -1030,11 +1074,19 @@
         o.qui = inb ? 'Client' : o.auto ? (m.par || '') : (m.par ? 'par ' + propre(m.par) : '');
         var txt = String(m.texte || '').replace(/\s+/g, ' ').trim();
         o.ap = m.k === 'appel' ? [m.resume, m.suite].filter(Boolean).join(' · ') || (m.texte ? 'Transcription disponible' : '') : (sujet ? sujet + (txt ? ' · ' : '') : '') + txt;
+        // 11/12 (retour Lexus) : bouton d'écoute visible sur la ligne de l'appel (même règle
+        // d'accès que l'onglet Contacts : la base ne donne l'enregistrement qu'au vendeur de
+        // l'appel et à sa hiérarchie).
+        if (m.k === 'appel' && m.enreg && l) {
+          o.audio = { cle: 'au' + l.id + '_' + e.i, d: Number(m.duree) || 0 };
+          M.audio = M.audio || {}; M.audio[o.audio.cle] = m.enreg;
+        }
         if (m.k === 'appel') {
           if (m.texte || (m.points && m.points.length) || m.suite)
             o.det = (m.points && m.points.length ? '<p class="ech-l"><b>Points clés</b></p><ul class="ech-pts">' + m.points.map(function (x) { return '<li>' + esc(typeof x === 'string' ? x : JSON.stringify(x)) + '</li>'; }).join('') + '</ul>' : '')
               + (m.suite ? '<p class="ech-l"><b>Suite</b>' + esc(m.suite) + '</p>' : '')
               + (m.texte ? '<p class="ech-l"><b>Transcription</b></p>' + transcription(m.texte) : '');
+          if (m.reserve && Number(m.duree) > 0) o.det = (o.det || '') + '<p class="m-aide">Transcription et enregistrement réservés au vendeur de l\'appel et à sa hiérarchie.</p>';
         } else if (txt.length > 110 || /\n/.test(String(m.texte || ''))) {
           o.det = (sujet ? '<p class="ech-l"><b>' + esc(sujet) + '</b></p>' : '') + '<div class="ech-txt">' + esc(m.texte || '') + '</div>';
         }
@@ -1067,7 +1119,7 @@
         + '<div class="jr-b"><div class="jr-l1">' + (q ? '<span class="jr-h">' + hm(q) + '</span>' : '') + '<span class="jr-t">' + esc(o.t) + '</span></div>'
         + (o.qui || o.tags.length ? '<div class="jr-l2">' + (o.qui ? '<span class="' + (o.cli ? 'jr-cli' : 'jr-qui') + '">' + esc(o.qui) + '</span>' : '') + '</div>' : '')
         + (montrerAp ? '<p class="jr-ap' + (o.apCli ? ' jr-ap--cli' : '') + '">' + esc(ap) + '</p>' : '')
-        + (o.corps ? '<div class="jr-corps">' + o.corps + '</div>' : '') + '</div>'
+        + (o.corps ? '<div class="jr-corps">' + o.corps + '</div>' : '') + (o.audio ? lecteur(o.audio.cle, o.audio.d) : '') + '</div>'
         + (o.det ? '<button type="button" class="jr-plus" data-a="ech" data-v="' + o.cle + '" aria-expanded="' + ouvert + '" aria-label="' + (ouvert ? 'Masquer le détail' : 'Voir le détail') + '">' + (ouvert ? '−' : '+') + '</button>' : '<span></span>')
         + (o.det && ouvert ? '<div class="jr-det">' + o.det + '</div>' : '')
         + '</div>';
@@ -1087,6 +1139,42 @@
         h += jrLigne(e, l);
       });
       return h;
+    }
+    // 11/12 (retour Lexus) : lecteur des enregistrements d'appel du journal. Un seul
+    // lecteur pour la page ; l'URL est signée au chargement du journal, pas au clic
+    // (Safari refuse play() après une attente réseau).
+    var AUD = null, AUD_CLE = null;
+    var I_PLAY = '<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M3 1.5v9l7.5-4.5z"/></svg>', I_PAUSE = '<svg viewBox="0 0 12 12" aria-hidden="true"><rect x="2" y="1.5" width="3" height="9" rx=".8"/><rect x="7" y="1.5" width="3" height="9" rx=".8"/></svg>';
+    function lecteur(cle, d) {
+      var actif = AUD_CLE === cle && AUD && !AUD.paused, pc = AUD_CLE === cle && AUD && AUD.duration ? Math.round(100 * AUD.currentTime / AUD.duration) : 0;
+      return '<div class="jr-audio"><button type="button" class="jr-play" data-a="ecoute" data-v="' + cle + '" aria-label="' + (actif ? 'Mettre en pause' : 'Écouter l\'appel') + '">' + (actif ? I_PAUSE : I_PLAY) + '</button>'
+        + '<span class="jr-audio__barre"><i data-prog="' + cle + '" style="width:' + pc + '%"></i></span>'
+        + (d ? '<span class="jr-audio__d">' + Math.floor(d / 60) + ' min ' + d2(d % 60) + '</span>' : '') + '</div>';
+    }
+    function ecouter(cle) {
+      var url = M.audio && M.audio[cle]; if (!url) return;
+      if (!AUD) {
+        AUD = new Audio(); AUD.preload = 'none';
+        AUD.addEventListener('timeupdate', function () { var b = root.querySelector('[data-prog="' + AUD_CLE + '"]'); if (b && AUD.duration) b.style.width = Math.round(100 * AUD.currentTime / AUD.duration) + '%'; });
+        ['play', 'pause', 'ended'].forEach(function (ev) { AUD.addEventListener(ev, function () { render(); }); });
+      }
+      if (AUD_CLE === cle && !AUD.paused) { AUD.pause(); return; }
+      if (AUD_CLE !== cle) { AUD.src = url; AUD_CLE = cle; }
+      var p = AUD.play();
+      if (p && p.catch) p.catch(function (er) { toast('Lecture impossible : ' + ((er && er.message) || 'enregistrement indisponible'), true); });
+    }
+    function stopEcoute() { if (AUD && !AUD.paused) try { AUD.pause(); } catch (e) {} }
+    // Les enregistrements sont dans un bucket privé : on signe les URL avant le rendu.
+    function signerAudio(rows) {
+      var RX = /\/storage\/v1\/object\/public\/([^/]+)\/(.+)$/, par = {};
+      rows.forEach(function (m) { var x = m && m.enreg && String(m.enreg).match(RX); if (x) { var b = x[1]; (par[b] = par[b] || []).push({ m: m, p: decodeURIComponent(x[2].split('?')[0]) }); } });
+      return Promise.all(Object.keys(par).map(function (b) {
+        var ps = par[b].map(function (o) { return o.p; }).filter(function (p, i, a) { return a.indexOf(p) === i; });
+        return sb.storage.from(b).createSignedUrls(ps, 3600).then(function (r) {
+          var s = {}; ((r && r.data) || []).forEach(function (d) { if (d && d.path && d.signedUrl) s[d.path] = d.signedUrl; });
+          par[b].forEach(function (o) { o.m.enreg = s[o.p] || null; });
+        }).catch(function () { par[b].forEach(function (o) { o.m.enreg = null; }); });
+      })).then(function () { return rows; });
     }
     function journal(l) {
       var cx = M.cx[l.id];
@@ -1131,7 +1219,12 @@
       var ro = apercu();
       return '<div class="od-carte"><h2 class="od-carte__titre">Coordonnées</h2><p class="coord-tel">' + (l.tel ? esc(telAff(l.tel)) : '<small>Numéro absent</small>') + '</p><p class="coord-mail">' + esc(l.mail || 'E-mail absent') + '</p>'
         + (ro ? '' : '<div class="coord-act"><button type="button" class="od-btn od-btn--second" data-a="canal" data-v="sms"' + (l.tel ? '' : ' disabled') + '>' + ico('sms') + 'SMS</button><button type="button" class="od-btn od-btn--second" data-a="canal" data-v="wa"' + (l.tel ? '' : ' disabled') + '>' + ico('wa') + 'WhatsApp</button><button type="button" class="od-btn od-btn--second" data-a="canal" data-v="mail"' + (l.mail ? '' : ' disabled') + '>' + ico('mail') + 'E-mail</button></div>')
-        + (l.idClient ? '<button type="button" class="lien" data-a="fiche-client">Ouvrir la fiche client ›</button>' : '<p class="m-aide">Pas encore rattaché à une fiche client.</p>') + '</div>';
+        + (l.idClient ? btnFicheCli(l, 'od-fichecli--large') : '<p class="m-aide">Pas encore rattaché à une fiche client.</p>') + '</div>';
+    }
+    // 11/12 (retour Lexus) : l'accès à la fiche client est un vrai bouton, en tête de fiche
+    // et dans Coordonnées, et non plus un lien souligné.
+    function btnFicheCli(l, cls) {
+      return l && l.idClient ? '<button type="button" class="od-fichecli' + (cls ? ' ' + cls : '') + '" data-a="fiche-client">' + ico('client') + '<span>Ouvrir la fiche client</span>' + ico('chevron') + '</button>' : '';
     }
     function urlBacs(p) { return p && p.sf ? URL_BACS + String(p.objet || 'order').toLowerCase() + '/' + p.sf + '/detail' : null; }
     function carteBacs(l) {
@@ -1208,7 +1301,7 @@
         + '<button type="button" class="od-btn od-btn--second" data-a="menu" aria-expanded="' + S.menu + '">Autres actions' + ico('bas') + '</button>'
         + (S.menu ? '<div class="menu-flottant">' + menu() + '</div>' : '') + '</div>';
       return '<div class="od-fiche-tete">' + bandeau(l) + '<div class="od-fiche-tete__ligne"><button type="button" class="od-btn od-btn--second od-btn--icone" data-a="retour" aria-label="Retour à la liste">' + ico('fleche') + '</button>'
-        + '<h1 class="od-fiche-tete__nom">' + esc(l.client) + '</h1><span class="od-fiche-tete__id">#' + l.id + '</span>' + statut(l.st, l) + delai(l) + act + '</div>'
+        + '<h1 class="od-fiche-tete__nom">' + esc(l.client) + '</h1><span class="od-fiche-tete__id">#' + l.id + '</span>' + statut(l.st, l) + delai(l) + btnFicheCli(l) + act + '</div>'
         + '<p class="od-fiche-tete__meta">Univers <b>' + esc(l.univers) + '</b>' + (l.pro ? ' · Client <b>Société</b>' : '') + ' · Vendeur <b>' + esc(vendeurDe(l)) + '</b> · Site <b>' + esc(l.site || '—') + '</b> · Source <b>' + esc(l.origine) + '</b>' + (l.nomLead && sansAccent(l.nomLead).toLowerCase() !== sansAccent(l.client).toLowerCase() ? ' · Nom saisi à la source <b>' + esc(l.nomLead) + '</b>' : '') + '</p>'
         + (l.autres ? '<p class="od-fiche-tete__autres">' + ico('rappel') + '<span><b>' + (l.autres.length + 1) + ' demandes de ce client</b> regroupées sur cette ligne : ' + l.autres.map(function (a) { return esc(a.origine) + ' du ' + esc(court(a.cree)) + ' (#' + a.id + ')'; }).join(', ') + '. Clore ou rendre au Pool s\'applique à toutes.</span></p>' : '') + '</div>'
         + '<div class="fiche-grille3"><div class="fiche-col">' + carteDemande(l) + carteCoord(l) + carteBacs(l) + '</div><div class="fiche-col">' + carteDelco(l) + carteGroupe(l) + '</div><div class="fiche-col">' + journal(l) + '</div></div>';
@@ -1216,7 +1309,7 @@
     function ficheMobile(l) {
       var corps = S.mtab === 'journal' ? journal(l) : S.mtab === 'projet' ? carteDelco(l) + carteGroupe(l) + carteBacs(l) : carteDemande(l) + carteCoord(l);
       var actif = ouvert(l) && !apercu();
-      return '<div class="mfiche"><div class="od-mobile-hero"><div class="od-mobile-hero__haut"><button type="button" class="od-btn od-btn--icone" style="background:rgba(255,255,255,.16);color:#fff" data-a="retour" aria-label="Retour">' + ico('fleche') + '</button><div><p class="od-mobile-hero__nom">' + esc(l.client) + '</p><span class="od-mobile-hero__id">#' + l.id + ' · ' + esc(l.origine) + ' · ' + esc(l.univers) + (l.pro ? ' · Société' : '') + '</span></div></div>'
+      return '<div class="mfiche"><div class="od-mobile-hero"><div class="od-mobile-hero__haut"><button type="button" class="od-btn od-btn--icone" style="background:rgba(255,255,255,.16);color:#fff" data-a="retour" aria-label="Retour">' + ico('fleche') + '</button><div><p class="od-mobile-hero__nom">' + esc(l.client) + '</p><span class="od-mobile-hero__id">#' + l.id + ' · ' + esc(l.origine) + ' · ' + esc(l.univers) + (l.pro ? ' · Société' : '') + '</span></div></div>' + btnFicheCli(l)
         + '<dl class="od-mobile-hero__info"><dt>Statut</dt><dd>' + statut(l.st, l) + '</dd><dt>Délai</dt><dd>' + delai(l) + '</dd></dl>'
         + '<div class="od-onglets-hero" role="tablist">' + [['lead', 'Le lead'], ['projet', 'Le client'], ['journal', 'Journal']].map(function (t) { return '<button type="button" role="tab" data-a="mtab" data-v="' + t[0] + '" aria-selected="' + (S.mtab === t[0]) + '">' + t[1] + '</button>'; }).join('') + '</div></div>'
         + '<div class="od-mobile__corps">' + corps + '</div>'
@@ -1245,7 +1338,7 @@
       }
       if (l && !M.msg[l.id]) {
         M.msg[l.id] = 'charge';
-        rpc('leads_v2_messages', { p_id_lead: Number(l.id) }).then(function (r) { M.msg[l.id] = Array.isArray(r) ? r : []; if (S.fiche === l.id) render(); })
+        rpc('leads_v2_messages', { p_id_lead: Number(l.id) }).then(function (r) { return signerAudio(Array.isArray(r) ? r : []); }).then(function (r) { M.msg[l.id] = r; if (S.fiche === l.id) render(); })
           .catch(function () { M.msg[l.id] = null; });
       }
     }
@@ -1307,7 +1400,7 @@
         h = lab('Collègue') + (!cs ? '<p class="m-aide">Chargement de l\'équipe…</p>' : '<div class="pm-liste" role="radiogroup">' + cs.slice(0, 60).map(function (c) {
             return '<button type="button" class="pm-p" role="radio" data-a="collegue" data-v="' + c.id_user + '" aria-checked="' + (String(m.vers) === String(c.id_user)) + '"><span>' + esc(propre(c.nom)) + '</span><small>' + esc([c.role, (c.sites || []).map(function (s) { return siteNom(s.nom); }).slice(0, 2).join(', '), c.suit ? 'suit déjà ce client' : ''].filter(Boolean).join(' · ')) + '</small></button>'; }).join('') + '</div>')
           + lab('Motif') + '<div class="od-puces m-puces">' + PM_MOTIFS.map(function (c, i) { return puce('motif', i, m.motif) + esc(c[1]) + '</button>'; }).join('') + '</div>'
-          + lab('Note pour le collègue') + '<textarea id="note" class="od-input" placeholder="Ce qu\'il doit savoir avant d\'appeler">' + esc(m.note || '') + '</textarea>'
+          + lab('Note pour le collègue (obligatoire)') + '<textarea id="note" class="od-input" placeholder="Ce qu\'il doit savoir avant d\'appeler">' + esc(m.note || '') + '</textarea>'
           + '<label class="m-case"><input type="checkbox" id="confier"' + (m.confier !== false ? ' checked' : '') + '> Lui confier le suivi : le lead passe dans sa liste</label>'
           + pied('Passer la main', m.vers != null && m.motif != null);
       } else if (m.type === 'attribuer') {
@@ -1385,6 +1478,12 @@
       garderSaisie();
       var m = S.modale, l = trouve(S.fiche), note = (m.note || '').trim() || null;
       if (!m || m.envoi) return;
+      // Ticket #57 : la note est exigée par passer_main ; on le dit avant l'envoi, curseur dans le champ.
+      if (m.type === 'passer' && (note || '').length < 5) {
+        m.err = 'Écrivez une note pour votre collègue (quelques mots sur le besoin du client) : elle est obligatoire pour passer la main.';
+        render(); var tn = root.querySelector('#note'); if (tn) try { tn.focus(); } catch (e) {}
+        return;
+      }
       m.envoi = true; m.err = null; render();
       if (m.type === 'rappel') {
         var d = new Date(m.quand);
@@ -1416,7 +1515,8 @@
         return rpc('passer_main', { p_id_vers: Number(m.vers), p_id_client: c.client != null ? Number(c.client) : (l.idClient != null ? Number(l.idClient) : null),
           p_id_leads: [Number(l.id)], p_confier: m.confier !== false, p_motif: PM_MOTIFS[m.motif][0], p_note: note, p_id_rapports: null })
           .then(function (r) { if (r && r.ok === false) throw new Error(r.motif || r.message || 'Refusé'); var qui = ((c.collegues || []).filter(function (x) { return String(x.id_user) === String(m.vers); })[0] || {}).nom;
-            return apres(m.confier !== false ? 'Suivi confié à ' + propre(qui || 'votre collègue') : propre(qui || 'Votre collègue') + ' est invité sur ce client', m.confier === false); }).catch(echec);
+            var confie = r && r.confies != null ? r.confies > 0 : m.confier !== false;
+            return apres(confie ? 'Suivi confié à ' + propre(qui || 'votre collègue') : propre(qui || 'Votre collègue') + ' est invité sur ce client', !confie); }).catch(echec);
       }
       if (m.type === 'attribuer' && m.rap) {
         return rpc('campagne_attribuer', { p_id_rapport: Number(m.rap), p_id_user: Number(m.vers) }).then(function (r) {
@@ -1541,7 +1641,7 @@
       }
       else if (a === 'filtre') basculeF(v);
       else if (a === 'fiche') ouvrirFiche(v);
-      else if (a === 'retour') { S.fiche = null; S.menu = false; }
+      else if (a === 'retour') { S.fiche = null; S.menu = false; stopEcoute(); }
       else if (a === 'file') S.ouvert = v;
       else if (a === 'cf-seg') S.cf.seg = v;
       else if (a === 'cf-prisme') S.cf.prisme = !S.cf.prisme;
@@ -1626,6 +1726,8 @@
       else if (a === 'tout') S.tout = !S.tout;
       else if (a === 'tri') { var t0 = S.tri || { k: 'delai', desc: false }; S.tri = t0.k === v ? { k: v, desc: !t0.desc } : { k: v, desc: v === 'contacts' }; }
       else if (a === 'ech') { S.ouv = S.ouv || {}; S.ouv[v] = !S.ouv[v]; }
+      else if (a === 'com') { S.com = S.com || {}; S.com[v] = !S.com[v]; }
+      else if (a === 'ecoute') { ecouter(v); return; }
       else if (a === 'mtab') S.mtab = v;
       else if (a === 'canal') { if (l) canalOuvrir(l, v); }
       else if (a === 'fiche-client') { ficheClient(l); }
