@@ -335,7 +335,7 @@
       return rpc('leads_v2_equipe', { p_sites: sitesVus() }).then(function (rows) { M.E = regrouper((rows || []).map(versLead)); });
     }
     // 08/12 (ticket #54) : « Prévenir » revient sur le tableau d'équipe. Leads en
-    // souffrance d'un vendeur = en retard ou à solder ; poste_prevenir_vendeur envoie
+    // souffrance d'un vendeur = en retard (15/12 : plus les leads à solder) ; poste_prevenir_vendeur envoie
     // la notification One Data, l'e-mail depuis la boîte du chef et la notification
     // sur le téléphone. Le dernier e-mail envoyé (7 jours) s'affiche sous le bouton.
     function cleNom(n) { return String(n || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z]+/g, ' ').trim(); }
@@ -804,7 +804,8 @@
         var k = l.idUser || '?', v = par[k] || (par[k] = { id: k, nom: l.vendeur || 'Sans vendeur', souf: [], ouverts: 0, nouveaux: 0, relances: 0, rappels: 0, rdv: 0, retard: 0, solder: 0, gagnes: 0, perdus: 0 });
         if (actif(l)) v.ouverts++;
         if (aSolder(l)) v.solder++;
-        if (l.idUser && (aSolder(l) || retard(l))) v.souf = v.souf.concat(idsDe(l));
+        // 15/12 (retour Arcueil) : « Prévenir » n'envoie plus que les leads en retard (décision d'Antoine).
+        if (l.idUser && retard(l)) v.souf = v.souf.concat(idsDe(l));
         if (nouveau(l)) v.nouveaux++;
         if (relance(l)) v.relances++;
         if (aRappeler(l)) v.rappels++;
@@ -829,12 +830,12 @@
           + '<th scope="row" title="' + esc(tous ? 'Toute l\'équipe' : v.nom) + '">' + esc(tous ? 'Toute l\'équipe' : v.nom) + (!tous && v.id === String(M.moi) ? ' <small>(vous)</small>' : '') + '</th>'
           + '<td>' + nb(v.ouverts, 'ouverts', vid) + '</td><td>' + nb(v.nouveaux, 'nouveaux', vid) + '</td><td>' + nb(v.rappels, 'a-rappeler', vid) + '</td><td>' + nb(v.rdv, 'rdv', vid) + '</td>'
           + '<td>' + nb(v.retard, 'retard', vid) + '</td>' + (T.solder ? '<td>' + nb(v.solder, 'a-solder', vid) + '</td>' : '')
-          + (M.chef ? '<td class="eq-prev">' + (tous || !v.souf || !v.souf.length ? '' : '<button type="button" class="eq-prev__b" data-a="prevenir" data-v="' + esc(v.id + '|' + v.souf.join(',')) + '" title="' + esc(prevenuTitre(v.nom)) + 'Notification One Data, e-mail depuis votre boîte et notification sur son téléphone, avec ses ' + v.souf.length + ' leads en retard ou à solder">Prévenir</button>'
+          + (M.chef ? '<td class="eq-prev">' + (tous || !v.souf || !v.souf.length ? '' : '<button type="button" class="eq-prev__b" data-a="prevenir" data-v="' + esc(v.id + '|' + v.souf.join(',')) + '" title="' + esc(prevenuTitre(v.nom)) + 'Notification One Data, e-mail depuis votre boîte et notification sur son téléphone, avec ses ' + v.souf.length + ' leads en retard">Prévenir</button>'
             + (prevenuTxt(v.nom) ? '<small>' + esc(prevenuTxt(v.nom)) + '</small>' : '')) + '</td>' : '') + '</tr>';
       };
       return '<div class="od-carte eq"><div class="eq-defil"><table class="eq-t"><thead><tr><th scope="col">Vendeur</th><th scope="col">Tous</th><th scope="col">Nouveaux</th><th scope="col">À rappeler</th><th scope="col">Rendez-vous</th><th scope="col">En retard</th>' + (T.solder ? '<th scope="col">À solder</th>' : '') + (M.chef ? '<th scope="col" class="eq-prev">Prévenir</th>' : '') + '</tr></thead><tbody>'
         + ligneE(T, true) + V.map(function (v) { return ligneE(v, false); }).join('') + '</tbody></table></div>'
-        + '<p class="eq-aide">Cliquez un vendeur pour ne voir que ses leads, ou un chiffre pour voir ces leads-là. Vous pouvez relancer, clôturer ou réattribuer les leads de l\'équipe. « Prévenir » envoie au vendeur ses leads en retard ou à solder (notification, e-mail depuis votre boîte, téléphone). Les leads gagnés et perdus sont dans l\'onglet Historique, et les taux de transformation dans Performances.</p></div>';
+        + '<p class="eq-aide">Cliquez un vendeur pour ne voir que ses leads, ou un chiffre pour voir ces leads-là. Vous pouvez relancer, clôturer ou réattribuer les leads de l\'équipe. « Prévenir » envoie au vendeur ses leads en retard (notification, e-mail depuis votre boîte, téléphone). Les leads gagnés et perdus sont dans l\'onglet Historique, et les taux de transformation dans Performances.</p></div>';
     }
 
     // ── Écran de la direction : le pilotage ──────────────────────────────────
