@@ -1,5 +1,9 @@
 // ============================================================================
 //  PERFORMANCES ÉQUIPE — module One Data (OD.define)  v1
+//  v84 (15/12/2026) : Reporting — deux CLASSEMENTS DES VENDEURS : VO sur les factures du DMS
+//    (class_vo), VN sur les commandes BACS hors grands comptes (class_vn). Rang, évolution
+//    par rapport aux mêmes dates un an plus tôt, financement, filtres marque / site,
+//    encadrement à part, Excel. SQL : perf_classement_vendeurs.
 //  v83 (15/12/2026) : Facturation VO — UNE FACTURE = UNE VENTE dans les deux volets (une
 //    voiture reprise puis revendue par le même vendeur, ou une facture sans VIN, n'était pas
 //    comptée dans « Contre l'objectif ») ; « attendu à date » calculé mois par mois dans les
@@ -4503,6 +4507,170 @@ OD.define('performances', {
     return { charger, rendre };
   }
 
+  // ========================================================================
+  //  v84 : CLASSEMENTS DES VENDEURS (Reporting)
+  //   VO : factures du DMS, mêmes règles que Facturation VO.
+  //   VN : commandes BACS nettes, mêmes règles que Commandes et livraisons VN,
+  //        hors vendeurs grands comptes.
+  //  Par défaut les seuls vendeurs ; « + encadrement » ajoute chefs des ventes,
+  //  adjoints et directeurs qui vendent en direct. Évolution : mêmes dates un an
+  //  plus tôt, rang recalculé avec les mêmes filtres. SQL : perf_classement_vendeurs.
+  // ========================================================================
+  function montageClassement(host, univers, DPL) {
+    const VO = univers === 'VO';
+    const toutes = window.__OD_PERF_CLASS__ = window.__OD_PERF_CLASS__ || {};
+    const jour = d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+    const S = toutes[univers] = toutes[univers] || { du: null, au: null, regle: 'vop', marque: '', site: '', enc: false, q: '' };
+    if (!S.du) { const n = new Date(); S.du = n.getFullYear() + '-01-01'; S.au = jour(n); }
+    let data = null, err = null, jeton = 0, toast = '', enCours = false;
+    const e = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    const nf = n => Number(n || 0).toLocaleString('fr-FR');
+    const casse = s => { s = String(s || '').trim(); return s && s === s.toUpperCase() ? s.toLowerCase().replace(/(^|[\s\-'’])([a-zà-ÿ])/g, (m, a, b) => a + b.toUpperCase()) : s; };
+    const dFr = d => String(d || '').slice(0, 10).split('-').reverse().join('/');
+    const pc = (a, b) => b ? Math.round(100 * a / b) + ' %' : '<span class="pl-na">—</span>';
+    const MOT = VO ? ['facture', 'factures'] : ['commande', 'commandes'];
+    const REGLES = [['vop', 'Particuliers et pros'], ['vop_vom', '+ marchands'], ['tout', 'Toutes les factures']];
+
+    async function charger() {
+      const t = ++jeton; enCours = true; err = null;
+      if (data) ODP.griser(host); else rendre();
+      try {
+        const r = await sb.rpc('perf_classement_vendeurs', { p_univers: univers, p_deb: S.du, p_fin: S.au, p_regle: S.regle });
+        if (t !== jeton) return;
+        if (r.error) throw r.error;
+        data = r.data || { lignes: [], sites: [] };
+      } catch (x) { if (t !== jeton) return; err = (x && x.message) || String(x); }
+      enCours = false; rendre();
+    }
+    const siteDe = id => ((data && data.sites) || []).find(s => String(s.id_site) === String(id)) || {};
+    const garde = l => (!S.marque || String(siteDe(l.id_site).reseau || '').toUpperCase() === S.marque) && (!S.site || String(l.id_site) === String(S.site));
+    const estVendeur = l => l.role == null || Number(l.role) === 4;
+    const CHAMPS = ['n', 'n_p', 'easy', 'credit', 'tis', 'ca', 'pro', 'phev', 'reprise', 'hl', 'fi'];
+
+    // Une ligne par vendeur, tous sites confondus, puis rang ; les ex æquo partagent le leur.
+    function classement() {
+      const M = new Map(), hors = { gc: 0, ngc: new Set(), enc: 0, nenc: new Set(), sv: 0 };
+      ((data && data.lignes) || []).filter(garde).forEach(l => {
+        const k = l.id_user != null ? 'u' + l.id_user : 'd' + l.nom_dms;
+        if (l.gc) { hors.gc += l.n; if (l.n) hors.ngc.add(k); return; }
+        if (l.nom === '(sans vendeur)') { hors.sv += l.n; return; }
+        if (!S.enc && !estVendeur(l)) { hors.enc += l.n; if (l.n) hors.nenc.add(k); return; }
+        if (!M.has(k)) M.set(k, { k, nom: casse(l.nom), fonction: l.fonction || '', compte: l.id_user != null, encadrement: !estVendeur(l), sites: [] });
+        const o = M.get(k);
+        CHAMPS.forEach(c => { if (l[c] != null) o[c] = (o[c] || 0) + Number(l[c]); });
+        if (l.n) o.sites.push([l.id_site, l.n]);
+      });
+      const T = [...M.values()];
+      const ranger = (c, r) => { let rg = 0, av = null; T.filter(o => o[c] > 0).sort((a, b) => b[c] - a[c] || a.nom.localeCompare(b.nom, 'fr')).forEach((o, i) => { if (o[c] !== av) { rg = i + 1; av = o[c]; } o[r] = rg; }); };
+      ranger('n', 'rang'); ranger('n_p', 'rang_p');
+      const L = T.filter(o => o.n > 0).sort((a, b) => a.rang - b.rang || a.nom.localeCompare(b.nom, 'fr'));
+      L.forEach(o => { o.sites.sort((a, b) => b[1] - a[1]); });
+      return { L, hors, total: L.reduce((a, o) => a + o.n, 0), total_p: T.reduce((a, o) => a + (o.n_p || 0), 0) };
+    }
+    const libSites = o => o.sites.map(x => casse(siteDe(x[0]).site)).slice(0, 2).join(', ') + (o.sites.length > 2 ? ' +' + (o.sites.length - 2) : '');
+    function evol(o) {
+      if (!o.rang_p) return '<span class="cl-ev n">nouveau</span>';
+      const d = o.rang_p - o.rang;
+      return d === 0 ? '<span class="cl-ev">=</span>' : '<span class="cl-ev ' + (d > 0 ? 'h' : 'b') + '">' + (d > 0 ? '▲ ' : '▼ ') + Math.abs(d) + '</span>';
+    }
+    function delta(a, b) {
+      if (!b) return '<span class="pl-na">—</span>';
+      const p = Math.round(100 * (a - b) / b);
+      return '<span class="cl-ev ' + (p > 0 ? 'h' : p < 0 ? 'b' : '') + '">' + (p > 0 ? '+' : p < 0 ? '−' : '') + Math.abs(p) + ' %</span>';
+    }
+
+    function rendre() {
+      if (!host) return;
+      css(); ODP.css(doc);
+      const lib = dFr(S.du).slice(0, 5) + ' → ' + dFr(S.au).slice(0, 5);
+      const marques = [...new Set(((data && data.sites) || []).map(s => String(s.reseau || '').toUpperCase()).filter(Boolean))].sort().reverse();
+      const sites = ((data && data.sites) || []).filter(s => !S.marque || String(s.reseau || '').toUpperCase() === S.marque);
+      let h = '<div class="pl-bar"><span class="pl-lbl">Période</span>' + ODP.barre(S.du, S.au, 'cl', DPL ? DPL.bouton(S.du, S.au, 'data-cl-dp="1"', 'Choisir les dates') : '<b class="odp-lib">' + e(lib) + '</b>')
+        + (VO ? '<span class="pl-lbl">Factures comptées</span><div class="pl-seg">' + REGLES.map(x => '<button type="button" class="' + (S.regle === x[0] ? 'on' : '') + '" data-cl-regle="' + x[0] + '">' + x[1] + '</button>').join('') + '</div>' : '')
+        + (marques.length > 1 ? '<span class="pl-lbl">Marque</span><div class="pl-seg"><button type="button" class="' + (S.marque ? '' : 'on') + '" data-cl-marque="">Toutes</button>' + marques.map(m => '<button type="button" class="' + (S.marque === m ? 'on' : '') + '" data-cl-marque="' + e(m) + '">' + e(casse(m)) + '</button>').join('') + '</div>' : '')
+        + '<span class="pl-lbl">Site</span><select class="pl-sel" data-cl-site aria-label="Site"><option value="">Tous</option>' + sites.map(s => '<option value="' + e(s.id_site) + '"' + (String(S.site) === String(s.id_site) ? ' selected' : '') + '>' + e(casse(s.site)) + '</option>').join('') + '</select>'
+        + '<span class="pl-lbl">Qui</span><div class="pl-seg"><button type="button" class="' + (S.enc ? '' : 'on') + '" data-cl-enc="0">Vendeurs</button><button type="button" class="' + (S.enc ? 'on' : '') + '" data-cl-enc="1" title="Chefs des ventes, adjoints, directeurs et secrétaires qui ont vendu en direct">+ encadrement</button></div>'
+        + '<input type="search" class="cg-q" data-cl-q placeholder="Chercher un vendeur…" value="' + e(S.q) + '">'
+        + '<span class="cg-outils"><button type="button" class="cg-btn" data-cl-xls title="Le classement complet avec les filtres en cours">⇩ Excel · classement</button></span></div>';
+      if (toast) h += '<div class="cg-toast">' + toast + '</div>';
+      if (err) { host.innerHTML = h + '<div class="pl-vide err">Le classement n\'a pas pu être chargé : ' + e(err) + '</div>'; lier(); return; }
+      if (!data) { host.innerHTML = h + '<div class="pl-vide">Chargement du classement…</div>'; lier(); return; }
+      const C = classement(), L = C.L, max = L.length ? L[0].n : 1;
+      const top10 = L.slice(0, 10).reduce((a, o) => a + o.n, 0);
+      const tuile = (t, v, s) => '<div class="pl-tile"><span class="pl-tile-t">' + t + '</span><b class="pl-tile-v">' + v + '</b><span class="pl-tile-s">' + s + '</span></div>';
+      h += '<div class="pl-tiles">'
+        + tuile(VO ? 'Factures VO' : 'Commandes VN', nf(C.total), C.total_p ? nf(C.total_p) + ' l\'an dernier aux mêmes dates' : 'sur la période')
+        + tuile(S.enc ? 'Vendeurs et encadrement' : 'Vendeurs classés', nf(L.length), 'au moins une ' + MOT[0] + ' sur la période')
+        + tuile('Moyenne par vendeur', L.length ? (Math.round(10 * C.total / L.length) / 10).toLocaleString('fr-FR') : '—', MOT[1] + ' sur la période')
+        + tuile('Part des 10 premiers', C.total ? Math.round(100 * top10 / C.total) + ' %' : '—', nf(top10) + ' ' + MOT[1]) + '</div>';
+      const q = String(S.q || '').trim().toLowerCase();
+      const vis = q ? L.filter(o => (o.nom + ' ' + libSites(o)).toLowerCase().indexOf(q) >= 0) : L;
+      const ca = VO && vis.some(o => o.ca != null);
+      let t;
+      if (!vis.length) t = '<div class="pl-vide">' + (q ? 'Aucun vendeur ne correspond à « ' + e(S.q) + ' ».' : 'Aucune ' + MOT[0] + ' sur cette période avec ces filtres.') + '</div>';
+      else t = '<div class="pl-tw"><table class="pl-t cl-t"><thead><tr><th>Rang</th><th class="l">Vendeur</th><th class="l">' + (VO ? 'Factures' : 'Commandes') + '</th><th>Rang N-1</th><th>N-1</th><th>Évolution</th>'
+        + (VO ? '<th>% Easy</th><th>% crédit</th><th>Pénétr. fin.</th><th>% TIS</th>' + (ca ? '<th>CA HT</th>' : '') : '<th>% financement</th><th>% pro</th><th>% PHEV / EV</th><th>% reprise</th>') + '</tr></thead><tbody>'
+        + vis.map(o => '<tr><td><span class="cl-rg' + (o.rang <= 3 ? ' r' + o.rang : '') + '">' + o.rang + '</span></td>'
+            + '<td class="l">' + e(o.nom) + '<small>' + e(libSites(o)) + (o.encadrement ? ' · ' + e(o.fonction || 'encadrement') : '') + (o.compte ? '' : ' · nom DMS, non rattaché à un compte') + '</small></td>'
+            + '<td class="l"><span class="pl-vol"><span class="cl-rail"><i style="width:' + Math.max(2, Math.round(100 * o.n / max)) + '%"></i></span><b>' + nf(o.n) + '</b></span></td>'
+            + '<td>' + evol(o) + '</td><td>' + (o.n_p ? nf(o.n_p) : '<span class="pl-na">—</span>') + '</td><td>' + delta(o.n, o.n_p) + '</td>'
+            + (VO ? '<td>' + pc(o.easy, o.n) + '</td><td>' + pc(o.credit, o.n) + '</td><td><b>' + pc(o.easy + o.credit, o.n) + '</b></td><td>' + pc(o.tis, o.n) + '</td>' + (ca ? '<td>' + (o.ca != null ? nf(Math.round(o.ca)) + ' €' : '') + '</td>' : '')
+                  : '<td>' + pc(o.fi, o.hl) + '</td><td>' + pc(o.pro, o.n) + '</td><td>' + pc(o.phev, o.n) + '</td><td>' + pc(o.reprise, o.n) + '</td>') + '</tr>').join('')
+        + '</tbody></table></div>';
+      h += '<section class="pl-card large"><header class="cg-hd"><div><h3>Classement des vendeurs ' + univers + '</h3><p>Par nombre de ' + MOT[1] + (S.site ? ' sur ' + e(casse(siteDe(S.site).site)) : '') + '. Un vendeur présent sur plusieurs sites n\'apparaît qu\'une fois, avec la somme de ses ' + MOT[1] + '. Rang N-1 : places gagnées ou perdues par rapport au ' + dFr(data.deb_p) + ' → ' + dFr(data.fin_p) + '.</p></div></header>' + t + '</section>';
+      const H = C.hors, notes = [];
+      if (H.gc) notes.push(nf(H.gc) + ' commandes de ' + H.ngc.size + (H.ngc.size > 1 ? ' vendeurs' : ' vendeur') + ' grands comptes');
+      if (H.enc) notes.push(nf(H.enc) + ' ' + MOT[1] + ' de ' + H.nenc.size + ' personne' + (H.nenc.size > 1 ? 's' : '') + ' de l\'encadrement ou du secrétariat (bouton « + encadrement »)');
+      if (H.sv) notes.push(nf(H.sv) + ' ' + MOT[1] + ' sans vendeur');
+      h += '<p class="pl-note pied">' + (notes.length ? 'Hors classement : ' + notes.join(' ; ') + '. ' : '')
+        + (VO ? 'Source : factures VO du DMS, avoirs exclus, mêmes règles que le rapport Facturation VO ; dernière facture reçue le ' + dFr(data.maj) + '. Le vendeur est celui de la facture.'
+              : 'Source : commandes BACS nettes d\'annulation, à la date de commande, mêmes règles que le rapport Commandes et livraisons VN. % financement : hors Kinto et Arval.') + '</p>';
+      host.innerHTML = h; lier();
+    }
+    function exporter(b) {
+      const L = data ? classement().L : [];
+      if (!L.length) { toast = 'Rien à exporter avec ces filtres.'; rendre(); setTimeout(() => { toast = ''; rendre(); }, 4000); return; }
+      const p = (x, y) => y ? Math.round(1000 * (x || 0) / y) / 1000 : null;
+      const rows = L.map(o => Object.assign({ 'Rang': o.rang, 'Vendeur': o.nom, 'Fonction': o.fonction, 'Sites': o.sites.map(x => casse(siteDe(x[0]).site)).join(', '),
+        [VO ? 'Factures' : 'Commandes']: o.n, 'N-1': o.n_p || 0, 'Rang N-1': o.rang_p || null, 'Évolution': o.n_p ? p(o.n - o.n_p, o.n_p) : null },
+        VO ? Object.assign({ '% Easy': p(o.easy, o.n), '% crédit': p(o.credit, o.n), 'Pénétration fin.': p(o.easy + o.credit, o.n), '% TIS': p(o.tis, o.n) }, o.ca != null ? { 'CA HT': o.ca } : {})
+           : { '% financement (hors loueurs)': p(o.fi, o.hl), '% pro': p(o.pro, o.n), '% PHEV / EV': p(o.phev, o.n), '% reprise': p(o.reprise, o.n) }));
+      b.disabled = true;
+      telechargerXlsx(rows, 'classement_vendeurs_' + univers + '_' + S.du + '_' + S.au + '.xlsx', 'Classement ' + univers)
+        .then(() => { b.disabled = false; }, x => { console.error('[perf] export classement', x); toast = 'L\'export Excel a échoué : ' + e((x && x.message) || x); rendre(); setTimeout(() => { toast = ''; rendre(); }, 6000); });
+    }
+    function lier() {
+      const on = (s, ev, f) => host.querySelectorAll(s).forEach(x => x.addEventListener(ev, f));
+      const per = (a, z) => { S.du = a; S.au = z; charger(); };
+      ODP.lier(host, 'cl', () => [S.du, S.au], per);
+      const dp = host.querySelector('[data-cl-dp]'); if (dp && DPL) dp.addEventListener('click', () => DPL.ouvrir(dp, S.du, per));
+      on('[data-cl-regle]', 'click', ev => { S.regle = ev.currentTarget.getAttribute('data-cl-regle'); charger(); });
+      on('[data-cl-marque]', 'click', ev => { S.marque = ev.currentTarget.getAttribute('data-cl-marque'); if (S.site && S.marque && String(siteDe(S.site).reseau || '').toUpperCase() !== S.marque) S.site = ''; rendre(); });
+      on('[data-cl-site]', 'change', ev => { S.site = ev.currentTarget.value; rendre(); });
+      on('[data-cl-enc]', 'click', ev => { S.enc = ev.currentTarget.getAttribute('data-cl-enc') === '1'; rendre(); });
+      on('[data-cl-xls]', 'click', ev => exporter(ev.currentTarget));
+      const q = host.querySelector('[data-cl-q]'); let tq = null;
+      if (q) q.addEventListener('input', () => { clearTimeout(tq); tq = setTimeout(() => { S.q = q.value; rendre(); const q2 = host.querySelector('[data-cl-q]'); if (q2) { q2.focus(); q2.setSelectionRange(q2.value.length, q2.value.length); } }, 250); });
+    }
+    function css() {
+      if (doc.getElementById('od-cl-css')) return;
+      const st = doc.createElement('style'); st.id = 'od-cl-css';
+      st.textContent = `
+.cl-t td.l small{display:block;margin-top:1px}
+.cl-t td:nth-child(3){min-width:200px}
+.cl-rg{display:inline-flex;align-items:center;justify-content:center;min-width:28px;height:28px;border-radius:999px;font-weight:800;color:#1F4A85}
+.cl-rg.r1{background:#fac055;color:#6b4500}.cl-rg.r2{background:#acc5e4;color:#1F4A85}.cl-rg.r3{background:#53bda7;color:#0a3d33}
+.cl-rail{flex:1;height:8px;border-radius:4px;background:#eaf0f9;overflow:hidden}
+.cl-rail i{background:#2a5ea9!important}
+.cl-t .pl-vol b{min-width:34px;text-align:right}
+.cl-ev{font-weight:800;color:#4a6a8a;white-space:nowrap}.cl-ev.h{color:#00997f}.cl-ev.b{color:#c0524f}.cl-ev.n{color:#2a5ea9;font-size:11.5px}
+.rp-root:not(.rp-classique) .rp-rap [data-cl-xls]{display:none!important}
+`;
+      (doc.head || doc.documentElement).appendChild(st);
+    }
+    return { charger, rendre };
+  }
+
   function montageControle(host, DPL, mode) {
     // v51 : la même mécanique sert l'onglet Facturation (mode 'facturation'),
     // avec ses deux vues VO et VN et un état à part.
@@ -6594,9 +6762,10 @@ td.pr-clic:hover{background:#eef4fc;box-shadow:inset 0 -2px 0 #2a5ea9}
     const ECRANS = {
       vn: { h: 'fact', ctl: 'vn' }, vo_fact: { h: 'fact', ctl: 'vo_fact' }, labels: { h: 'fact', ctl: 'labels' },
       primes: { h: 'cg', ctl: 'primes' }, controles: { h: 'cg', ctl: 'stock_dbs' },
-      process: { h: 'process' }, stock_cstr: { h: 'stock' }, vo_photos: { h: 'photos' }
+      process: { h: 'process' }, stock_cstr: { h: 'stock' }, vo_photos: { h: 'photos' },
+      class_vo: { h: 'class_vo' }, class_vn: { h: 'class_vn' }
     };
-    const SEL_XLS = '[data-ph-xls],[data-st-xls],[data-cg-xls],[data-vn-xls],[data-vf-xls],[data-vf-cmd],[data-pr-xls],[data-pr-xlsper],[data-pr-xlsdet],[data-pp-xls]';
+    const SEL_XLS = '[data-cl-xls],[data-ph-xls],[data-st-xls],[data-cg-xls],[data-vn-xls],[data-vf-xls],[data-vf-cmd],[data-pr-xls],[data-pr-xlsper],[data-pr-xlsdet],[data-pp-xls]';
     const R = window.__OD_REP__ = window.__OD_REP__ || { cle: null, q: '' };
     let catalogue = null, catErreur = null, catJeton = 0;
     const eR = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -6626,6 +6795,12 @@ td.pr-clic:hover{background:#eef4fc;box-shadow:inset 0 -2px 0 #2a5ea9}
     // v80 : écran du rapport « Photos VO ».
     const __photosHote = doc.createElement('div'); __photosHote.style.display = 'none'; __repCorps.appendChild(__photosHote);
     const ctlPhotos = montagePhotos(__photosHote); let photosCharge = false;
+    // v84 : écrans des deux classements de vendeurs.
+    const CLASS = {};
+    ['VO', 'VN'].forEach(u => {
+      const h = doc.createElement('div'); h.className = 'pl-root'; h.style.display = 'none'; __repCorps.appendChild(h);
+      CLASS['class_' + u.toLowerCase()] = { hote: h, ctl: montageClassement(h, u, ctlLeads.DPL), charge: false };
+    });
     injecterCssReporting();
 
     function hashRep(cle) {
@@ -6750,12 +6925,14 @@ td.pr-clic:hover{background:#eef4fc;box-shadow:inset 0 -2px 0 #2a5ea9}
       __processHote.style.display = ec.h === 'process' ? '' : 'none';
       __stockHote.style.display = ec.h === 'stock' ? '' : 'none';
       __photosHote.style.display = ec.h === 'photos' ? '' : 'none';
+      Object.keys(CLASS).forEach(k => { CLASS[k].hote.style.display = ec.h === k ? '' : 'none'; });
       rendreEntete();
       if (ec.h === 'fact' || ec.h === 'cg') {
         const G = ec.h === 'fact' ? window.__OD_PERF_FACT__ : window.__OD_PERF_CG__;
         if (G) { G.rep = cle; if (cle !== 'controles' || (G.ctl !== 'stock_dbs' && G.ctl !== 'financement')) G.ctl = detail ? 'vop' : ec.ctl; if (G.sel && G.sel.clear) G.sel.clear(); G.code = ''; G.page = 200; }
         if (ec.h === 'fact') { factCharge = true; ctlFact.charger(); } else { controleCharge = true; ctlControle.charger(); }
       } else if (ec.h === 'stock') { if (!stockCharge) { stockCharge = true; ctlStock.charger(); } else ctlStock.rendre(); }
+      else if (CLASS[ec.h]) { const c = CLASS[ec.h]; if (!c.charge) { c.charge = true; c.ctl.charger(); } else c.ctl.rendre(); }
       else if (ec.h === 'photos') { if (!photosCharge) { photosCharge = true; ctlPhotos.charger(); } else ctlPhotos.rendre(); }
       else if (!processCharge) { processCharge = true; ctlProcess.charger(); }
       try { (doc.defaultView || window).scrollTo(0, 0); } catch (x) { }
@@ -6937,6 +7114,7 @@ td.pr-clic:hover{background:#eef4fc;box-shadow:inset 0 -2px 0 #2a5ea9}
       __processHote.style.display = h === 'process' ? '' : 'none';
       __stockHote.style.display = 'none';
       __photosHote.style.display = 'none';
+      Object.keys(CLASS).forEach(k => { CLASS[k].hote.style.display = 'none'; });
       if (h === 'fact') {
         const G = window.__OD_PERF_FACT__;
         if (G) { G.rep = null; if (['vn', 'vo_fact', 'labels'].indexOf(G.ctl) < 0) G.ctl = (String(((((wwLib.getFrontWindow && wwLib.getFrontWindow()) || window).oropraUser) || {}).VN_VO || '').toUpperCase() === 'VO') ? 'vo_fact' : 'vn'; }
