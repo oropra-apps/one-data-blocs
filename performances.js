@@ -1,5 +1,8 @@
 // ============================================================================
 //  PERFORMANCES ÉQUIPE — module One Data (OD.define)  v1
+//  v87 (15/12/2026) : Facturation VO › Contre l'objectif : RESTE À FAIRE par paliers — ce qui
+//    manque pour 100 % de l'objectif, puis, une fois 100 % atteint, ce qui manque pour 120 %
+//    (tuile, colonne mois et cumul annuel de chaque périmètre, export Excel).
 //  v86 (15/12/2026) : « MARGES ET PORTAGE » enrichi (rôle Admin seul) : filtres multiples
 //    (types, réseau, sites, vendeurs, modèles, marques, clients, durée de stock, tranche de
 //    marge, mois, stock payé) avec puces actives ; graphiques cliquables qui filtrent :
@@ -6493,6 +6496,22 @@ OD.define('performances', {
       const [d, f] = periode(); F.du = d; F.au = f;
       const k = Object.keys(CATS_REGLE).find(x => CATS_REGLE[x].join() === G.cats.join()); if (k) F.regle = k;
     }
+    // v87 : reste à faire par paliers. Sous 100 % : ce qui manque pour 100 % de l'objectif ;
+    // 100 % atteint : ce qui manque pour 120 % ; 120 % atteint : dépassement.
+    function resteVf(nb, obj) {
+      if (!(obj > 0)) return null;
+      const c100 = Math.ceil(obj - 1e-9), c120 = Math.ceil(obj * 1.2 - 1e-9);
+      if (nb < c100) return { palier: 100, reste: c100 - nb, cible: c100 };
+      if (nb < c120) return { palier: 120, reste: c120 - nb, cible: c120 };
+      return { palier: 0, reste: 0, cible: c120, au_dela: nb - c120 };
+    }
+    function celluleResteVf(nb, obj) {
+      const r = resteVf(nb, obj);
+      if (!r) return '<td class="cg-raf"><small>—</small></td>';
+      if (r.palier === 100) return '<td class="cg-raf" title="' + e('Encore ' + r.reste + ' pour atteindre 100 % (' + r.cible + ' véhicules)') + '"><b>' + r.reste.toLocaleString('fr-FR') + '</b> <small>→ 100 %</small></td>';
+      if (r.palier === 120) return '<td class="cg-raf p120" title="' + e('100 % atteint ; encore ' + r.reste + ' pour 120 % (' + r.cible + ' véhicules)') + '"><span class="cg-raf-ok">✓ 100 %</span> <b>' + r.reste.toLocaleString('fr-FR') + '</b> <small>→ 120 %</small></td>';
+      return '<td class="cg-raf p120" title="' + e('120 % atteint (' + r.cible + ' véhicules)' + (r.au_dela ? ', ' + r.au_dela + ' au-delà' : '')) + '"><span class="cg-raf-ok">✓ 120 %</span>' + (r.au_dela ? ' <small>+' + r.au_dela.toLocaleString('fr-FR') + '</small>' : '') + '</td>';
+    }
     function rendreVoFact() {
       const [a, m] = moisVf();
       const lp = libPer(F.du, F.au), unMois = moisDe(F.du, F.au).length === 1;
@@ -6507,7 +6526,11 @@ OD.define('performances', {
       const cibleTis = Number(dataVf.cible_tis || 0);
       h += '<div class="pl-tiles">'
         + tuile('Facturés en ' + lp, T.nb_m.toLocaleString('fr-FR') + (T.obj_m ? ' <small>/ ' + T.obj_m.toLocaleString('fr-FR') + '</small>' : ''), T.obj_m ? Math.round(100 * T.nb_m / T.obj_m) + ' % de l\'objectif' + (pr < 1 ? ' · attendu à date ' + Math.round(T.att_m).toLocaleString('fr-FR') : '') : 'pas d\'objectif saisi', T.obj_m ? (T.nb_m >= T.obj_m * pr ? 'ok' : 'warn') : '')
-        + tuile('Reste à facturer', T.obj_m ? Math.max(0, T.obj_m - T.nb_m).toLocaleString('fr-FR') : '—', T.obj_m ? (T.nb_m >= T.obj_m ? 'objectif atteint' : 'pour atteindre l\'objectif ' + (unMois ? 'du mois' : 'de la période')) : '', T.obj_m && T.nb_m >= T.obj_m ? 'ok' : '')
+        + (() => { const r = resteVf(T.nb_m, T.obj_m), q = unMois ? 'du mois' : 'de la période';
+            if (!r) return tuile('Reste à facturer', '—', '', '');
+            if (r.palier === 100) return tuile('Reste à facturer pour 100 %', r.reste.toLocaleString('fr-FR'), 'pour atteindre l\'objectif ' + q + ' (' + r.cible.toLocaleString('fr-FR') + ')', '');
+            if (r.palier === 120) return tuile('Reste à facturer pour 120 %', r.reste.toLocaleString('fr-FR'), '100 % atteint ✓ · cible 120 % : ' + r.cible.toLocaleString('fr-FR'), 'ok');
+            return tuile('Reste à facturer', '0', '120 % atteint ✓' + (r.au_dela ? ' · ' + r.au_dela.toLocaleString('fr-FR') + ' au-delà' : ''), 'ok'); })()
         + tuile('Cumul ' + a, T.nb_a.toLocaleString('fr-FR') + (T.obj_a ? ' <small>/ ' + T.obj_a.toLocaleString('fr-FR') + '</small>' : ''), T.obj_a ? Math.round(100 * T.nb_a / T.obj_a) + ' % de l\'objectif à fin ' + MOIS_L[m - 1] + ' · objectif de l\'année ' + T.obj_an.toLocaleString('fr-FR') : '', T.obj_a ? (T.nb_a >= T.obj_a ? 'ok' : 'warn') : '')
         + tuile('Pénétration financement', T.nb_m ? Math.round(100 * (T.easy_m + T.credit_m) / T.nb_m) + ' %' : '—', 'Easy ' + pctVf(T.easy_m, T.nb_m) + ' · crédit ' + pctVf(T.credit_m, T.nb_m) + ' · année ' + pctVf(T.easy_a + T.credit_a, T.nb_a), '')
         + tuile('TIS', T.nb_m ? Math.round(100 * T.tis_m / T.nb_m) + ' %' : '—', (cibleTis ? 'cible ' + cibleTis + ' % · ' : '') + 'année ' + pctVf(T.tis_a, T.nb_a), cibleTis && T.nb_m ? (100 * T.tis_m / T.nb_m >= cibleTis ? 'ok' : 'warn') : '')
@@ -6515,7 +6538,7 @@ OD.define('performances', {
       const racine = arbreVf();
       let t = '';
       const cellules = (S, suf, obj, prr) => '<td class="l">' + (obj > 0 ? barreObj(S['nb_' + suf], obj, prr) : '<b>' + S['nb_' + suf].toLocaleString('fr-FR') + '</b>') + '</td>'
-        + '<td>' + pillVf(S['nb_' + suf], obj) + '</td><td>' + pctVf(S['easy_' + suf], S['nb_' + suf]) + '</td><td>' + pctVf(S['credit_' + suf], S['nb_' + suf]) + '</td>'
+        + '<td>' + pillVf(S['nb_' + suf], obj) + '</td>' + celluleResteVf(S['nb_' + suf], obj) + '<td>' + pctVf(S['easy_' + suf], S['nb_' + suf]) + '</td><td>' + pctVf(S['credit_' + suf], S['nb_' + suf]) + '</td>'
         + '<td><b>' + pctVf(S['easy_' + suf] + S['credit_' + suf], S['nb_' + suf]) + '</b></td><td>' + pctVf(S['tis_' + suf], S['nb_' + suf]) + '</td>';
       const ligne = (n, prof) => {
         const S = totVf(n.ids, n.vendeur), pli = n.enfants.length > 0;
@@ -6528,10 +6551,10 @@ OD.define('performances', {
         if (ouv) n.enfants.map(x => ({ x, v: totVf(x.ids, x.vendeur).nb_a })).sort((p, q) => (q.v - p.v) || String(p.x.lab).localeCompare(String(q.x.lab), 'fr')).forEach(z => ligne(z.x, prof + 1));
       };
       ligne(racine, 0);
-      const th = '<th class="l">Nb VH / objectif</th><th>% obj.</th><th>% Easy</th><th>% crédit</th><th>Pénétr. fin.</th><th>% TIS</th>';
+      const th = '<th class="l">Nb VH / objectif</th><th>% obj.</th><th title="Ce qui manque pour 100 % de l\'objectif ; une fois 100 % atteint, ce qui manque pour 120 %">Reste à faire</th><th>% Easy</th><th>% crédit</th><th>Pénétr. fin.</th><th>% TIS</th>';
       h += carte('Par plaque, concession et site', 'Le chevron déplie marques, affaires, sites puis vendeurs (vendeur DBS de la facture ; les objectifs sont fixés par site). Objectifs : Objectifs › VO › Facturation par site.',
-        '<div class="pl-tw"><table class="pl-t cg-sites cg-pert cg-vf"><thead><tr><th></th><th colspan="6" class="cg-vf-g">' + (unMois ? 'Mois' : 'Période') + ' — ' + e(lp) + '</th><th colspan="6" class="cg-vf-g">Année — cumul à fin ' + MOIS_L[m - 1] + '</th></tr><tr><th class="l">Périmètre</th>' + th + th + '</tr></thead><tbody>' + t + '</tbody></table></div>');
-      h += '<p class="pl-note pied">Factures VO du DMS (avoirs exclus), datées à la facture ; dernière facture reçue le ' + e(dateFr(dataVf.maj)) + '. Une facture = une vente. Attendu à date : objectif de chaque mois au prorata de ses jours ouvrés. Règle de comptage : ' + e((REGLES_VF.find(x => x[0] === F.regle) || REGLES_VF[0])[2]) + ' Easy = LOA ; pénétration financement = Easy + crédit. TIS : VIN présent dans les justificatifs TIS VO du portail Toyota.</p>';
+        '<div class="pl-tw"><table class="pl-t cg-sites cg-pert cg-vf"><thead><tr><th></th><th colspan="7" class="cg-vf-g">' + (unMois ? 'Mois' : 'Période') + ' — ' + e(lp) + '</th><th colspan="7" class="cg-vf-g">Année — cumul à fin ' + MOIS_L[m - 1] + '</th></tr><tr><th class="l">Périmètre</th>' + th + th + '</tr></thead><tbody>' + t + '</tbody></table></div>');
+      h += '<p class="pl-note pied">Factures VO du DMS (avoirs exclus), datées à la facture ; dernière facture reçue le ' + e(dateFr(dataVf.maj)) + '. Une facture = une vente. Attendu à date : objectif de chaque mois au prorata de ses jours ouvrés. Reste à faire : ce qui manque pour 100 % de l\'objectif ; une fois 100 % atteint, ce qui manque pour 120 % (arrondi au véhicule supérieur). Règle de comptage : ' + e((REGLES_VF.find(x => x[0] === F.regle) || REGLES_VF[0])[2]) + ' Easy = LOA ; pénétration financement = Easy + crédit. TIS : VIN présent dans les justificatifs TIS VO du portail Toyota.</p>';
       return h;
     }
     function exportVoFact(btn) {
@@ -6540,8 +6563,8 @@ OD.define('performances', {
       const sites = ((dataVf && dataVf.sites) || []).slice().sort((x, y) => String(x.reseau).localeCompare(String(y.reseau)) || String(x.affaire).localeCompare(String(y.affaire)) || String(x.site).localeCompare(String(y.site)));
       const p = (x, y) => y ? Math.round(100 * x / y) / 100 : null;
       const ligne = (lib, aff, S) => ({ 'Marque': lib[0], 'Affaire': aff, 'Site': lib[1],
-        'Nb VH mois': S.nb_m, 'Objectif mois': S.obj_m || null, '% Obj mois': p(S.nb_m, S.obj_m), '% Easy mois': p(S.easy_m, S.nb_m), '% crédit mois': p(S.credit_m, S.nb_m), 'Pénétration fin. mois': p(S.easy_m + S.credit_m, S.nb_m), '% TIS mois': p(S.tis_m, S.nb_m),
-        'Nb VH année': S.nb_a, 'Objectif cumulé': S.obj_a || null, '% Obj année': p(S.nb_a, S.obj_a), '% Easy année': p(S.easy_a, S.nb_a), '% crédit année': p(S.credit_a, S.nb_a), 'Pénétration fin. année': p(S.easy_a + S.credit_a, S.nb_a), '% TIS année': p(S.tis_a, S.nb_a) });
+        'Nb VH mois': S.nb_m, 'Objectif mois': S.obj_m || null, '% Obj mois': p(S.nb_m, S.obj_m), 'Reste à faire mois': (resteVf(S.nb_m, S.obj_m) || {}).reste ?? null, 'Palier visé mois': (r => r ? (r.palier ? r.palier + ' %' : '120 % atteint') : null)(resteVf(S.nb_m, S.obj_m)), '% Easy mois': p(S.easy_m, S.nb_m), '% crédit mois': p(S.credit_m, S.nb_m), 'Pénétration fin. mois': p(S.easy_m + S.credit_m, S.nb_m), '% TIS mois': p(S.tis_m, S.nb_m),
+        'Nb VH année': S.nb_a, 'Objectif cumulé': S.obj_a || null, '% Obj année': p(S.nb_a, S.obj_a), 'Reste à faire année': (resteVf(S.nb_a, S.obj_a) || {}).reste ?? null, 'Palier visé année': (r => r ? (r.palier ? r.palier + ' %' : '120 % atteint') : null)(resteVf(S.nb_a, S.obj_a)), '% Easy année': p(S.easy_a, S.nb_a), '% crédit année': p(S.credit_a, S.nb_a), 'Pénétration fin. année': p(S.easy_a + S.credit_a, S.nb_a), '% TIS année': p(S.tis_a, S.nb_a) });
       const parAff = new Map();
       sites.forEach(x => { const k = (x.reseau || '') + '|' + (x.affaire || ''); if (!parAff.has(k)) parAff.set(k, []); parAff.get(k).push(x); });
       parAff.forEach(L => {
@@ -7562,6 +7585,9 @@ OD.define('performances', {
 .cg-ctl3{grid-template-columns:repeat(3,minmax(200px,1fr))}
 .cg-vf th.cg-vf-g{text-align:center;color:#1F4A85;border-bottom:2px solid #acc5e4}
 .cg-vf td,.cg-vf th{white-space:nowrap}
+.cg-vf td.cg-raf{color:#1F4A85}.cg-vf td.cg-raf small{color:#7a8aa3;font-weight:700}
+.cg-vf td.cg-raf.p120 b{color:#0a7a62}
+.cg-raf-ok{display:inline-block;background:#e3f5f0;color:#0a3d33;border-radius:999px;padding:1px 7px;font-size:10.5px;font-weight:800}
 .cg-chev{flex:0 0 22px;width:22px;height:22px;border:1px solid #acc5e4;border-radius:6px;background:#fff;color:#1F4A85;font-size:11px;line-height:1;cursor:pointer;padding:0}
 .cg-chev:hover{background:#e3e9f3}
 .cg-chev.vide{border:0;background:transparent;cursor:default}
