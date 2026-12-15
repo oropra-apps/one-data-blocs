@@ -1,5 +1,13 @@
 // ============================================================================
 //  PERFORMANCES ÉQUIPE — module One Data (OD.define)  v1
+//  v86 (15/12/2026) : « MARGES ET PORTAGE » enrichi (rôle Admin seul) : filtres multiples
+//    (types, réseau, sites, vendeurs, modèles, marques, clients, durée de stock, tranche de
+//    marge, mois, stock payé) avec puces actives ; graphiques cliquables qui filtrent :
+//    évolution mensuelle N / N-1, pont de marge, classement, répartition des marges,
+//    marge selon la durée de stock ; tableau par site / vendeur / modèle / marque / type /
+//    client / durée / mois avec N-1 et export Excel. Stock : pyramide des âges, coût par
+//    mois et par site par type. Simulateur de taux et de franchise avec application.
+//    SQL : marge_lignes (nouvelle), marge_detail, portage_stock, marge_param_*.
 //  v85 (15/12/2026) : Reporting › Contrôle de gestion : nouveau rapport « MARGES ET PORTAGE »
 //    (cle marges, direction générale : rôles 1 et 8). Marge réelle de chaque vente VN, VD, VO :
 //    marge du DMS + primes constructeur perçues (relevés Toyota AMC, labels, TIS) − coût de
@@ -4516,55 +4524,99 @@ OD.define('performances', {
   }
 
   // ========================================================================
-  //  v85 : MARGES ET PORTAGE (Reporting · Contrôle de gestion, direction générale)
-  //   Onglet « Marge par vente » : marge du DMS, primes constructeur perçues
-  //   (relevés Toyota), coût de portage, marge réelle ; par site, vendeur, mois ;
-  //   liste des ventes. Onglet « Coût du stock » : photo du stock archivée chaque
-  //   jour, coût cumulé et coût par jour. Paramètres de portage modifiables par la
-  //   direction (valeurs d'exemple à confirmer par la direction financière).
-  //   SQL : marge_synthese, marge_detail, portage_stock, marge_param_lire/enregistrer.
+  //  v86 : MARGES ET PORTAGE (Reporting · Contrôle de gestion, rôle Admin)
+  //   Toutes les ventes de la période et de la même période N-1 sont chargées
+  //   en une fois (marge_lignes) : filtres multiples (type, réseau, sites,
+  //   vendeurs, modèles, marques, clients, durée de stock, tranche de marge,
+  //   mois), graphiques cliquables qui filtrent, comparaison N-1 partout.
+  //   Le portage est recalculé à l'écran avec les paramètres : simulateur de
+  //   taux et de franchise dans l'onglet Paramètres.
+  //   Onglet « Coût du stock » : photo du stock archivée chaque jour.
+  //   SQL : marge_lignes, marge_detail, portage_stock, marge_param_lire/enregistrer.
   // ========================================================================
   function montageMarges(host) {
     const now = new Date();
-    const S = window.__OD_PERF_MARGES__ = window.__OD_PERF_MARGES__ || {
-      onglet: 'ventes', per: 'annee', deb: '', fin: '', tv: 'VO', marque: '', site: '', cats: ['VoP'], susp: false,
-      vue: 'site', triS: 'mr_v', sensS: -1, f: '', q: '', tri: 'df', sens: -1, pg: 0, taille: 50,
-      stTv: '', stStat: '', stTri: 'cout', stSens: -1, stPg: 0, stQ: '', edit: ''
+    const S = window.__OD_PERF_MARGES_V86__ = window.__OD_PERF_MARGES_V86__ || {
+      onglet: 'ventes', per: 'annee', deb: '', fin: '',
+      tvs: ['VO'], res: '', sites: [], vds: [], mos: [], mqs: [], cats: ['VoP'], susp: false, duree: '', mt: '', mois: '', paye: '',
+      plus: false, pop: '', popQ: '',
+      metr: 'mr', mode: 'veh', dim: 'site', cdim: 'site', triS: 'mr_v', sensS: -1, tout: false,
+      f: '', q: '', tri: 'df', sens: -1, pg: 0, taille: 50,
+      stTvs: [], stSts: [], stAge: '', stPaye: '', stTri: 'cout', stSens: -1, stPg: 0, stQ: '',
+      edit: '', sim: null
     };
-    let syn = null, det = null, stk = null, err = null, errD = null, errS = null, enCours = false, enCoursD = false, enCoursS = false;
-    let jeton = 0, jetonD = 0, tSaisie = null, msgParam = '';
+    let D = null, det = null, stk = null, err = null, errD = null, errS = null, enCours = false, enCoursD = false, enCoursS = false;
+    let jeton = 0, jetonD = 0, tSaisie = null, msgParam = '', msgSim = '';
     const e = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
     const nf = n => Math.round(Number(n || 0)).toLocaleString('fr-FR');
     const eu = n => n == null || isNaN(n) ? '–' : (Math.round(Number(n)).toLocaleString('fr-FR') + ' €');
-    const keu = n => n == null || isNaN(n) ? '–' : Math.abs(n) >= 100000 ? (Math.round(Number(n) / 1000).toLocaleString('fr-FR') + ' k€') : eu(n);
+    const keu = n => n == null || isNaN(n) ? '–' : Math.abs(n) >= 1e6 ? ((Math.round(Number(n) / 1e5) / 10).toLocaleString('fr-FR') + ' M€') : Math.abs(n) >= 1e5 ? (Math.round(Number(n) / 1000).toLocaleString('fr-FR') + ' k€') : eu(n);
+    const sg = n => (n > 0 ? '+' : n < 0 ? '−' : '') + eu(Math.abs(n));
+    const pc = (a, b) => b ? Math.round(1000 * a / b) / 10 : null;
+    const pcT = v => v == null ? '–' : v.toLocaleString('fr-FR') + ' %';
     const dFr = d => d ? String(d).slice(8, 10) + '/' + String(d).slice(5, 7) + '/' + String(d).slice(0, 4) : '';
     const hFr = t => { if (!t) return ''; const d = new Date(t); return d.toLocaleDateString('fr-FR') + ' à ' + d.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }); };
     const iso = d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+    const J0 = Date.UTC(2020, 0, 1), isoJ = n => new Date(J0 + n * 864e5).toISOString().slice(0, 10);
     const MOIS = ['janv.', 'févr.', 'mars', 'avr.', 'mai', 'juin', 'juil.', 'août', 'sept.', 'oct.', 'nov.', 'déc.'];
+    const MOISC = ['J', 'F', 'M', 'A', 'M', 'J', 'J', 'A', 'S', 'O', 'N', 'D'];
     const libMois = m => MOIS[Number(m.slice(5, 7)) - 1] + ' ' + m.slice(0, 4);
-    const pct = (a, b) => b ? Math.round(1000 * a / b) / 10 : null;
-    const CAT = { VoP: 'Particuliers (VoP)', VoM: 'Marchands (VoM)', CASSE: 'Casse', GROUPE: 'Ventes au groupe' };
+    const norm = s => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
+    const CAT = { VoP: 'Particuliers et pros', VoM: 'Marchands', CASSE: 'Casse', GROUPE: 'Ventes au groupe', '?': 'Non classés' };
     const TV = { VO: 'VO', VD: 'VD (démo)', VN: 'VN' };
+    const CTV = { VN: '#2a5ea9', VD: '#53bda7', VO: '#fac055' };
     const BASE = { facture_fournisseur: 'Date de facture fournisseur', entree_stock: 'Date d’entrée en stock' };
+    const T_DUREE = [['0-30', 0, 30, '0 à 30 j'], ['31-60', 31, 60, '31 à 60 j'], ['61-90', 61, 90, '61 à 90 j'], ['91-120', 91, 120, '91 à 120 j'],
+      ['121-180', 121, 180, '121 à 180 j'], ['181-365', 181, 365, '181 j à 1 an'], ['366+', 366, 1e9, 'plus d’un an']];
+    const trDuree = j => j == null ? '?' : ((T_DUREE.find(t => j >= t[1] && j <= t[2]) || ['?'])[0]);
+    const libDuree = k => k === '?' ? 'durée inconnue' : ((T_DUREE.find(t => t[0] === k) || [])[3] || k);
+    const T_MARGE = [['m2000', -1e12, -2000, '< −2 000 €'], ['m1000', -2000, -1000, '−2 000 à −1 000'], ['m500', -1000, -500, '−1 000 à −500'], ['m0', -500, 0, '−500 à 0'],
+      ['p0', 0, 500, '0 à 500'], ['p500', 500, 1000, '500 à 1 000'], ['p1000', 1000, 1500, '1 000 à 1 500'], ['p1500', 1500, 2000, '1 500 à 2 000'],
+      ['p2000', 2000, 3000, '2 000 à 3 000'], ['p3000', 3000, 5000, '3 000 à 5 000'], ['p5000', 5000, 1e12, '> 5 000 €']];
+    const trMarge = v => (T_MARGE.find(t => v >= t[1] && v < t[2]) || T_MARGE[T_MARGE.length - 1])[0];
+    const libMarge = k => { const t = T_MARGE.find(x => x[0] === k); return t ? 'marge réelle ' + t[3] + (/€$/.test(t[3]) ? '' : ' €') : k; };
+    const ST_ACTIFS = ['Stock disponible', 'Stock reservé', 'Stock démo', 'Véhicule de courtoisie', 'Consignation'];
 
+    // ------------------------------------------------------------ Période et chargements
     function periode() {
       const y = now.getFullYear(), m = now.getMonth();
       if (S.per === 'mois') return [iso(new Date(y, m, 1)), iso(now)];
       if (S.per === 'mois_prec') return [iso(new Date(y, m - 1, 1)), iso(new Date(y, m, 0))];
       if (S.per === 'trim') { const t = Math.floor(m / 3) * 3; return [iso(new Date(y, t, 1)), iso(now)]; }
+      if (S.per === '12m') return [iso(new Date(y, m - 11, 1)), iso(now)];
       if (S.per === 'annee_prec') return [iso(new Date(y - 1, 0, 1)), iso(new Date(y - 1, 11, 31))];
       if (S.per === 'libre' && S.deb && S.fin) return [S.deb, S.fin];
       return [iso(new Date(y, 0, 1)), iso(now)];
     }
-
+    function prmDe(params, sim) {
+      const o = {};
+      (params || []).forEach(p => { o[p.type] = { taux: Number(p.taux) || 0, fr: Number(p.franchise) || 0 }; });
+      if (sim) Object.keys(sim).forEach(t => { if (o[t]) o[t] = { taux: sim[t].taux, fr: sim[t].fr }; });
+      return o;
+    }
+    const portage = (pr, j, p) => !p || j == null || !(pr > 0) ? 0 : pr * p.taux * Math.max(j - p.fr, 0) / 365;
+    function calculer() {
+      if (!D) return;
+      const P = prmDe(D.params);
+      D.L.forEach(x => { x.por = portage(x.pr, x.j, P[x.tv]); x.mr = x.md + x.pri - x.por; });
+      if (det) det.forEach(x => { x.por = portage(x.pr, x.j, P[x.tv]); x.mr = x.md + x.pri - x.por; });
+    }
     async function charger() {
       const t = ++jeton; enCours = true; err = null; det = null; errD = null; rendre();
       const [d0, d1] = periode();
       try {
-        const r = await sb.rpc('marge_synthese', { p_deb: d0, p_fin: d1 });
+        const r = await sb.rpc('marge_lignes', { p_deb: d0, p_fin: d1 });
         if (t !== jeton) return;
         if (r.error) throw r.error;
-        syn = r.data || { g: [], sites: [] };
+        const d = r.data || {};
+        const vd = d.vendeurs || [], mo = d.modeles || [], mq = d.marques || [];
+        D = { deb: d.deb, fin: d.fin, deb1: d.deb1, fin1: d.fin1, maj: d.maj, dv: d.derniere_vente, params: d.params || [], sites: d.sites || [],
+          L: (d.l || []).map(a => { const df = isoJ(a[1]); return { p: a[0], df, m: df.slice(0, 7), tv: a[2], s: String(a[3]), vn: vd[a[4]] || '(sans vendeur)', cat: a[5], su: a[6] === 1,
+            ca: +a[7] || 0, pr: +a[8] || 0, ci: +a[9] || 0, md: +a[10] || 0, pri: +a[11] || 0, j: a[12] == null ? null : +a[12], prod: +a[13] || 0,
+            mon: mo[a[14]] || '(modèle inconnu)', mqn: mq[a[15]] || '(marque inconnue)', pa: a[16] == null ? null : a[16] === 1 }; }) };
+        D.L.forEach(x => { x.mk = x.p === 1 ? x.m : (Number(x.m.slice(0, 4)) + 1) + x.m.slice(4); });
+        calculer();
+        if (D.L.filter(x => x.p === 1).length <= 6000) { enCours = false; chargerDetail(); return; }
       } catch (x) { if (t !== jeton) return; err = (x && x.message) || String(x); }
       enCours = false; rendre();
     }
@@ -4575,9 +4627,10 @@ OD.define('performances', {
         const r = await sb.rpc('marge_detail', { p_deb: d0, p_fin: d1 });
         if (t !== jetonD) return;
         if (r.error) throw r.error;
-        det = (r.data || []).map(a => ({ doc: a[0], df: a[1], tv: a[2], s: a[3], vd: a[4], immat: a[5], vin: a[6], modele: a[7], client: a[8], cat: a[9],
-          ca: +a[10] || 0, pr: +a[11] || 0, ci: +a[12] || 0, md: +a[13] || 0, pri: +a[14] || 0, priLib: a[15], por: +a[16] || 0, j: a[17], debut: a[18],
-          prod: +a[19] || 0, deb: +a[20] || 0, susp: a[21], paye: a[22] }));
+        det = (r.data || []).map(a => ({ doc: a[0], df: a[1], m: String(a[1]).slice(0, 7), mk: String(a[1]).slice(0, 7), p: 1, tv: a[2], s: String(a[3]), vn: a[4] || '(sans vendeur)', immat: a[5], vin: a[6], modele: a[7], client: a[8], cat: a[9] || '?',
+          ca: +a[10] || 0, pr: +a[11] || 0, ci: +a[12] || 0, md: +a[13] || 0, pri: +a[14] || 0, priLib: a[15], j: a[17] == null ? null : +a[17], debut: a[18],
+          prod: +a[19] || 0, deb: +a[20] || 0, suLib: a[21], su: !!a[21], pa: a[22], mon: a[23] || '(modèle inconnu)', mqn: a[24] || '(marque inconnue)' }));
+        calculer();
       } catch (x) { if (t !== jetonD) return; errD = (x && x.message) || String(x); }
       enCoursD = false; rendre();
     }
@@ -4587,179 +4640,424 @@ OD.define('performances', {
         const r = await sb.rpc('portage_stock');
         if (r.error) throw r.error;
         const d = r.data || {};
-        stk = { jour: d.jour, source: d.source, params: d.params, sites: d.sites || [], sansDate: d.sans_date || 0,
-          v: (d.v || []).map(a => ({ id: a[0], tv: a[1], st: a[2], s: a[3], immat: a[4], vin: a[5], modele: a[6], debut: a[7], j: a[8], val: +a[9] || 0, cout: +a[10] || 0, cj: +a[11] || 0, paye: a[12], lieu: a[13] })),
-          histo: (d.histo || []).map(a => ({ m: a[0], tv: a[1], cout: +a[2] || 0, val: +a[3] || 0, nb: +a[4] || 0, jours: +a[5] || 0 })) };
+        stk = { jour: d.jour, source: d.source, params: d.params, sansDate: d.sans_date || 0, sites: d.sites || [],
+          v: (d.v || []).map(a => ({ id: a[0], tv: a[1], st: a[2], s: String(a[3]), immat: a[4], vin: a[5], modele: a[6], debut: a[7], j: +a[8] || 0, val: +a[9] || 0, paye: a[12], lieu: a[13] })),
+          histo: (d.histo || []).map(a => ({ m: a[0], tv: a[1], cout: +a[2] || 0, val: +a[3] || 0, nb: +a[4] || 0, jours: +a[5] || 0, s: String(a[6]) })) };
+        calculerStock();
       } catch (x) { errS = (x && x.message) || String(x); }
       enCoursS = false; rendre();
     }
-    async function enregistrerParam(type) {
+    function calculerStock() {
+      if (!stk) return;
+      const P = prmDe(params());
+      stk.v.forEach(x => { const p = P[x.tv]; x.cout = portage(x.val, x.j, p); x.cj = p && x.j > p.fr ? x.val * p.taux / 365 : 0; });
+    }
+    async function enregistrerParam(type, base, fr, taux, com) {
+      const r = await sb.rpc('marge_param_enregistrer', { p_type: type, p_base: base, p_franchise: fr, p_taux: taux, p_commentaire: com });
+      if (r.error) throw r.error;
+      if (D) D.params = r.data; if (stk) stk.params = r.data;
+    }
+    async function enregistrerLigne(type) {
       const f = host.querySelector('[data-mg-form="' + type + '"]'); if (!f) return;
       const base = f.querySelector('[name=base]').value, fr = parseInt(f.querySelector('[name=franchise]').value, 10);
       const taux = parseFloat(String(f.querySelector('[name=taux]').value).replace(',', '.')) / 100, com = f.querySelector('[name=commentaire]').value;
       if (!(fr >= 0 && fr <= 730) || !(taux >= 0 && taux < 0.5)) { msgParam = 'Franchise entre 0 et 730 jours, taux entre 0 et 50 %.'; rendre(); return; }
       try {
-        const r = await sb.rpc('marge_param_enregistrer', { p_type: type, p_base: base, p_franchise: fr, p_taux: taux, p_commentaire: com });
-        if (r.error) throw r.error;
-        if (syn) syn.params = r.data; if (stk) stk.params = r.data;
-        S.edit = ''; msgParam = 'Paramètres ' + type + ' enregistrés. Les coûts sont recalculés.';
-        charger(); if (stk) chargerStock();
+        await enregistrerParam(type, base, fr, taux, com);
+        S.edit = ''; msgParam = 'Paramètres ' + type + ' enregistrés : marges et stock recalculés.';
+        calculer(); calculerStock(); rendre();
       } catch (x) { msgParam = 'Enregistrement impossible : ' + ((x && x.message) || String(x)); rendre(); }
     }
 
-    const sites = () => { const a = ((syn && syn.sites) || []).slice(); ((stk && stk.sites) || []).forEach(s => { if (!a.some(x => String(x.id_site) === String(s.id_site))) a.push(s); }); return a; };
-    const site = id => sites().find(s => String(s.id_site) === String(id)) || null;
-    const nomSite = id => { const s = site(id); return s ? s.site : (id == null ? '(site inconnu)' : String(id)); };
-    const reseau = id => { const s = site(id); return s ? String(s.reseau || '').toUpperCase() : ''; };
-    const garde = (tv, s, cat, susp) => (S.tv === '' || tv === S.tv) && (!S.marque || reseau(s) === S.marque) && (!S.site || String(s) === String(S.site))
-      && (S.cats.indexOf(cat) >= 0) && (S.susp || !susp);
-    // g : [en_cours, tv, id_site, vendeur, mois, cat, susp, n, ca, pr, ci, mdms, primes, portage, produits, n_neg, n_j, s_j]
-    const lignes = cur => ((syn && syn.g) || []).filter(r => r[0] === (cur ? 1 : 0) && garde(r[1], r[2], r[5], r[6] === 1));
-    function agr(rs) {
-      const a = { n: 0, ca: 0, pr: 0, ci: 0, md: 0, pri: 0, por: 0, prod: 0, neg: 0, nj: 0, sj: 0 };
-      rs.forEach(r => { a.n += r[7]; a.ca += +r[8]; a.pr += +r[9]; a.ci += +r[10]; a.md += +r[11]; a.pri += +r[12]; a.por += +r[13]; a.prod += +r[14]; a.neg += r[15]; a.nj += r[16]; a.sj += +r[17]; });
-      a.mr = a.md + a.pri - a.por; a.v = k => a.n ? a[k] / a.n : null; a.jm = a.nj ? a.sj / a.nj : null; return a;
-    }
-    const param = t => (((syn && syn.params) || (stk && stk.params) || []).find(p => p.type === t)) || null;
-    const exemple = () => (((syn && syn.params) || (stk && stk.params) || [])).some(p => p.exemple);
+    // ------------------------------------------------------------ Référentiels et filtres
+    const params = () => (D && D.params) || (stk && stk.params) || [];
+    const exemple = () => params().some(p => p.exemple);
+    const sitesRef = () => { const m = {}; ((D && D.sites) || []).concat((stk && stk.sites) || []).forEach(s => { m[String(s.id_site)] = s; }); return m; };
+    let SR = {};
+    const nomSite = id => SR[String(id)] ? SR[String(id)].site : (id == null || id === 'null' ? '(site inconnu)' : String(id));
+    const reseau = id => SR[String(id)] ? String(SR[String(id)].reseau || '').toUpperCase() : '';
+    const badge = id => '<span class="mg-m ' + (reseau(id) === 'LEXUS' ? 'lx' : 'ty') + '">' + (reseau(id) === 'LEXUS' ? 'LX' : 'TY') + '</span>';
 
+    function passe(x, sauf) {
+      if (S.tvs.length && sauf !== 'tv' && S.tvs.indexOf(x.tv) < 0) return false;
+      if (S.res && sauf !== 'res' && reseau(x.s) !== S.res) return false;
+      if (S.sites.length && sauf !== 'site' && S.sites.indexOf(x.s) < 0) return false;
+      if (S.vds.length && sauf !== 'vd' && S.vds.indexOf(x.vn) < 0) return false;
+      if (S.mos.length && sauf !== 'mo' && S.mos.indexOf(x.mon) < 0) return false;
+      if (S.mqs.length && sauf !== 'mq' && S.mqs.indexOf(x.mqn) < 0) return false;
+      if (S.cats.length && sauf !== 'cat' && S.cats.indexOf(x.cat) < 0) return false;
+      if (!S.susp && x.su) return false;
+      if (S.duree && sauf !== 'duree' && trDuree(x.j) !== S.duree) return false;
+      if (S.mt && sauf !== 'mt' && trMarge(x.mr) !== S.mt) return false;
+      if (S.mois && sauf !== 'mois' && x.mk !== S.mois) return false;
+      if (S.paye && sauf !== 'paye' && String(x.pa) !== S.paye) return false;
+      return true;
+    }
+    const courant = sauf => D ? D.L.filter(x => x.p === 1 && passe(x, sauf)) : [];
+    const precedent = sauf => D ? D.L.filter(x => x.p === 0 && passe(x, sauf)) : [];
+    function agr(rs) {
+      const a = { n: 0, ca: 0, pr: 0, ci: 0, md: 0, pri: 0, por: 0, mr: 0, prod: 0, neg: 0, nj: 0, sj: 0, npri: 0 };
+      rs.forEach(x => { a.n++; a.ca += x.ca; a.pr += x.pr; a.ci += x.ci; a.md += x.md; a.pri += x.pri; a.por += x.por; a.mr += x.mr; a.prod += x.prod;
+        if (x.mr < 0) a.neg++; if (x.pri > 0) a.npri++; if (x.j != null) { a.nj++; a.sj += x.j; } });
+      a.v = k => a.n ? a[k] / a.n : null; a.jm = a.nj ? a.sj / a.nj : null; a.tx = a.ca ? a.mr / a.ca : null; return a;
+    }
+    const grp = (rs, f) => { const g = {}; rs.forEach(x => { const k = f(x); (g[k] = g[k] || []).push(x); }); return g; };
+    const DIMS = {
+      site: { l: 'Site', p: 'sites', f: x => x.s, lib: k => nomSite(k), filtre: 'sites' },
+      vendeur: { l: 'Vendeur', p: 'vendeurs', f: x => x.vn, lib: k => k, filtre: 'vds' },
+      modele: { l: 'Modèle', p: 'modèles', f: x => x.mon, lib: k => k, filtre: 'mos' },
+      marque: { l: 'Marque', p: 'marques', f: x => x.mqn, lib: k => k, filtre: 'mqs' },
+      type: { l: 'Type', p: 'types', f: x => x.tv, lib: k => TV[k] || k, filtre: 'tvs' },
+      cat: { l: 'Client', p: 'catégories de clients', f: x => x.cat, lib: k => CAT[k] || k, filtre: 'cats' },
+      duree: { l: 'Durée de stock', p: 'durées de stock', f: x => trDuree(x.j), lib: k => libDuree(k), filtre: 'duree' },
+      mois: { l: 'Mois', p: 'mois', f: x => x.mk, lib: k => libMois(k), filtre: 'mois' }
+    };
+    function basculer(cle, v) {
+      v = String(v);
+      if (cle === 'duree' || cle === 'mt' || cle === 'mois' || cle === 'paye' || cle === 'stAge') { S[cle] = S[cle] === v ? '' : v; }
+      else { const a = S[cle]; const i = a.indexOf(v); if (i >= 0) a.splice(i, 1); else a.push(v); }
+      S.pg = 0; S.stPg = 0;
+    }
+    function puces() {
+      const P = [];
+      const add = (cle, v, lib) => P.push('<button type="button" class="mg-chip" data-mg-chip="' + e(cle) + '" data-mg-chipv="' + e(v) + '">' + lib + ' <span>×</span></button>');
+      if (S.res) add('res', S.res, 'Réseau ' + (S.res === 'LEXUS' ? 'Lexus' : 'Toyota'));
+      S.sites.forEach(v => add('sites', v, e(nomSite(v))));
+      S.vds.forEach(v => add('vds', v, e(v)));
+      S.mos.forEach(v => add('mos', v, e(v)));
+      S.mqs.forEach(v => add('mqs', v, 'Marque ' + e(v)));
+      if (S.duree) add('duree', S.duree, 'Stock ' + e(libDuree(S.duree)));
+      if (S.mt) add('mt', S.mt, e(libMarge(S.mt)));
+      if (S.mois) add('mois', S.mois, e(libMois(S.mois)));
+      if (S.paye) add('paye', S.paye, S.paye === 'true' ? 'Stock payé' : 'Stock non payé');
+      if (!P.length) return '';
+      return '<div class="mg-chips"><span class="mg-lbl">Filtres actifs</span>' + P.join('') + '<button type="button" class="mg-lien" data-mg-raz>Tout effacer</button></div>';
+    }
+    function multi(id, label, options, sel) {
+      const nb = sel.length, ouvert = S.pop === id;
+      let h = '<div class="mg-dd' + (ouvert ? ' open' : '') + '"><button type="button" class="mg-ddb' + (nb ? ' act' : '') + '" data-mg-pop="' + id + '">' + label + (nb ? ' <b>' + nb + '</b>' : '') + ' <i>▾</i></button>';
+      if (ouvert) {
+        const q = norm(S.popQ);
+        const list = options.filter(o => !q || norm(o.l).indexOf(q) >= 0);
+        h += '<div class="mg-ddp">' + (options.length > 8 ? '<input type="search" class="mg-ddq" data-mg-popq placeholder="Rechercher…" value="' + e(S.popQ) + '">' : '')
+          + '<div class="mg-dda"><button type="button" data-mg-popall="' + id + '">Tout cocher' + (q ? ' (résultats)' : '') + '</button><button type="button" data-mg-popnone="' + id + '">Effacer</button></div><div class="mg-ddl">'
+          + list.slice(0, 250).map(o => '<label class="mg-ddi"><input type="checkbox" data-mg-popv="' + id + '" value="' + e(o.v) + '"' + (sel.indexOf(String(o.v)) >= 0 ? ' checked' : '') + '><span>' + (o.h || e(o.l)) + '</span><small>' + nf(o.n) + '</small></label>').join('')
+          + (list.length > 250 ? '<div class="mg-ddm">' + nf(list.length - 250) + ' autres : affinez la recherche</div>' : '')
+          + (list.length ? '' : '<div class="mg-ddm">Aucun résultat</div>') + '</div></div>';
+      }
+      return h + '</div>';
+    }
+    const POPS = { sites: 'sites', vds: 'vds', mos: 'mos', mqs: 'mqs', stSites: 'sites', stSts: 'stSts' };
+    function options(id) {
+      if (id === 'stSites' || id === 'stSts') {
+        const base = stk ? stk.v.filter(x => passeStock(x, id === 'stSites' ? 'site' : 'st')) : [];
+        if (id === 'stSts') { const g = grp(base, x => x.st); return Object.keys(g).sort().map(k => ({ v: k, l: k, n: g[k].length })); }
+        const g = grp(base, x => x.s); return Object.keys(g).sort((a, b) => nomSite(a).localeCompare(nomSite(b))).map(k => ({ v: k, l: nomSite(k), h: badge(k) + e(nomSite(k)), n: g[k].length }));
+      }
+      const cle = { sites: 'site', vds: 'vd', mos: 'mo', mqs: 'mq' }[id], f = { sites: x => x.s, vds: x => x.vn, mos: x => x.mon, mqs: x => x.mqn }[id];
+      const g = grp(courant(cle), f);
+      (S[POPS[id]] || []).forEach(v => { if (!g[v]) g[v] = []; });
+      const ks = Object.keys(g);
+      if (id === 'sites') return ks.sort((a, b) => nomSite(a).localeCompare(nomSite(b))).map(k => ({ v: k, l: nomSite(k), h: badge(k) + e(nomSite(k)), n: g[k].length }));
+      return ks.sort((a, b) => g[b].length - g[a].length || a.localeCompare(b)).map(k => ({ v: k, l: k, n: g[k].length }));
+    }
+
+    // ------------------------------------------------------------ Rendu général
     function rendre() {
       if (!host) return;
       injecterCss();
+      SR = sitesRef();
+      const yAvant = host.querySelector('.mg-ddl') ? host.querySelector('.mg-ddl').scrollTop : 0;
       let h = '<div class="mg-root">';
-      h += '<div class="mg-tabs">' + [['ventes', 'Marge par vente'], ['stock', 'Coût du stock'], ['params', 'Paramètres de portage']].map(([k, l]) =>
-        '<button type="button" class="' + (S.onglet === k ? 'on' : '') + '" data-mg-onglet="' + k + '">' + l + (k === 'params' && exemple() ? ' <span class="mg-ex">exemple</span>' : '') + '</button>').join('') + '</div>';
-      if (exemple() && S.onglet !== 'params') h += '<div class="mg-alerte">Le coût de portage est calculé avec des <b>paramètres d’exemple</b> (taux et franchise) : à remplacer par ceux de la direction financière dans l’onglet « Paramètres de portage ».</div>';
+      h += '<div class="mg-head"><div class="mg-tabs">' + [['ventes', 'Marge par vente'], ['stock', 'Coût du stock'], ['params', 'Paramètres et simulation']].map(([k, l]) =>
+        '<button type="button" class="' + (S.onglet === k ? 'on' : '') + '" data-mg-onglet="' + k + '">' + l + (k === 'params' && exemple() ? ' <span class="mg-ex">exemple</span>' : '') + '</button>').join('') + '</div>'
+        + (S.onglet === 'ventes' && D ? '<span class="mg-maj">Calcul du ' + e(hFr(D.maj)) + ' · dernière facture : ' + e(dFr(D.dv)) + '</span>' : '')
+        + (S.onglet === 'stock' && stk ? '<span class="mg-maj">Photo du stock du ' + e(dFr(stk.jour)) + ' (' + (stk.source === 'export_dbs' ? 'export DBS' : 'DWH') + ')</span>' : '') + '</div>';
+      if (exemple() && S.onglet !== 'params') h += '<div class="mg-alerte">Coût de portage calculé avec des <b>paramètres d’exemple</b> (taux et franchise) : la direction financière les remplace dans l’onglet « Paramètres et simulation ».</div>';
       if (S.onglet === 'stock') h += rendreStock();
       else if (S.onglet === 'params') h += rendreParams();
       else h += rendreVentes();
-      h += '</div>';
+      h += '<div class="mg-tip" data-mg-tip></div></div>';
       host.innerHTML = h;
+      const l2 = host.querySelector('.mg-ddl'); if (l2 && yAvant) l2.scrollTop = yAvant;
       lier();
     }
+    const tuile = (t, v, s, cls, spark) => '<div class="mg-tile' + (cls ? ' ' + cls : '') + '"><span class="mg-tile-t">' + t + '</span><span class="mg-tile-v">' + v + '</span><span class="mg-tile-s">' + s + '</span>' + (spark || '') + '</div>';
+    const evo = (a, b, suf, inv) => {
+      if (a == null || b == null || isNaN(a) || isNaN(b)) return '<small class="nt">pas de comparaison N-1</small>';
+      const d = a - b, bon = inv ? d <= 0 : d >= 0;
+      return '<small class="' + (bon ? 'up' : 'dn') + '">' + (d >= 0 ? '▲ ' : '▼ ') + suf(Math.abs(d)) + ' vs N-1</small>';
+    };
+    const seg = (data, cur, attr, cls) => '<div class="mg-seg' + (cls ? ' ' + cls : '') + '">' + data.map(([v, l]) => '<button type="button" class="' + (cur === v ? 'on' : '') + '" data-' + attr + '="' + e(v) + '">' + l + '</button>').join('') + '</div>';
+    const toggles = (data, arr, attr) => '<div class="mg-tg">' + data.map(([v, l]) => '<button type="button" class="' + (arr.indexOf(v) >= 0 ? 'on' : '') + '" data-' + attr + '="' + e(v) + '">' + l + '</button>').join('') + '</div>';
 
     // ------------------------------------------------------------ VENTES
-    function rendreVentes() {
-      let h = '';
+    function barreFiltres() {
       const [d0, d1] = periode();
-      h += '<div class="mg-bar"><span class="mg-lbl">Période</span><select class="mg-sel" data-mg-per>'
-        + [['mois', 'Mois en cours'], ['mois_prec', 'Mois précédent'], ['trim', 'Trimestre en cours'], ['annee', 'Année en cours'], ['annee_prec', 'Année précédente'], ['libre', 'Dates choisies']]
-          .map(([v, l]) => '<option value="' + v + '"' + (S.per === v ? ' selected' : '') + '>' + l + '</option>').join('') + '</select>'
-        + (S.per === 'libre' ? '<input type="date" class="mg-sel" data-mg-deb value="' + e(S.deb || d0) + '"><input type="date" class="mg-sel" data-mg-fin value="' + e(S.fin || d1) + '">' : '<span class="mg-dates">du ' + dFr(d0) + ' au ' + dFr(d1) + '</span>')
-        + '<span class="mg-lbl">Type</span><div class="mg-seg">' + [['VO', 'VO'], ['VD', 'VD'], ['VN', 'VN'], ['', 'Tous']].map(([v, l]) => '<button type="button" class="' + (S.tv === v ? 'on' : '') + '" data-mg-tv="' + v + '">' + l + '</button>').join('') + '</div>'
-        + '<span class="mg-lbl">Marque</span><div class="mg-seg">' + [['', 'Toutes'], ['TOYOTA', 'Toyota'], ['LEXUS', 'Lexus']].map(([v, l]) => '<button type="button" class="' + (S.marque === v ? 'on' : '') + '" data-mg-marque="' + v + '">' + l + '</button>').join('') + '</div>'
-        + '<span class="mg-lbl">Site</span><select class="mg-sel" data-mg-site><option value="">Tous</option>'
-        + sites().filter(s => !S.marque || String(s.reseau).toUpperCase() === S.marque).map(s => '<option value="' + e(s.id_site) + '"' + (String(S.site) === String(s.id_site) ? ' selected' : '') + '>' + e(s.site) + '</option>').join('') + '</select></div>'
-        + '<div class="mg-bar mg-bar2"><span class="mg-lbl">Clients</span>' + Object.keys(CAT).map(k => '<label class="mg-ck"><input type="checkbox" data-mg-cat="' + k + '"' + (S.cats.indexOf(k) >= 0 ? ' checked' : '') + '>' + CAT[k] + '</label>').join('')
-        + '<label class="mg-ck mg-ck-s"><input type="checkbox" data-mg-susp' + (S.susp ? ' checked' : '') + '>Inclure les ventes à vérifier</label>'
-        + (syn ? '<span class="mg-maj">Calcul du ' + e(hFr(syn.maj)) + ' · dernière facture du DWH : ' + e(dFr(syn.derniere_vente)) + '</span>' : '') + '</div>';
-      if (enCours && !syn) return h + '<div class="mg-vide">Calcul des marges…</div>';
-      if (err && !syn) return h + '<div class="mg-vide">Les marges n’ont pas pu être lues : ' + e(err) + '<br><button type="button" class="mg-btn" data-mg-relire>Réessayer</button></div>';
-      if (!syn) return h;
-      const A = agr(lignes(true)), P = agr(lignes(false));
-      const evo = (a, b) => a == null || b == null || !b ? '' : '<small class="' + (a >= b ? 'up' : 'dn') + '">' + (a >= b ? '▲ ' : '▼ ') + eu(Math.abs(a - b)) + ' /véh. vs N-1</small>';
-      const tuile = (t, v, s, cls) => '<div class="mg-tile' + (cls ? ' ' + cls : '') + '"><span class="mg-tile-t">' + t + '</span><span class="mg-tile-v">' + v + '</span><span class="mg-tile-s">' + s + '</span></div>';
-      h += '<div class="mg-tiles' + (enCours ? ' mg-gris' : '') + '">'
-        + tuile('Ventes', nf(A.n), (P.n ? nf(P.n) + ' sur la même période N-1' : 'pas de vente N-1'), '')
-        + tuile('Marge du DMS', keu(A.md), eu(A.v('md')) + ' par véhicule ' + evo(A.v('md'), P.v('md')), '')
-        + tuile('Primes perçues', keu(A.pri), eu(A.v('pri')) + ' par véhicule · relevés Toyota', '')
-        + tuile('Coût de portage', keu(A.por), eu(A.v('por')) + ' par véhicule · ' + (A.jm == null ? '–' : Math.round(A.jm) + ' j de stock en moyenne'), exemple() ? 'warn' : '')
-        + tuile('Marge réelle', keu(A.mr), eu(A.v('mr')) + ' par véhicule ' + evo(A.v('mr'), P.v('mr')), A.mr >= 0 ? 'ok' : 'crit')
-        + tuile('Ventes à perte', (pct(A.neg, A.n) == null ? '–' : pct(A.neg, A.n).toLocaleString('fr-FR') + ' %'), nf(A.neg) + ' ventes sous le prix de revient (marge DMS)', A.n && A.neg / A.n > 0.1 ? 'crit' : 'warn')
-        + '</div>';
-      // Pont de marge par véhicule
-      if (A.n) {
-        const vals = [['Marge du DMS', A.v('md'), 'b'], ['+ Primes perçues', A.v('pri'), 'v'], ['− Portage', -A.v('por'), 'r'], ['= Marge réelle', A.v('mr'), 'f']];
-        const mx = Math.max(1, ...vals.map(x => Math.abs(x[1])), Math.abs(A.v('md') + A.v('pri')));
-        let cum = 0;
-        h += '<section class="mg-card"><header><h3>De la marge du DMS à la marge réelle, par véhicule</h3><p>Moyenne des ' + nf(A.n) + ' ventes retenues. Prix de vente moyen ' + eu(A.v('ca')) + ', prix de revient ' + eu(A.v('pr')) + ' (dont remise en état ' + eu(A.v('ci')) + '). Produits additionnels facturés : ' + eu(A.v('prod')) + ' de CA par véhicule, sans coût d’achat dans le DMS, donc hors marge.</p></header><div class="mg-pont">';
-        vals.forEach(([l, v, c], i) => {
-          let g0, w;
-          if (c === 'f' || i === 0) { g0 = Math.min(0, v); w = Math.abs(v); cum = v; }
-          else { const a = cum, b = cum + v; g0 = Math.min(a, b); w = Math.abs(v); cum = b; }
-          const left = 50 + 50 * g0 / mx, width = Math.max(0.5, 50 * w / mx);
-          h += '<div class="mg-pl"><span>' + l + '</span><div class="mg-pr"><i class="z"></i><i class="' + c + '" style="left:' + left + '%;width:' + width + '%"></i></div><b class="' + (v < 0 ? 'neg' : '') + '">' + eu(v) + '</b></div>';
-        });
-        h += '</div></section>';
+      let h = '<div class="mg-filtres"><div class="mg-fl1">'
+        + '<label class="mg-f"><span class="mg-lbl">Période</span><select class="mg-sel" data-mg-per>'
+        + [['mois', 'Mois en cours'], ['mois_prec', 'Mois précédent'], ['trim', 'Trimestre en cours'], ['annee', 'Année en cours'], ['12m', '12 derniers mois'], ['annee_prec', 'Année précédente'], ['libre', 'Dates choisies']]
+          .map(([v, l]) => '<option value="' + v + '"' + (S.per === v ? ' selected' : '') + '>' + l + '</option>').join('') + '</select></label>'
+        + (S.per === 'libre' ? '<input type="date" class="mg-sel" data-mg-deb value="' + e(S.deb || d0) + '"><input type="date" class="mg-sel" data-mg-fin value="' + e(S.fin || d1) + '">' : '<span class="mg-dates">' + dFr(d0) + ' → ' + dFr(d1) + '</span>')
+        + '<span class="mg-sep"></span><span class="mg-lbl">Type</span>' + toggles([['VO', 'VO'], ['VD', 'VD'], ['VN', 'VN']], S.tvs, 'mg-tv')
+        + '<span class="mg-lbl">Réseau</span>' + seg([['', 'Tous'], ['TOYOTA', 'Toyota'], ['LEXUS', 'Lexus']], S.res, 'mg-res')
+        + '</div><div class="mg-fl2">'
+        + multi('sites', 'Sites', D ? options('sites') : [], S.sites)
+        + multi('vds', 'Vendeurs', D ? options('vds') : [], S.vds)
+        + multi('mos', 'Modèles', D ? options('mos') : [], S.mos)
+        + multi('mqs', 'Marques', D ? options('mqs') : [], S.mqs)
+        + '<span class="mg-sep"></span><span class="mg-lbl">Clients</span>' + toggles(Object.keys(CAT).filter(k => k !== '?').map(k => [k, CAT[k]]), S.cats, 'mg-cat')
+        + '<button type="button" class="mg-lien" data-mg-plus>' + (S.plus ? 'Moins de filtres ▴' : 'Plus de filtres ▾') + '</button></div>';
+      if (S.plus) {
+        h += '<div class="mg-fl3"><label class="mg-f"><span class="mg-lbl">Durée de stock</span><select class="mg-sel" data-mg-duree><option value="">Toutes</option>'
+          + T_DUREE.concat([['?', 0, 0, 'durée inconnue']]).map(t => '<option value="' + t[0] + '"' + (S.duree === t[0] ? ' selected' : '') + '>' + t[3] + '</option>').join('') + '</select></label>'
+          + '<label class="mg-f"><span class="mg-lbl">Marge réelle</span><select class="mg-sel" data-mg-mt><option value="">Toutes</option>'
+          + T_MARGE.map(t => '<option value="' + t[0] + '"' + (S.mt === t[0] ? ' selected' : '') + '>' + t[3] + '</option>').join('') + '</select></label>'
+          + '<label class="mg-f"><span class="mg-lbl">Stock payé</span><select class="mg-sel" data-mg-paye><option value="">Indifférent</option><option value="true"' + (S.paye === 'true' ? ' selected' : '') + '>Payé</option><option value="false"' + (S.paye === 'false' ? ' selected' : '') + '>Non payé</option></select></label>'
+          + '<label class="mg-ck"><input type="checkbox" data-mg-susp' + (S.susp ? ' checked' : '') + '>Inclure les ventes à vérifier</label></div>';
       }
-      // Tableau par site / vendeur / mois
-      const cleV = { site: r => r[2], vendeur: r => r[3], mois: r => r[4] }[S.vue];
-      const G = {}, GP = {};
-      lignes(true).forEach(r => { (G[cleV(r)] = G[cleV(r)] || []).push(r); });
-      lignes(false).forEach(r => { const k = S.vue === 'mois' ? (Number(r[4].slice(0, 4)) + 1) + r[4].slice(4) : cleV(r); (GP[k] = GP[k] || []).push(r); });
-      let rows = Object.keys(G).map(k => { const a = agr(G[k]), p = agr(GP[k] || []); return { k, a, p }; });
-      const lib = k => S.vue === 'site' ? nomSite(k) : S.vue === 'mois' ? libMois(k) : k;
-      const val = { lib: x => lib(x.k), n: x => x.a.n, md_v: x => x.a.v('md'), pri_v: x => x.a.v('pri'), por_v: x => x.a.v('por'), mr_v: x => x.a.v('mr'), mr: x => x.a.mr, evo: x => x.p.n ? x.a.v('mr') - x.p.v('mr') : -1e12, neg: x => pct(x.a.neg, x.a.n), j: x => x.a.jm == null ? -1 : x.a.jm };
-      const kt = S.vue === 'mois' && S.triS === 'mr_v' ? 'lib' : S.triS;
-      rows.sort((x, y) => { const a = (val[kt] || val.mr_v)(x), b = (val[kt] || val.mr_v)(y); return (a < b ? -1 : a > b ? 1 : 0) * (S.vue === 'mois' && kt === 'lib' ? 1 : S.sensS); });
-      const th = (k, l) => '<th class="tri n' + (S.triS === k ? ' on' : '') + '" data-mg-tris="' + k + '">' + l + (S.triS === k ? (S.sensS > 0 ? ' ▲' : ' ▼') : '') + '</th>';
-      h += '<section class="mg-card"><header class="mg-lh"><div><h3>Marge par ' + ({ site: 'site', vendeur: 'vendeur', mois: 'mois' })[S.vue] + '</h3><p>Montants par véhicule ; « vs N-1 » compare la marge réelle par véhicule à la même période un an plus tôt. Un clic sur une ligne filtre la liste des ventes.</p></div>'
-        + '<div class="mg-seg">' + [['site', 'Par site'], ['vendeur', 'Par vendeur'], ['mois', 'Par mois']].map(([v, l]) => '<button type="button" class="' + (S.vue === v ? 'on' : '') + '" data-mg-vue="' + v + '">' + l + '</button>').join('') + '</div></header>'
-        + '<div class="mg-tw"><table class="mg-t"><thead><tr><th class="tri' + (S.triS === 'lib' ? ' on' : '') + '" data-mg-tris="lib">' + ({ site: 'Site', vendeur: 'Vendeur', mois: 'Mois' })[S.vue] + '</th>'
-        + th('n', 'Ventes') + th('md_v', 'Marge DMS') + th('pri_v', 'Primes') + th('por_v', 'Portage') + th('mr_v', 'Marge réelle') + th('evo', 'vs N-1') + th('mr', 'Marge réelle totale') + th('neg', 'À perte') + th('j', 'Jours de stock') + '</tr></thead><tbody>';
-      rows.forEach(x => {
-        const d = x.p.n ? x.a.v('mr') - x.p.v('mr') : null;
-        h += '<tr class="mg-cl" data-mg-ligne="' + e(x.k) + '"><th>' + (S.vue === 'site' ? '<span class="mg-m ' + (reseau(x.k) === 'LEXUS' ? 'lx' : 'ty') + '">' + (reseau(x.k) === 'LEXUS' ? 'LX' : 'TY') + '</span>' : '') + e(lib(x.k)) + '</th>'
-          + '<td class="n">' + nf(x.a.n) + '</td><td class="n">' + eu(x.a.v('md')) + '</td><td class="n">' + eu(x.a.v('pri')) + '</td><td class="n">' + eu(-x.a.v('por')) + '</td>'
-          + '<td class="n b ' + (x.a.mr < 0 ? 'neg' : '') + '">' + eu(x.a.v('mr')) + '</td>'
-          + '<td class="n">' + (d == null ? '<small>–</small>' : '<span class="mg-pill ' + (d >= 0 ? 'v' : 'r') + '">' + (d >= 0 ? '+' : '−') + eu(Math.abs(d)) + '</span>') + '</td>'
-          + '<td class="n">' + keu(x.a.mr) + '</td><td class="n">' + (pct(x.a.neg, x.a.n) == null ? '–' : pct(x.a.neg, x.a.n).toLocaleString('fr-FR') + ' %') + '</td><td class="n">' + (x.a.jm == null ? '–' : Math.round(x.a.jm) + ' j') + '</td></tr>';
-      });
-      h += '</tbody><tfoot><tr><th>Total</th><td class="n">' + nf(A.n) + '</td><td class="n">' + eu(A.v('md')) + '</td><td class="n">' + eu(A.v('pri')) + '</td><td class="n">' + eu(-A.v('por')) + '</td><td class="n">' + eu(A.v('mr')) + '</td>'
-        + '<td class="n">' + (P.n ? (A.v('mr') - P.v('mr') >= 0 ? '+' : '−') + eu(Math.abs(A.v('mr') - P.v('mr'))) : '–') + '</td><td class="n">' + keu(A.mr) + '</td><td class="n">' + (pct(A.neg, A.n) == null ? '–' : pct(A.neg, A.n).toLocaleString('fr-FR') + ' %') + '</td><td class="n">' + (A.jm == null ? '–' : Math.round(A.jm) + ' j') + '</td></tr></tfoot></table></div></section>';
+      return h + puces() + '</div>';
+    }
+    function rendreVentes() {
+      let h = barreFiltres();
+      if (enCours && !D) return h + '<div class="mg-vide"><span class="mg-spin"></span>Calcul des marges…</div>';
+      if (err && !D) return h + '<div class="mg-vide">Les marges n’ont pas pu être lues : ' + e(err) + '<br><button type="button" class="mg-btn" data-mg-relire>Réessayer</button></div>';
+      if (!D) return h;
+      const C = courant(), Pr = precedent(), A = agr(C), P = agr(Pr);
+      const parMois = grp(C, x => x.m), ms = moisDe(D.deb, D.fin);
+      const spark = k => sparkline(ms.map(m => { const a = agr(parMois[m] || []); return a.n ? (k === 'n' ? a.n : a.v(k)) : null; }));
+      h += '<div class="mg-tiles' + (enCours ? ' mg-gris' : '') + '">'
+        + tuile('Ventes', nf(A.n), P.n ? evo(A.n, P.n, v => nf(v)) + '<small class="nt">' + nf(P.n) + ' sur la période N-1</small>' : '<small class="nt">pas de vente N-1</small>', '', spark('n'))
+        + tuile('Marge du DMS / véh.', eu(A.v('md')), 'total ' + keu(A.md) + evo(A.v('md'), P.v('md'), eu), '', spark('md'))
+        + tuile('Primes perçues / véh.', eu(A.v('pri')), 'total ' + keu(A.pri) + ' · ' + nf(A.npri) + ' ventes primées' + evo(A.v('pri'), P.v('pri'), eu), '', spark('pri'))
+        + tuile('Portage / véh.', eu(A.v('por')), 'total ' + keu(A.por) + ' · ' + (A.jm == null ? '–' : Math.round(A.jm) + ' j de stock') + evo(A.v('por'), P.v('por'), eu, true), exemple() ? 'warn' : '', spark('por'))
+        + tuile('Marge réelle / véh.', eu(A.v('mr')), 'total ' + keu(A.mr) + ' · ' + pcT(A.tx == null ? null : Math.round(A.tx * 1000) / 10) + ' du CA' + evo(A.v('mr'), P.v('mr'), eu), A.mr >= 0 ? 'ok' : 'crit', spark('mr'))
+        + tuile('Ventes à perte', pcT(pc(A.neg, A.n)), nf(A.neg) + ' ventes à marge réelle négative' + evo(pc(A.neg, A.n), pc(P.neg, P.n), v => (Math.round(v * 10) / 10).toLocaleString('fr-FR') + ' pt', true), A.n && A.neg / A.n > 0.1 ? 'crit' : 'warn', '')
+        + '</div>';
+      if (!A.n) return h + '<div class="mg-card mg-vide">Aucune vente ne correspond à ces filtres.</div>';
+      // Ligne 1 : évolution + pont
+      h += '<div class="mg-g2"><section class="mg-card"><header class="mg-lh"><div><h3>Évolution mensuelle</h3><p>Barres pleines : période choisie ; barres claires : même mois N-1. Un clic sur un mois le filtre.</p></div><div class="mg-lh-d">'
+        + seg([['mr', 'Marge réelle'], ['md', 'Marge DMS'], ['pri', 'Primes'], ['por', 'Portage'], ['ca', 'CA'], ['n', 'Ventes']], S.metr, 'mg-metr', 'petit')
+        + (S.metr !== 'n' ? seg([['veh', '/ véh.'], ['tot', 'Total']], S.mode, 'mg-mode', 'petit') : '') + '</div></header>'
+        + graphMois(ms, C, Pr) + '</section>'
+        + '<section class="mg-card"><header><h3>De la marge du DMS à la marge réelle</h3><p>Par véhicule, moyenne des ' + nf(A.n) + ' ventes. Losanges : même valeur N-1.</p></header>' + graphPont(A, P)
+        + '<div class="mg-kv"><span>Prix de vente moyen <b>' + eu(A.v('ca')) + '</b></span><span>Prix de revient <b>' + eu(A.v('pr')) + '</b></span><span>dont remise en état <b>' + eu(A.v('ci')) + '</b></span><span>Produits additionnels (CA, hors marge) <b>' + eu(A.v('prod')) + '</b></span></div></section></div>';
+      // Ligne 2 : classement + distribution
+      const cd = DIMS[S.cdim] ? S.cdim : 'site';
+      h += '<div class="mg-g2"><section class="mg-card"><header class="mg-lh"><div><h3>Marge réelle par véhicule, par ' + DIMS[cd].l.toLowerCase() + '</h3><p>Un clic ajoute ou retire le filtre. Entre parenthèses : nombre de ventes.</p></div>'
+        + '<div class="mg-lh-d">' + seg([['site', 'Sites'], ['vendeur', 'Vendeurs'], ['modele', 'Modèles'], ['marque', 'Marques'], ['type', 'Types'], ['cat', 'Clients']], cd, 'mg-cdim', 'petit') + '</div></header>'
+        + graphClassement(cd, C) + '</section>'
+        + '<section class="mg-card"><header><h3>Répartition des ventes par marge réelle</h3><p>Nombre de ventes par tranche de marge réelle. Un clic sur une barre filtre la tranche.</p></header>' + graphDistrib(C) + '</section></div>';
+      // Ligne 3 : durée de stock
+      h += '<section class="mg-card"><header><h3>Ce que coûte la durée de stock</h3><p>Marge du DMS et marge réelle par véhicule selon le nombre de jours entre l’entrée en stock (ou la facture fournisseur pour les VN) et la vente. Un clic sur une tranche la filtre.</p></header>' + graphDuree(C) + '</section>';
+      // Tableau
+      h += rendreTableau(C, Pr, A, P);
       h += rendreListe();
       return h;
     }
-
+    function moisDe(d0, d1) {
+      const r = []; let y = Number(d0.slice(0, 4)), m = Number(d0.slice(5, 7));
+      const yf = Number(d1.slice(0, 4)), mf = Number(d1.slice(5, 7));
+      while (y < yf || (y === yf && m <= mf)) { r.push(y + '-' + String(m).padStart(2, '0')); m++; if (m > 12) { m = 1; y++; } if (r.length > 60) break; }
+      return r;
+    }
+    function sparkline(vals) {
+      const v = vals.filter(x => x != null);
+      if (v.length < 2) return '';
+      const mn = Math.min(...v), mx = Math.max(...v), w = 120, hh = 26, st = w / (vals.length - 1);
+      const pts = vals.map((x, i) => x == null ? null : [i * st, hh - 3 - (mx === mn ? 10 : (x - mn) / (mx - mn) * (hh - 6))]).filter(Boolean);
+      return '<svg class="mg-spark" viewBox="0 0 ' + w + ' ' + hh + '" preserveAspectRatio="none"><polyline points="' + pts.map(p => p[0].toFixed(1) + ',' + p[1].toFixed(1)).join(' ') + '" fill="none" stroke="#2a5ea9" stroke-width="1.6" vector-effect="non-scaling-stroke"/>'
+        + '<circle cx="' + pts[pts.length - 1][0].toFixed(1) + '" cy="' + pts[pts.length - 1][1].toFixed(1) + '" r="2.4" fill="#1F4A85"/></svg>';
+    }
+    const echelle = (mn, mx) => {
+      const span = mx - mn || 1, brut = span / 4, p = Math.pow(10, Math.floor(Math.log10(brut))), pas = [1, 2, 2.5, 5, 10].map(k => k * p).find(k => k >= brut) || brut;
+      const a = Math.floor(mn / pas) * pas, b = Math.ceil(mx / pas) * pas, t = []; for (let v = a; v <= b + pas / 2; v += pas) t.push(Math.round(v * 100) / 100);
+      return { a, b, t };
+    };
+    const court = v => Math.abs(v) >= 1e6 ? (Math.round(v / 1e5) / 10).toLocaleString('fr-FR') + ' M' : Math.abs(v) >= 1e4 ? Math.round(v / 1000).toLocaleString('fr-FR') + ' k' : Math.round(v).toLocaleString('fr-FR');
+    function graphMois(ms, C, Pr) {
+      const gN = grp(C, x => x.m), gP = grp(Pr, x => x.mk);
+      const met = S.metr, veh = S.mode === 'veh' && met !== 'n';
+      const val = rs => { const a = agr(rs || []); if (!a.n) return null; return met === 'n' ? a.n : veh ? a.v(met) : a[met]; };
+      const fmt = v => v == null ? '–' : met === 'n' ? nf(v) + ' ventes' : eu(v);
+      const N = ms.map(m => val(gN[m])), P1 = ms.map(m => val(gP[m]));
+      const tous = N.concat(P1).filter(v => v != null);
+      if (!tous.length) return '<div class="mg-vide">Pas de données.</div>';
+      const sc = echelle(Math.min(0, ...tous), Math.max(0, ...tous));
+      const W = 760, H = 250, L = 54, R = 8, T = 12, B = 30, iw = W - L - R, ih = H - T - B;
+      const y = v => T + ih * (sc.b - v) / (sc.b - sc.a || 1), y0 = y(0);
+      const gw = iw / ms.length, bw = Math.min(26, gw * 0.36);
+      let s = '<svg class="mg-svg" viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="Évolution mensuelle">';
+      sc.t.forEach(t => { s += '<line x1="' + L + '" x2="' + (W - R) + '" y1="' + y(t).toFixed(1) + '" y2="' + y(t).toFixed(1) + '" stroke="' + (t === 0 ? '#acc5e4' : '#eef2f8') + '"/><text x="' + (L - 6) + '" y="' + (y(t) + 4).toFixed(1) + '" text-anchor="end" class="ax">' + court(t) + '</text>'; });
+      ms.forEach((m, i) => {
+        const cx = L + gw * i + gw / 2, a = N[i], b = P1[i], on = S.mois === m;
+        if (b != null) s += '<rect x="' + (cx - bw - 1).toFixed(1) + '" y="' + Math.min(y(b), y0).toFixed(1) + '" width="' + bw.toFixed(1) + '" height="' + Math.max(1, Math.abs(y(b) - y0)).toFixed(1) + '" rx="2" fill="#d5e2f3"/>';
+        if (a != null) s += '<rect x="' + (cx + 1).toFixed(1) + '" y="' + Math.min(y(a), y0).toFixed(1) + '" width="' + bw.toFixed(1) + '" height="' + Math.max(1, Math.abs(y(a) - y0)).toFixed(1) + '" rx="2" fill="' + (a < 0 ? '#c0524f' : on || !S.mois ? '#1F4A85' : '#7d9cc8') + '"/>';
+        const lab = ms.length > 14 ? MOISC[Number(m.slice(5, 7)) - 1] : MOIS[Number(m.slice(5, 7)) - 1];
+        s += '<text x="' + cx.toFixed(1) + '" y="' + (H - 10) + '" text-anchor="middle" class="ax' + (on ? ' on' : '') + '">' + lab + '</text>';
+        const d = a != null && b != null ? a - b : null;
+        s += '<rect class="hit" x="' + (L + gw * i).toFixed(1) + '" y="' + T + '" width="' + gw.toFixed(1) + '" height="' + ih + '" data-mg-mois="' + m + '" data-tt="' + e(libMois(m) + '\n' + fmt(a) + (b != null ? '\nN-1 : ' + fmt(b) + (d != null ? ' (' + (met === 'n' ? (d >= 0 ? '+' : '−') + nf(Math.abs(d)) : sg(d)) + ')' : '') : '') + '\n' + (on ? 'Clic : retirer le filtre' : 'Clic : filtrer ce mois')) + '"/>';
+      });
+      s += '</svg><div class="mg-leg"><span><i style="background:#1F4A85"></i>' + e(libMois(ms[0]).slice(-4)) + (ms.length > 1 && ms[0].slice(0, 4) !== ms[ms.length - 1].slice(0, 4) ? '–' + ms[ms.length - 1].slice(0, 4) : '') + '</span><span><i style="background:#d5e2f3"></i>N-1</span><span><i style="background:#c0524f"></i>négatif</span></div>';
+      return s;
+    }
+    function graphPont(A, P) {
+      const md = A.v('md'), pri = A.v('pri'), por = A.v('por'), mr = A.v('mr');
+      const st = [['Marge du DMS', 0, md, '#2a5ea9', P.v('md')], ['Primes perçues', md, md + pri, '#53bda7', P.v('pri')], ['Portage', md + pri, mr, '#c0524f', P.v('por')], ['Marge réelle', 0, mr, mr < 0 ? '#c0524f' : '#1F4A85', P.v('mr')]];
+      const vals = st.flatMap(x => [x[1], x[2]]).concat([0]);
+      const sc = echelle(Math.min(...vals), Math.max(...vals));
+      const W = 420, H = 250, L = 50, R = 10, T = 22, B = 34, iw = W - L - R, ih = H - T - B;
+      const y = v => T + ih * (sc.b - v) / (sc.b - sc.a || 1);
+      const gw = iw / st.length, bw = gw * 0.56;
+      let s = '<svg class="mg-svg" viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="Pont de marge">';
+      sc.t.forEach(t => { s += '<line x1="' + L + '" x2="' + (W - R) + '" y1="' + y(t).toFixed(1) + '" y2="' + y(t).toFixed(1) + '" stroke="' + (t === 0 ? '#acc5e4' : '#eef2f8') + '"/><text x="' + (L - 6) + '" y="' + (y(t) + 4).toFixed(1) + '" text-anchor="end" class="ax">' + court(t) + '</text>'; });
+      st.forEach(([l, a, b, c, n1], i) => {
+        const x = L + gw * i + (gw - bw) / 2, top = Math.min(y(a), y(b)), hh = Math.max(1.5, Math.abs(y(a) - y(b)));
+        const v = i === 2 ? -(a - b) : b - a, aff = i === 2 ? -por : i === 1 ? pri : b;
+        s += '<rect x="' + x.toFixed(1) + '" y="' + top.toFixed(1) + '" width="' + bw.toFixed(1) + '" height="' + hh.toFixed(1) + '" rx="3" fill="' + c + '"/>';
+        if (i < 3) s += '<line x1="' + (x + bw).toFixed(1) + '" x2="' + (x + gw).toFixed(1) + '" y1="' + y(b).toFixed(1) + '" y2="' + y(b).toFixed(1) + '" stroke="#acc5e4" stroke-dasharray="3 3"/>';
+        s += '<text x="' + (x + bw / 2).toFixed(1) + '" y="' + (top - 6).toFixed(1) + '" text-anchor="middle" class="val' + (aff < 0 ? ' neg' : '') + '">' + (i === 1 ? '+' : '') + court(aff) + ' €</text>';
+        if (n1 != null) { const ref = i === 0 ? n1 : i === 1 ? md + n1 : i === 2 ? md + pri - n1 : n1; const yy = y(ref); s += '<path d="M' + (x + bw / 2) + ' ' + (yy - 5).toFixed(1) + ' l5 5 l-5 5 l-5 -5z" fill="#fff" stroke="#1c2b45" stroke-width="1.2"/>'; }
+        s += '<text x="' + (x + bw / 2).toFixed(1) + '" y="' + (H - 12) + '" text-anchor="middle" class="ax">' + l + '</text>';
+        s += '<rect class="hit" x="' + (L + gw * i).toFixed(1) + '" y="' + T + '" width="' + gw.toFixed(1) + '" height="' + ih + '" data-tt="' + e(l + ' : ' + (i === 2 ? '−' + eu(por) : eu(aff)) + ' par véhicule' + (n1 != null ? '\nN-1 : ' + (i === 2 ? '−' : '') + eu(n1) : '') + (i === 2 ? '\nAvec les paramètres de portage en vigueur' : '')) + '"/>';
+        void v;
+      });
+      return s + '</svg>';
+    }
+    function graphClassement(dim, C) {
+      const D0 = DIMS[dim], g = grp(courant(D0.filtre === 'tvs' ? 'tv' : D0.filtre === 'cats' ? 'cat' : { sites: 'site', vds: 'vd', mos: 'mo', mqs: 'mq' }[D0.filtre]), D0.f);
+      let rows = Object.keys(g).map(k => ({ k, a: agr(g[k]) })).filter(x => x.a.n >= (dim === 'vendeur' || dim === 'modele' ? 3 : 1));
+      rows.sort((a, b) => b.a.v('mr') - a.a.v('mr'));
+      const total = rows.length, lim = S.tout ? 200 : 12;
+      if (rows.length > lim) { const haut = rows.slice(0, Math.ceil(lim / 2)), bas = rows.slice(-Math.floor(lim / 2)); rows = haut.concat([null], bas); }
+      const vs = rows.filter(Boolean).map(x => x.a.v('mr')), mx = Math.max(1, ...vs.map(Math.abs)), neg = vs.some(v => v < 0);
+      const sel = Array.isArray(S[D0.filtre]) ? S[D0.filtre] : [S[D0.filtre]];
+      let h = '<div class="mg-rk' + (neg ? ' bi' : '') + '">';
+      rows.forEach(x => {
+        if (!x) { h += '<div class="mg-rk-sep">· · · ' + nf(total - lim) + ' autres · · ·</div>'; return; }
+        const v = x.a.v('mr'), w = Math.max(1, 100 * Math.abs(v) / mx) * (neg ? 0.5 : 1), on = sel.indexOf(String(x.k)) >= 0;
+        h += '<div class="mg-rk-l' + (on ? ' on' : '') + '" data-mg-filtre="' + D0.filtre + '" data-mg-filtrev="' + e(x.k) + '" data-tt="' + e(D0.lib(x.k) + '\n' + nf(x.a.n) + ' ventes\nMarge DMS ' + eu(x.a.v('md')) + ' · primes ' + eu(x.a.v('pri')) + ' · portage −' + eu(x.a.v('por')) + '\nMarge réelle ' + eu(v) + ' par véhicule, ' + keu(x.a.mr) + ' au total') + '">'
+          + '<span class="lb">' + (dim === 'site' ? badge(x.k) : '') + e(D0.lib(x.k)) + ' <small>(' + nf(x.a.n) + ')</small></span>'
+          + '<span class="br"><i class="' + (v < 0 ? 'n' : '') + '" style="width:' + w.toFixed(1) + '%;' + (neg ? (v < 0 ? 'right:50%' : 'left:50%') : 'left:0') + '"></i>' + (neg ? '<i class="z"></i>' : '') + '</span>'
+          + '<b class="' + (v < 0 ? 'neg' : '') + '">' + eu(v) + '</b></div>';
+      });
+      h += '</div>';
+      if (total > 12) h += '<button type="button" class="mg-lien" data-mg-tout>' + (S.tout ? 'Afficher les 6 premiers et les 6 derniers' : 'Afficher les ' + nf(total) + ' ' + D0.p) + '</button>';
+      return h;
+    }
+    function graphDistrib(C) {
+      const base = courant('mt'), g = grp(base, x => trMarge(x.mr)), n = base.length;
+      const W = 420, H = 250, L = 40, R = 8, T = 18, B = 46, iw = W - L - R, ih = H - T - B;
+      const vals = T_MARGE.map(t => (g[t[0]] || []).length), mx = Math.max(1, ...vals), sc = echelle(0, mx);
+      const y = v => T + ih * (sc.b - v) / (sc.b || 1), gw = iw / T_MARGE.length;
+      let s = '<svg class="mg-svg" viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="Répartition des marges">';
+      sc.t.forEach(t => { s += '<line x1="' + L + '" x2="' + (W - R) + '" y1="' + y(t).toFixed(1) + '" y2="' + y(t).toFixed(1) + '" stroke="#eef2f8"/><text x="' + (L - 5) + '" y="' + (y(t) + 4).toFixed(1) + '" text-anchor="end" class="ax">' + court(t) + '</text>'; });
+      T_MARGE.forEach((t, i) => {
+        const v = vals[i], x = L + gw * i + gw * 0.12, w = gw * 0.76, on = S.mt === t[0];
+        const c = t[2] <= 0 ? (on || !S.mt ? '#c0524f' : '#e3a9a7') : (on || !S.mt ? '#53bda7' : '#a9ddd2');
+        s += '<rect x="' + x.toFixed(1) + '" y="' + y(v).toFixed(1) + '" width="' + w.toFixed(1) + '" height="' + Math.max(0, y(0) - y(v)).toFixed(1) + '" rx="2" fill="' + c + '"/>';
+        if (v) s += '<text x="' + (x + w / 2).toFixed(1) + '" y="' + (y(v) - 4).toFixed(1) + '" text-anchor="middle" class="val sm">' + court(v) + '</text>';
+        s += '<text transform="translate(' + (x + w / 2).toFixed(1) + ',' + (H - B + 12) + ') rotate(-35)" text-anchor="end" class="ax sm">' + e(t[3].replace(' €', '')) + '</text>';
+        s += '<rect class="hit" x="' + (L + gw * i).toFixed(1) + '" y="' + T + '" width="' + gw.toFixed(1) + '" height="' + (ih + 10) + '" data-mg-mt="' + t[0] + '" data-tt="' + e(libMarge(t[0]) + '\n' + nf(v) + ' ventes (' + pcT(pc(v, n)) + ')\n' + (on ? 'Clic : retirer le filtre' : 'Clic : filtrer')) + '"/>';
+      });
+      return s + '</svg><div class="mg-leg"><span><i style="background:#c0524f"></i>à perte : ' + pcT(pc(base.filter(x => x.mr < 0).length, n)) + '</span><span><i style="background:#53bda7"></i>positive</span><span>médiane ' + eu(mediane(base.map(x => x.mr))) + '</span></div>';
+    }
+    const mediane = a => { if (!a.length) return null; const b = a.slice().sort((x, y) => x - y), m = Math.floor(b.length / 2); return b.length % 2 ? b[m] : (b[m - 1] + b[m]) / 2; };
+    function graphDuree(C) {
+      const base = courant('duree'), g = grp(base, x => trDuree(x.j));
+      const ks = T_DUREE.map(t => t[0]).concat(g['?'] ? ['?'] : []);
+      const rows = ks.map(k => ({ k, a: agr(g[k] || []) }));
+      const vals = rows.filter(r => r.a.n).flatMap(r => [r.a.v('md'), r.a.v('mr')]).concat([0]);
+      const sc = echelle(Math.min(...vals), Math.max(...vals));
+      const W = 980, H = 230, L = 54, R = 10, T = 22, B = 44, iw = W - L - R, ih = H - T - B;
+      const y = v => T + ih * (sc.b - v) / (sc.b - sc.a || 1), y0 = y(0), gw = iw / ks.length, bw = Math.min(34, gw * 0.3);
+      const nmax = Math.max(1, ...rows.map(r => r.a.n));
+      let s = '<svg class="mg-svg" viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="Marge et durée de stock">';
+      sc.t.forEach(t => { s += '<line x1="' + L + '" x2="' + (W - R) + '" y1="' + y(t).toFixed(1) + '" y2="' + y(t).toFixed(1) + '" stroke="' + (t === 0 ? '#acc5e4' : '#eef2f8') + '"/><text x="' + (L - 6) + '" y="' + (y(t) + 4).toFixed(1) + '" text-anchor="end" class="ax">' + court(t) + '</text>'; });
+      rows.forEach((r, i) => {
+        const cx = L + gw * i + gw / 2, on = S.duree === r.k, dim = S.duree && !on;
+        s += '<rect x="' + (L + gw * i + 6).toFixed(1) + '" y="' + (H - B + 6) + '" width="' + ((gw - 12) * r.a.n / nmax).toFixed(1) + '" height="5" rx="2" fill="#acc5e4"/>';
+        if (r.a.n) {
+          const md = r.a.v('md'), mr = r.a.v('mr');
+          s += '<rect x="' + (cx - bw - 1).toFixed(1) + '" y="' + Math.min(y(md), y0).toFixed(1) + '" width="' + bw.toFixed(1) + '" height="' + Math.max(1, Math.abs(y(md) - y0)).toFixed(1) + '" rx="2" fill="' + (dim ? '#b9cde6' : '#2a5ea9') + '"/>';
+          s += '<rect x="' + (cx + 1).toFixed(1) + '" y="' + Math.min(y(mr), y0).toFixed(1) + '" width="' + bw.toFixed(1) + '" height="' + Math.max(1, Math.abs(y(mr) - y0)).toFixed(1) + '" rx="2" fill="' + (mr < 0 ? (dim ? '#e3a9a7' : '#c0524f') : (dim ? '#8fa6c6' : '#1F4A85')) + '"/>';
+          s += '<text x="' + (cx + 1 + bw / 2).toFixed(1) + '" y="' + (mr < 0 ? y(mr) + 12 : y(mr) - 5).toFixed(1) + '" text-anchor="middle" class="val sm' + (mr < 0 ? ' neg' : '') + '">' + court(mr) + '</text>';
+        }
+        s += '<text x="' + cx.toFixed(1) + '" y="' + (H - 18) + '" text-anchor="middle" class="ax' + (on ? ' on' : '') + '">' + e(libDuree(r.k)) + '</text>';
+        s += '<text x="' + cx.toFixed(1) + '" y="' + (H - 4) + '" text-anchor="middle" class="ax sm">' + nf(r.a.n) + ' ventes · ' + pcT(pc(r.a.n, base.length)) + '</text>';
+        s += '<rect class="hit" x="' + (L + gw * i).toFixed(1) + '" y="' + T + '" width="' + gw.toFixed(1) + '" height="' + (H - T) + '" data-mg-duree-c="' + r.k + '" data-tt="' + e('Stock ' + libDuree(r.k) + '\n' + nf(r.a.n) + ' ventes\nMarge DMS ' + eu(r.a.v('md')) + ' · primes ' + eu(r.a.v('pri')) + '\nPortage −' + eu(r.a.v('por')) + ' · marge réelle ' + eu(r.a.v('mr')) + ' par véhicule') + '"/>';
+      });
+      return s + '</svg><div class="mg-leg"><span><i style="background:#2a5ea9"></i>Marge du DMS / véh.</span><span><i style="background:#1F4A85"></i>Marge réelle / véh.</span><span><i style="background:#acc5e4"></i>volume de ventes</span></div>';
+    }
+    function rendreTableau(C, Pr, A, P) {
+      const dim = DIMS[S.dim] ? S.dim : 'site', D0 = DIMS[dim];
+      const G = grp(C, D0.f), GP = grp(Pr, D0.f);
+      let rows = Object.keys(G).map(k => ({ k, a: agr(G[k]), p: agr(GP[k] || []) }));
+      const val = { lib: x => dim === 'mois' ? x.k : String(D0.lib(x.k)).toLowerCase(), n: x => x.a.n, part: x => x.a.n, ca_v: x => x.a.v('ca'), md_v: x => x.a.v('md'), pri_v: x => x.a.v('pri'), por_v: x => x.a.v('por'),
+        mr_v: x => x.a.v('mr'), tx: x => x.a.tx == null ? -1e9 : x.a.tx, evo: x => x.p.n ? x.a.v('mr') - x.p.v('mr') : -1e12, mr: x => x.a.mr, neg: x => pc(x.a.neg, x.a.n), j: x => x.a.jm == null ? -1 : x.a.jm };
+      const chrono = dim === 'mois' && S.triS === 'mr_v', kt = chrono ? 'lib' : (val[S.triS] ? S.triS : 'mr_v'), sens = chrono ? 1 : S.sensS;
+      rows.sort((x, y) => { const a = val[kt](x), b = val[kt](y); return (a < b ? -1 : a > b ? 1 : 0) * sens; });
+      const mx = Math.max(1, ...rows.map(x => Math.abs(x.a.v('mr'))));
+      const th = (k, l, t) => '<th class="tri n' + (kt === k ? ' on' : '') + '" data-mg-tris="' + k + '"' + (t ? ' title="' + e(t) + '"' : '') + '>' + l + (kt === k ? (sens > 0 ? ' ▲' : ' ▼') : '') + '</th>';
+      const sel = Array.isArray(S[D0.filtre]) ? S[D0.filtre] : [S[D0.filtre]];
+      let h = '<section class="mg-card"><header class="mg-lh"><div><h3>Détail par ' + D0.l.toLowerCase() + '</h3><p>Montants par véhicule. « vs N-1 » : écart de marge réelle par véhicule avec la même période un an plus tôt. Un clic sur une ligne ajoute le filtre.</p></div>'
+        + '<div class="mg-lh-d">' + seg([['site', 'Site'], ['vendeur', 'Vendeur'], ['modele', 'Modèle'], ['marque', 'Marque'], ['type', 'Type'], ['cat', 'Client'], ['duree', 'Durée de stock'], ['mois', 'Mois']], dim, 'mg-dim', 'petit')
+        + '<button type="button" class="mg-btn" data-mg-xls-t>⇩ Excel</button></div></header>'
+        + '<div class="mg-tw mg-tw-h"><table class="mg-t"><thead><tr><th class="tri' + (kt === 'lib' ? ' on' : '') + '" data-mg-tris="lib">' + D0.l + '</th>'
+        + th('n', 'Ventes') + th('part', 'Part') + th('ca_v', 'Prix de vente') + th('md_v', 'Marge DMS') + th('pri_v', 'Primes') + th('por_v', 'Portage') + th('mr_v', 'Marge réelle')
+        + th('tx', 'Taux', 'Marge réelle / prix de vente') + th('evo', 'vs N-1') + th('mr', 'Total') + th('neg', 'À perte') + th('j', 'Jours') + '</tr></thead><tbody>';
+      rows.forEach(x => {
+        const d = x.p.n ? x.a.v('mr') - x.p.v('mr') : null, v = x.a.v('mr'), on = sel.indexOf(String(x.k)) >= 0;
+        h += '<tr class="mg-cl' + (on ? ' on' : '') + '" data-mg-filtre="' + D0.filtre + '" data-mg-filtrev="' + e(x.k) + '"><th>' + (dim === 'site' ? badge(x.k) : '') + e(D0.lib(x.k)) + '</th>'
+          + '<td class="n">' + nf(x.a.n) + '</td><td class="n">' + pcT(pc(x.a.n, A.n)) + '</td><td class="n">' + eu(x.a.v('ca')) + '</td><td class="n' + (x.a.md < 0 ? ' neg' : '') + '">' + eu(x.a.v('md')) + '</td><td class="n">' + eu(x.a.v('pri')) + '</td><td class="n">' + eu(-x.a.v('por')) + '</td>'
+          + '<td class="n b"><span class="mg-cb"><i class="' + (v < 0 ? 'n' : '') + '" style="width:' + Math.max(2, 100 * Math.abs(v) / mx).toFixed(0) + '%"></i><b class="' + (v < 0 ? 'neg' : '') + '">' + eu(v) + '</b></span></td>'
+          + '<td class="n">' + pcT(x.a.tx == null ? null : Math.round(x.a.tx * 1000) / 10) + '</td>'
+          + '<td class="n">' + (d == null ? '<small>–</small>' : '<span class="mg-pill ' + (d >= 0 ? 'v' : 'r') + '">' + sg(d) + '</span>') + '</td>'
+          + '<td class="n">' + keu(x.a.mr) + '</td><td class="n">' + pcT(pc(x.a.neg, x.a.n)) + '</td><td class="n">' + (x.a.jm == null ? '–' : Math.round(x.a.jm) + ' j') + '</td></tr>';
+      });
+      const dT = P.n ? A.v('mr') - P.v('mr') : null;
+      h += '</tbody><tfoot><tr><th>Total</th><td class="n">' + nf(A.n) + '</td><td class="n">100 %</td><td class="n">' + eu(A.v('ca')) + '</td><td class="n">' + eu(A.v('md')) + '</td><td class="n">' + eu(A.v('pri')) + '</td><td class="n">' + eu(-A.v('por')) + '</td><td class="n">' + eu(A.v('mr')) + '</td>'
+        + '<td class="n">' + pcT(A.tx == null ? null : Math.round(A.tx * 1000) / 10) + '</td><td class="n">' + (dT == null ? '–' : sg(dT)) + '</td><td class="n">' + keu(A.mr) + '</td><td class="n">' + pcT(pc(A.neg, A.n)) + '</td><td class="n">' + (A.jm == null ? '–' : Math.round(A.jm) + ' j') + '</td></tr></tfoot></table></div></section>';
+      return h;
+    }
     function rendreListe() {
-      let h = '<section class="mg-card"><header class="mg-lh mg-liste"><div><h3>Les ventes' + (S.f ? ' · ' + e(libFiltre()) : '') + '</h3><p>Une ligne par facture. Les « ventes à vérifier » ont un prix de revient absent, un montant anormal ou une marge supérieure à 50 % du prix : elles sont exclues des totaux sauf si la case est cochée.</p></div>';
+      let h = '<section class="mg-card mg-liste"><header class="mg-lh"><div><h3>Les ventes' + (det ? ' <small>' + nf(filtrees().length) + '</small>' : '') + '</h3><p>Une ligne par facture, avec tous les filtres ci-dessus. Les ventes « à vérifier » (prix de revient absent, montant anormal, marge supérieure à 50 % du prix) sont exclues sauf si « Plus de filtres › Inclure les ventes à vérifier » est coché.</p></div>';
       if (!det) {
-        h += '</header>' + (enCoursD ? '<div class="mg-vide">Lecture des ventes…</div>' : errD ? '<div class="mg-vide">Les ventes n’ont pas pu être lues : ' + e(errD) + '</div>' : '<div class="mg-vide"><button type="button" class="mg-btn" data-mg-voir>Afficher les ventes de la période</button></div>') + '</section>';
-        return h;
+        return h + '</header>' + (enCoursD ? '<div class="mg-vide"><span class="mg-spin"></span>Lecture des ventes…</div>' : errD ? '<div class="mg-vide">Les ventes n’ont pas pu être lues : ' + e(errD) + '</div>' : '<div class="mg-vide"><button type="button" class="mg-btn plein" data-mg-voir>Afficher les ventes de la période</button></div>') + '</section>';
       }
       const F = filtrees();
-      h += '<div class="mg-lh-d"><div class="mg-seg petit">' + [['', 'Toutes'], ['perte', 'À perte'], ['portage', 'Portage > 500 €'], ['primes', 'Avec primes'], ['verif', 'À vérifier']].map(([v, l]) => '<button type="button" class="' + ((S.f || '') === v ? 'on' : '') + '" data-mg-fl="' + v + '">' + l + '</button>').join('') + '</div>'
-        + '<input type="search" class="mg-q" data-mg-q placeholder="Rechercher : immat, VIN, client, vendeur, modèle…" value="' + e(S.q) + '">'
-        + '<button type="button" class="mg-btn" data-mg-xls title="Les ventes de cette liste, avec le détail de la marge">⇩ Excel · ventes</button></div></header>';
-      const cle = { df: x => x.df, mr: x => x.md + x.pri - x.por, md: x => x.md, por: x => x.por, j: x => x.j == null ? -1 : x.j, ca: x => x.ca, site: x => nomSite(x.s), vd: x => x.vd || '' }[S.tri] || (x => x.df);
+      h += '<div class="mg-lh-d">' + seg([['', 'Toutes'], ['perte', 'À perte'], ['portage', 'Portage > 500 €'], ['primes', 'Avec primes'], ['verif', 'À vérifier']], S.f || '', 'mg-fl', 'petit')
+        + '<input type="search" class="mg-q" data-mg-q placeholder="Immat, VIN, client, vendeur, modèle, n° de facture…" value="' + e(S.q) + '">'
+        + '<button type="button" class="mg-btn" data-mg-xls>⇩ Excel</button></div></header>';
+      const cle = { df: x => x.df, mr: x => x.mr, md: x => x.md, por: x => x.por, pri: x => x.pri, j: x => x.j == null ? -1 : x.j, ca: x => x.ca, site: x => nomSite(x.s), vd: x => x.vn || '' }[S.tri] || (x => x.df);
       F.sort((a, b) => { const x = cle(a), y = cle(b); return (x < y ? -1 : x > y ? 1 : 0) * S.sens; });
       const nbP = Math.max(1, Math.ceil(F.length / S.taille)); if (S.pg >= nbP) S.pg = nbP - 1;
       const page = F.slice(S.pg * S.taille, (S.pg + 1) * S.taille);
       const th = (k, l, n2) => '<th class="tri' + (n2 ? ' n' : '') + (S.tri === k ? ' on' : '') + '" data-mg-tri="' + k + '">' + l + (S.tri === k ? (S.sens > 0 ? ' ▲' : ' ▼') : '') + '</th>';
-      h += '<div class="mg-tw"><table class="mg-t"><thead><tr>' + th('df', 'Facture') + '<th>Véhicule</th>' + th('site', 'Site') + th('vd', 'Vendeur') + '<th>Client</th>'
-        + th('ca', 'Prix de vente', 1) + '<th class="n">Revient</th>' + th('md', 'Marge DMS', 1) + '<th class="n">Primes</th>' + th('j', 'Jours', 1) + th('por', 'Portage', 1) + th('mr', 'Marge réelle', 1) + '</tr></thead><tbody>'
-        + (page.length ? page.map(x => { const mr = x.md + x.pri - x.por;
-          return '<tr' + (x.susp ? ' class="mg-susp"' : '') + '><td><b>' + dFr(x.df) + '</b><small class="mg-sub">n° ' + e(x.doc) + ' · ' + e(x.tv) + '</small></td>'
-            + '<td><b>' + e(x.immat || '') + '</b><small class="mg-sub">' + e(x.modele || '') + '</small></td><td>' + e(nomSite(x.s)) + '</td><td>' + e(x.vd || '') + '</td>'
-            + '<td>' + e(x.client || '') + '<small class="mg-sub">' + e(CAT[x.cat] || x.cat || '') + (x.susp ? ' · <span class="mg-w">' + e(x.susp) + '</span>' : '') + '</small></td>'
+      h += '<div class="mg-tw mg-tw-h"><table class="mg-t"><thead><tr>' + th('df', 'Facture') + '<th>Véhicule</th>' + th('site', 'Site') + th('vd', 'Vendeur') + '<th>Client</th>'
+        + th('ca', 'Prix de vente', 1) + '<th class="n">Revient</th>' + th('md', 'Marge DMS', 1) + th('pri', 'Primes', 1) + th('j', 'Jours', 1) + th('por', 'Portage', 1) + th('mr', 'Marge réelle', 1) + '</tr></thead><tbody>'
+        + (page.length ? page.map(x => '<tr' + (x.su ? ' class="mg-susp"' : '') + '><td><b>' + dFr(x.df) + '</b><small class="mg-sub">n° ' + e(x.doc) + ' · ' + e(x.tv) + '</small></td>'
+            + '<td><b>' + e(x.immat || '') + '</b><small class="mg-sub">' + e(x.modele || x.mon || '') + '</small></td><td>' + badge(x.s) + e(nomSite(x.s)) + '</td><td>' + e(x.vn || '') + '</td>'
+            + '<td>' + e(x.client || '') + '<small class="mg-sub">' + e(CAT[x.cat] || x.cat || '') + (x.su ? ' · <span class="mg-w">' + e(x.suLib) + '</span>' : '') + '</small></td>'
             + '<td class="n">' + eu(x.ca) + '</td><td class="n">' + eu(x.pr) + (x.ci ? '<small class="mg-sub">dont remise en état ' + eu(x.ci) + '</small>' : '') + '</td>'
-            + '<td class="n ' + (x.md < 0 ? 'neg' : '') + '">' + eu(x.md) + '</td><td class="n">' + (x.pri ? eu(x.pri) + '<small class="mg-sub">' + e(x.priLib || '') + '</small>' : '<small>–</small>') + '</td>'
+            + '<td class="n' + (x.md < 0 ? ' neg' : '') + '">' + eu(x.md) + '</td><td class="n">' + (x.pri ? eu(x.pri) + '<small class="mg-sub">' + e(x.priLib || '') + '</small>' : '<small>–</small>') + '</td>'
             + '<td class="n">' + (x.j == null ? '<small>?</small>' : nf(x.j) + '<small class="mg-sub">depuis le ' + dFr(x.debut) + '</small>') + '</td>'
-            + '<td class="n">' + (x.por ? eu(-x.por) : '<small>–</small>') + '</td><td class="n b ' + (mr < 0 ? 'neg' : '') + '">' + eu(mr) + '</td></tr>'; }).join('')
+            + '<td class="n">' + (x.por ? eu(-x.por) : '<small>–</small>') + '</td><td class="n b' + (x.mr < 0 ? ' neg' : '') + '">' + eu(x.mr) + '</td></tr>').join('')
           : '<tr><td colspan="12" class="mg-vide">Aucune vente dans cette sélection.</td></tr>')
         + '</tbody></table></div>';
       if (F.length > S.taille || S.taille !== 50) h += pagination(F.length, nbP, S.pg, S.taille, 'mg-pg', 'mg-taille');
       return h + '</section>';
     }
-    function libFiltre() {
-      if (String(S.f).indexOf('k:') === 0) { const k = S.f.slice(2); return S.vue === 'site' ? nomSite(k) : S.vue === 'mois' ? libMois(k) : k; }
-      return ({ perte: 'à perte', portage: 'portage supérieur à 500 €', primes: 'avec primes', verif: 'à vérifier' })[S.f] || '';
-    }
     function filtrees() {
-      const q = String(S.q || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
+      const q = norm(S.q);
       return (det || []).filter(x => {
-        if (!garde(x.tv, x.s, x.cat, !!x.susp) && !(S.f === 'verif' && (S.tv === '' || x.tv === S.tv) && S.cats.indexOf(x.cat) >= 0 && x.susp)) return false;
-        if (S.f === 'perte' && !(x.md < 0)) return false;
+        const ok = passe(x) || (S.f === 'verif' && x.su && passe(Object.assign({}, x, { su: false })));
+        if (!ok) return false;
+        if (S.f === 'perte' && !(x.mr < 0)) return false;
         if (S.f === 'portage' && !(x.por > 500)) return false;
         if (S.f === 'primes' && !(x.pri > 0)) return false;
-        if (S.f === 'verif' && !x.susp) return false;
-        if (String(S.f).indexOf('k:') === 0) {
-          const k = S.f.slice(2);
-          if (S.vue === 'site' && String(x.s) !== k) return false;
-          if (S.vue === 'vendeur' && (x.vd || '(sans vendeur)') !== k) return false;
-          if (S.vue === 'mois' && String(x.df).slice(0, 7) !== k) return false;
-        }
-        if (q) { const t = [x.immat, x.vin, x.client, x.vd, x.modele, x.doc, nomSite(x.s)].join(' ').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, ''); if (!q.split(/\s+/).filter(Boolean).every(m => t.indexOf(m) >= 0)) return false; }
+        if (S.f === 'verif' && !x.su) return false;
+        if (q) { const t = norm([x.immat, x.vin, x.client, x.vn, x.modele, x.doc, nomSite(x.s)].join(' ')); if (!q.split(/\s+/).filter(Boolean).every(m => t.indexOf(m) >= 0)) return false; }
         return true;
       });
     }
@@ -4768,75 +5066,122 @@ OD.define('performances', {
       const nums = []; for (let i = 0; i < nbP; i++) if (i === 0 || i === nbP - 1 || Math.abs(i - pg) <= 2) nums.push(i); else if (nums[nums.length - 1] !== -1) nums.push(-1);
       return '<div class="mg-pag"><span>' + nf(pg * taille + 1) + '–' + nf(Math.min(n, (pg + 1) * taille)) + ' sur ' + nf(n) + '</span>'
         + '<div>' + b(pg - 1, '‹', pg === 0) + nums.map(i => i < 0 ? '<span>…</span>' : b(i, i + 1, false, i === pg)).join('') + b(pg + 1, '›', pg >= nbP - 1) + '</div>'
-        + (cT ? '<label>Lignes par page <select data-' + cT + '>' + [25, 50, 100, 200].map(x => '<option' + (taille === x ? ' selected' : '') + '>' + x + '</option>').join('') + '</select></label>' : '') + '</div>';
+        + '<label>Lignes par page <select data-' + cT + '>' + [25, 50, 100, 200].map(x => '<option' + (taille === x ? ' selected' : '') + '>' + x + '</option>').join('') + '</select></label></div>';
     }
 
     // ------------------------------------------------------------ STOCK
+    const trAge = j => (T_DUREE.find(t => j >= t[1] && j <= t[2]) || T_DUREE[T_DUREE.length - 1])[0];
+    function passeStock(x, sauf) {
+      if (S.stTvs.length && sauf !== 'tv' && S.stTvs.indexOf(x.tv) < 0) return false;
+      if (S.res && sauf !== 'res' && reseau(x.s) !== S.res) return false;
+      if (S.sites.length && sauf !== 'site' && S.sites.indexOf(x.s) < 0) return false;
+      if (S.stSts.length && sauf !== 'st' && S.stSts.indexOf(x.st) < 0) return false;
+      if (S.stAge && sauf !== 'age' && trAge(x.j) !== S.stAge) return false;
+      if (S.stPaye && sauf !== 'paye' && String(x.paye) !== S.stPaye) return false;
+      return true;
+    }
     function rendreStock() {
-      if (enCoursS && !stk) return '<div class="mg-vide">Lecture du stock archivé…</div>';
+      if (enCoursS && !stk) return '<div class="mg-vide"><span class="mg-spin"></span>Lecture du stock archivé…</div>';
       if (errS && !stk) return '<div class="mg-vide">Le stock n’a pas pu être lu : ' + e(errS) + '<br><button type="button" class="mg-btn" data-mg-relire-s>Réessayer</button></div>';
       if (!stk) return '';
-      const V0 = stk.v.filter(x => (!S.marque || reseau(x.s) === S.marque) && (!S.site || String(x.s) === String(S.site)));
-      const V = V0.filter(x => (!S.stTv || x.tv === S.stTv) && (!S.stStat || x.st === S.stStat));
+      const V = stk.v.filter(x => passeStock(x));
       const som = (a, k) => a.reduce((t, x) => t + x[k], 0);
       const audela = V.filter(x => x.cj > 0);
-      let h = '<div class="mg-bar"><span class="mg-lbl">Type</span><div class="mg-seg">' + [['', 'Tous'], ['VN', 'VN'], ['VD', 'VD'], ['VO', 'VO']].map(([v, l]) => '<button type="button" class="' + (S.stTv === v ? 'on' : '') + '" data-mg-sttv="' + v + '">' + l + '</button>').join('') + '</div>'
-        + '<span class="mg-lbl">Marque</span><div class="mg-seg">' + [['', 'Toutes'], ['TOYOTA', 'Toyota'], ['LEXUS', 'Lexus']].map(([v, l]) => '<button type="button" class="' + (S.marque === v ? 'on' : '') + '" data-mg-marque="' + v + '">' + l + '</button>').join('') + '</div>'
-        + '<span class="mg-lbl">Statut</span><select class="mg-sel" data-mg-ststat><option value="">Tous</option>' + [...new Set(stk.v.map(x => x.st))].sort().map(s => '<option' + (S.stStat === s ? ' selected' : '') + '>' + e(s) + '</option>').join('') + '</select>'
-        + '<span class="mg-maj">Photo du stock du ' + e(dFr(stk.jour)) + ' (' + (stk.source === 'export_dbs' ? 'export DBS' : 'DWH') + ')' + (stk.sansDate ? ' · ' + nf(stk.sansDate) + ' véhicules sans date de départ, non comptés' : '') + '</span></div>';
-      const tuile = (t, v, s, cls) => '<div class="mg-tile' + (cls ? ' ' + cls : '') + '"><span class="mg-tile-t">' + t + '</span><span class="mg-tile-v">' + v + '</span><span class="mg-tile-s">' + s + '</span></div>';
+      const P = [];
+      const add = (cle, v, lib) => P.push('<button type="button" class="mg-chip" data-mg-chip="' + e(cle) + '" data-mg-chipv="' + e(v) + '">' + lib + ' <span>×</span></button>');
+      if (S.res) add('res', S.res, 'Réseau ' + (S.res === 'LEXUS' ? 'Lexus' : 'Toyota'));
+      S.sites.forEach(v => add('sites', v, e(nomSite(v))));
+      S.stSts.forEach(v => add('stSts', v, e(v)));
+      if (S.stAge) add('stAge', S.stAge, 'Âge ' + e(libDuree(S.stAge)));
+      if (S.stPaye) add('stPaye', S.stPaye, S.stPaye === 'true' ? 'Payé' : 'Non payé');
+      let h = '<div class="mg-filtres"><div class="mg-fl1"><span class="mg-lbl">Type</span>' + toggles([['VN', 'VN'], ['VD', 'VD'], ['VO', 'VO']], S.stTvs, 'mg-sttv')
+        + '<span class="mg-lbl">Réseau</span>' + seg([['', 'Tous'], ['TOYOTA', 'Toyota'], ['LEXUS', 'Lexus']], S.res, 'mg-res')
+        + multi('stSites', 'Sites', options('stSites'), S.sites) + multi('stSts', 'Statuts', options('stSts'), S.stSts)
+        + '<label class="mg-f"><span class="mg-lbl">Âge</span><select class="mg-sel" data-mg-stage><option value="">Tous</option>' + T_DUREE.map(t => '<option value="' + t[0] + '"' + (S.stAge === t[0] ? ' selected' : '') + '>' + t[3] + '</option>').join('') + '</select></label>'
+        + '<label class="mg-f"><span class="mg-lbl">Payé</span><select class="mg-sel" data-mg-stpaye><option value="">Indifférent</option><option value="true"' + (S.stPaye === 'true' ? ' selected' : '') + '>Oui</option><option value="false"' + (S.stPaye === 'false' ? ' selected' : '') + '>Non</option></select></label>'
+        + '</div>' + (P.length ? '<div class="mg-chips"><span class="mg-lbl">Filtres actifs</span>' + P.join('') + '<button type="button" class="mg-lien" data-mg-raz-s>Tout effacer</button></div>' : '') + '</div>';
       h += '<div class="mg-tiles">'
-        + tuile('Véhicules en stock', nf(V.length), 'disponibles, réservés, démo, courtoisie, consignation', '')
-        + tuile('Valeur au prix de revient', keu(som(V, 'val')), 'âge moyen ' + (V.length ? Math.round(som(V, 'j') / V.length) : 0) + ' jours', '')
-        + tuile('Coût de portage cumulé', keu(som(V, 'cout')), 'depuis l’entrée de chaque véhicule, franchise déduite', exemple() ? 'warn' : '')
-        + tuile('Coût par jour', eu(som(V, 'cj')), nf(audela.length) + ' véhicules au-delà de la franchise', audela.length ? 'crit' : 'ok')
-        + tuile('Coût par mois', keu(som(V, 'cj') * 30), 'au rythme actuel, si rien n’est vendu', '')
+        + tuile('Véhicules en stock', nf(V.length), ['VN', 'VD', 'VO'].map(t => nf(V.filter(x => x.tv === t).length) + ' ' + t).join(' · '), '', '')
+        + tuile('Valeur au prix de revient', keu(som(V, 'val')), 'âge moyen ' + (V.length ? Math.round(som(V, 'j') / V.length) : 0) + ' jours', '', '')
+        + tuile('Portage cumulé', keu(som(V, 'cout')), 'depuis l’entrée de chaque véhicule, franchise déduite', exemple() ? 'warn' : '', '')
+        + tuile('Coût par jour', eu(som(V, 'cj')), nf(audela.length) + ' véhicules au-delà de la franchise', audela.length ? 'crit' : 'ok', '')
+        + tuile('Coût par mois', keu(som(V, 'cj') * 30), 'au rythme actuel, si rien n’est vendu', '', '')
+        + tuile('Plus de 180 jours', nf(V.filter(x => x.j > 180).length), keu(som(V.filter(x => x.j > 180), 'val')) + ' immobilisés', V.some(x => x.j > 180) ? 'crit' : 'ok', '')
         + '</div>';
-      // Par site × type
-      const parS = {};
-      V.forEach(x => { const k = x.s; (parS[k] = parS[k] || []).push(x); });
-      h += '<section class="mg-card"><header><h3>Par site</h3><p>Coût cumulé et coût par jour du stock présent. Un clic sur un site filtre la liste.</p></header><div class="mg-tw"><table class="mg-t"><thead><tr><th>Site</th><th class="n">VN</th><th class="n">VD</th><th class="n">VO</th><th class="n">Valeur</th><th class="n">Âge moyen</th><th class="n">Au-delà franchise</th><th class="n">Coût cumulé</th><th class="n">Coût / jour</th></tr></thead><tbody>'
-        + Object.keys(parS).sort((a, b) => som(parS[b], 'cout') - som(parS[a], 'cout')).map(k => { const a = parS[k];
-          return '<tr class="mg-cl" data-mg-stsite="' + e(k) + '"><th><span class="mg-m ' + (reseau(k) === 'LEXUS' ? 'lx' : 'ty') + '">' + (reseau(k) === 'LEXUS' ? 'LX' : 'TY') + '</span>' + e(nomSite(k)) + '</th>'
+      h += '<div class="mg-g2 eq"><section class="mg-card"><header><h3>Pyramide des âges du stock</h3><p>Nombre de véhicules par ancienneté, par type. Un clic sur une tranche la filtre.</p></header>' + graphAges(stk.v.filter(x => passeStock(x, 'age'))) + '</section>'
+        + '<section class="mg-card"><header><h3>Coût de portage par mois</h3><p>Sur la photo du stock archivée chaque jour depuis le 14/09/2026, avec les paramètres actuels ; mois incomplets ramenés au mois entier. Suit les filtres type, réseau et sites.</p></header>' + graphHisto() + '</section></div>';
+      // Coût par jour par site (barres empilées)
+      const parS = grp(V, x => x.s), ks = Object.keys(parS).sort((a, b) => som(parS[b], 'cj') - som(parS[a], 'cj'));
+      const mx = Math.max(1, ...ks.map(k => som(parS[k], 'cj')));
+      h += '<section class="mg-card"><header class="mg-lh"><div><h3>Par site</h3><p>Barre : coût de portage par jour, par type. Un clic sur un site le filtre.</p></div><div class="mg-lh-d"><div class="mg-leg">' + ['VN', 'VD', 'VO'].map(t => '<span><i style="background:' + CTV[t] + '"></i>' + t + '</span>').join('') + '</div></div></header>'
+        + '<div class="mg-tw"><table class="mg-t"><thead><tr><th>Site</th><th>Coût par jour</th><th class="n">VN</th><th class="n">VD</th><th class="n">VO</th><th class="n">Valeur</th><th class="n">Âge moyen</th><th class="n">> 180 j</th><th class="n">Au-delà franchise</th><th class="n">Portage cumulé</th></tr></thead><tbody>'
+        + ks.map(k => { const a = parS[k], on = S.sites.indexOf(k) >= 0;
+          return '<tr class="mg-cl' + (on ? ' on' : '') + '" data-mg-filtre="sites" data-mg-filtrev="' + e(k) + '"><th>' + badge(k) + e(nomSite(k)) + '</th>'
+            + '<td><span class="mg-stk" title="' + e(eu(som(a, 'cj')) + ' par jour') + '">' + ['VN', 'VD', 'VO'].map(t => { const v = som(a.filter(x => x.tv === t), 'cj'); return v ? '<i style="width:' + (100 * v / mx).toFixed(1) + '%;background:' + CTV[t] + '"></i>' : ''; }).join('') + '<b>' + eu(som(a, 'cj')) + '</b></span></td>'
             + ['VN', 'VD', 'VO'].map(t => '<td class="n">' + (nf(a.filter(x => x.tv === t).length) || '–') + '</td>').join('')
-            + '<td class="n">' + keu(som(a, 'val')) + '</td><td class="n">' + Math.round(som(a, 'j') / a.length) + ' j</td><td class="n">' + nf(a.filter(x => x.cj > 0).length) + '</td>'
-            + '<td class="n b">' + eu(som(a, 'cout')) + '</td><td class="n">' + eu(som(a, 'cj')) + '</td></tr>'; }).join('')
-        + '</tbody><tfoot><tr><th>Total</th>' + ['VN', 'VD', 'VO'].map(t => '<td class="n">' + nf(V.filter(x => x.tv === t).length) + '</td>').join('') + '<td class="n">' + keu(som(V, 'val')) + '</td><td class="n">' + (V.length ? Math.round(som(V, 'j') / V.length) : 0) + ' j</td><td class="n">' + nf(audela.length) + '</td><td class="n">' + eu(som(V, 'cout')) + '</td><td class="n">' + eu(som(V, 'cj')) + '</td></tr></tfoot></table></div></section>';
-      // Évolution mensuelle (archive)
-      const H = stk.histo.filter(x => !S.stTv || x.tv === S.stTv);
-      const mois = [...new Set(H.map(x => x.m))].sort();
-      if (mois.length) {
-        const parM = mois.map(m => { const xs = H.filter(x => x.m === m); return { m, cout: xs.reduce((t, x) => t + x.cout, 0), val: xs.reduce((t, x) => t + x.val, 0), nb: xs.reduce((t, x) => t + x.nb, 0), jours: Math.max(...xs.map(x => x.jours)) }; });
-        const mx = Math.max(1, ...parM.map(x => x.cout));
-        h += '<section class="mg-card"><header><h3>Coût de portage par mois</h3><p>Calculé sur la photo du stock archivée chaque jour (exports DBS, depuis le 14/09/2026), avec les paramètres actuels, ramené au mois entier quand des jours manquent. Tous les sites de votre périmètre, quels que soient les filtres ci-dessus.</p></header>'
-          + '<div class="mg-tw"><table class="mg-t"><thead><tr><th>Mois</th><th>Coût de portage</th><th class="n">Stock moyen</th><th class="n">Valeur moyenne</th><th class="n">Jours archivés</th></tr></thead><tbody>'
-          + parM.map(x => '<tr><th>' + libMois(x.m) + '</th><td><span class="mg-vol"><i style="width:' + Math.max(2, 100 * x.cout / mx) + '%"></i><b>' + eu(x.cout) + '</b></span></td><td class="n">' + nf(x.nb) + '</td><td class="n">' + keu(x.val) + '</td><td class="n">' + x.jours + '</td></tr>').join('')
-          + '</tbody></table></div></section>';
-      }
-      // Liste des véhicules
-      const q = String(S.stQ || '').toLowerCase();
-      const L = V.filter(x => !q || [x.immat, x.vin, x.modele, nomSite(x.s), x.lieu].join(' ').toLowerCase().indexOf(q) >= 0);
+            + '<td class="n">' + keu(som(a, 'val')) + '</td><td class="n">' + Math.round(som(a, 'j') / a.length) + ' j</td><td class="n">' + nf(a.filter(x => x.j > 180).length) + '</td><td class="n">' + nf(a.filter(x => x.cj > 0).length) + '</td>'
+            + '<td class="n b">' + eu(som(a, 'cout')) + '</td></tr>'; }).join('')
+        + '</tbody><tfoot><tr><th>Total</th><td>' + eu(som(V, 'cj')) + ' / jour</td>' + ['VN', 'VD', 'VO'].map(t => '<td class="n">' + nf(V.filter(x => x.tv === t).length) + '</td>').join('') + '<td class="n">' + keu(som(V, 'val')) + '</td><td class="n">' + (V.length ? Math.round(som(V, 'j') / V.length) : 0) + ' j</td><td class="n">' + nf(V.filter(x => x.j > 180).length) + '</td><td class="n">' + nf(audela.length) + '</td><td class="n">' + eu(som(V, 'cout')) + '</td></tr></tfoot></table></div></section>';
+      // Liste
+      const q = norm(S.stQ);
+      const L = V.filter(x => !q || norm([x.immat, x.vin, x.modele, nomSite(x.s), x.lieu, x.st].join(' ')).indexOf(q) >= 0);
       const cle = { cout: x => x.cout, cj: x => x.cj, j: x => x.j, val: x => x.val, site: x => nomSite(x.s) }[S.stTri] || (x => x.cout);
       L.sort((a, b) => { const x = cle(a), y = cle(b); return (x < y ? -1 : x > y ? 1 : 0) * S.stSens; });
       const nbP = Math.max(1, Math.ceil(L.length / 50)); if (S.stPg >= nbP) S.stPg = nbP - 1;
       const page = L.slice(S.stPg * 50, (S.stPg + 1) * 50);
       const th = (k, l, n2) => '<th class="tri' + (n2 ? ' n' : '') + (S.stTri === k ? ' on' : '') + '" data-mg-sttri="' + k + '">' + l + (S.stTri === k ? (S.stSens > 0 ? ' ▲' : ' ▼') : '') + '</th>';
-      h += '<section class="mg-card"><header class="mg-lh"><div><h3>Les véhicules qui coûtent le plus' + (S.site ? ' · ' + e(nomSite(S.site)) : '') + ' <small>' + nf(L.length) + '</small></h3></div>'
-        + '<div class="mg-lh-d"><input type="search" class="mg-q" data-mg-stq placeholder="Rechercher : immat, VIN, modèle, lieu…" value="' + e(S.stQ) + '">'
-        + '<button type="button" class="mg-btn" data-mg-xls-s title="Le stock de cette liste avec son coût de portage">⇩ Excel · stock</button></div></header>'
-        + '<div class="mg-tw"><table class="mg-t"><thead><tr><th>Véhicule</th>' + th('site', 'Site') + '<th>Statut</th>' + th('j', 'Jours', 1) + th('val', 'Prix de revient', 1) + '<th>Payé</th>' + th('cout', 'Coût cumulé', 1) + th('cj', 'Coût / jour', 1) + '</tr></thead><tbody>'
-        + (page.length ? page.map(x => '<tr><td><b>' + e(x.immat || '(sans immat.)') + '</b> <small>' + e(x.tv) + '</small><small class="mg-sub">' + e(x.modele || '') + ' · ' + e(x.vin || '') + '</small></td><td>' + e(nomSite(x.s)) + (x.lieu ? '<small class="mg-sub">' + e(x.lieu) + '</small>' : '') + '</td><td>' + e(x.st) + '</td>'
-          + '<td class="n">' + nf(x.j) + '<small class="mg-sub">depuis le ' + dFr(x.debut) + '</small></td><td class="n">' + eu(x.val) + '</td><td>' + (x.paye === true ? 'Oui' : x.paye === false ? 'Non' : '–') + '</td>'
+      h += '<section class="mg-card"><header class="mg-lh"><div><h3>Les véhicules <small>' + nf(L.length) + '</small></h3><p>Triés par coût de portage cumulé ; un clic sur un en-tête change le tri.</p></div>'
+        + '<div class="mg-lh-d"><input type="search" class="mg-q" data-mg-stq placeholder="Immat, VIN, modèle, lieu, statut…" value="' + e(S.stQ) + '">'
+        + '<button type="button" class="mg-btn" data-mg-xls-s>⇩ Excel</button></div></header>'
+        + '<div class="mg-tw mg-tw-h"><table class="mg-t"><thead><tr><th>Véhicule</th>' + th('site', 'Site') + '<th>Statut</th>' + th('j', 'Jours', 1) + th('val', 'Prix de revient', 1) + '<th>Payé</th>' + th('cout', 'Portage cumulé', 1) + th('cj', 'Coût / jour', 1) + '</tr></thead><tbody>'
+        + (page.length ? page.map(x => '<tr><td><b>' + e(x.immat || '(sans immat.)') + '</b> <span class="mg-tt" style="background:' + CTV[x.tv] + '">' + e(x.tv) + '</span><small class="mg-sub">' + e(x.modele || '') + ' · ' + e(x.vin || '') + '</small></td><td>' + badge(x.s) + e(nomSite(x.s)) + (x.lieu ? '<small class="mg-sub">' + e(x.lieu) + '</small>' : '') + '</td><td>' + e(x.st) + '</td>'
+          + '<td class="n' + (x.j > 180 ? ' neg' : '') + '">' + nf(x.j) + '<small class="mg-sub">depuis le ' + dFr(x.debut) + '</small></td><td class="n">' + eu(x.val) + '</td><td>' + (x.paye === true ? 'Oui' : x.paye === false ? 'Non' : '–') + '</td>'
           + '<td class="n b">' + eu(x.cout) + '</td><td class="n">' + (x.cj ? eu(x.cj) : '<small>en franchise</small>') + '</td></tr>').join('') : '<tr><td colspan="8" class="mg-vide">Aucun véhicule.</td></tr>')
-        + '</tbody></table></div>' + (L.length > 50 ? pagination(L.length, nbP, S.stPg, 50, 'mg-stpg', '') : '') + '</section>';
+        + '</tbody></table></div>' + (L.length > 50 ? pagination(L.length, nbP, S.stPg, 50, 'mg-stpg', 'mg-sttaille') : '') + '</section>';
       return h;
     }
+    function graphAges(V) {
+      const g = grp(V, x => trAge(x.j)), ks = T_DUREE.map(t => t[0]);
+      const tot = ks.map(k => (g[k] || []).length), mx = Math.max(1, ...tot), sc = echelle(0, mx);
+      const W = 420, H = 250, L = 40, R = 8, T = 18, B = 40, iw = W - L - R, ih = H - T - B;
+      const y = v => T + ih * (sc.b - v) / (sc.b || 1), gw = iw / ks.length, bw = gw * 0.66;
+      let s = '<svg class="mg-svg" viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="Âges du stock">';
+      sc.t.forEach(t => { s += '<line x1="' + L + '" x2="' + (W - R) + '" y1="' + y(t).toFixed(1) + '" y2="' + y(t).toFixed(1) + '" stroke="#eef2f8"/><text x="' + (L - 5) + '" y="' + (y(t) + 4).toFixed(1) + '" text-anchor="end" class="ax">' + court(t) + '</text>'; });
+      ks.forEach((k, i) => {
+        const a = g[k] || [], x = L + gw * i + (gw - bw) / 2, on = S.stAge === k, dim = S.stAge && !on; let cum = 0;
+        ['VN', 'VD', 'VO'].forEach(t => { const n = a.filter(v => v.tv === t).length; if (!n) return; const y1 = y(cum + n), y2 = y(cum); s += '<rect x="' + x.toFixed(1) + '" y="' + y1.toFixed(1) + '" width="' + bw.toFixed(1) + '" height="' + (y2 - y1).toFixed(1) + '" fill="' + CTV[t] + '" opacity="' + (dim ? 0.35 : 1) + '"/>'; cum += n; });
+        if (a.length) s += '<text x="' + (x + bw / 2).toFixed(1) + '" y="' + (y(a.length) - 4).toFixed(1) + '" text-anchor="middle" class="val sm">' + nf(a.length) + '</text>';
+        s += '<text x="' + (x + bw / 2).toFixed(1) + '" y="' + (H - B + 14) + '" text-anchor="middle" class="ax sm' + (on ? ' on' : '') + '">' + e(T_DUREE[i][3].replace(' à ', '–').replace('plus d’un an', '> 1 an').replace('181 j–1 an', '181–365 j')) + '</text>';
+        const cout = a.reduce((t, v) => t + v.cout, 0), val = a.reduce((t, v) => t + v.val, 0), cj = a.reduce((t, v) => t + v.cj, 0);
+        s += '<rect class="hit" x="' + (L + gw * i).toFixed(1) + '" y="' + T + '" width="' + gw.toFixed(1) + '" height="' + (ih + 16) + '" data-mg-stage-c="' + k + '" data-tt="' + e('Stock ' + T_DUREE[i][3] + '\n' + nf(a.length) + ' véhicules · ' + ['VN', 'VD', 'VO'].map(t => nf(a.filter(v => v.tv === t).length) + ' ' + t).join(', ') + '\nValeur ' + keu(val) + '\nPortage cumulé ' + keu(cout) + ' · ' + eu(cj) + ' par jour') + '"/>';
+      });
+      return s + '</svg><div class="mg-leg">' + ['VN', 'VD', 'VO'].map(t => '<span><i style="background:' + CTV[t] + '"></i>' + t + '</span>').join('') + '</div>';
+    }
+    function graphHisto() {
+      const H0 = stk.histo.filter(x => (!S.stTvs.length || S.stTvs.indexOf(x.tv) >= 0) && (!S.res || reseau(x.s) === S.res) && (!S.sites.length || S.sites.indexOf(x.s) >= 0));
+      const ms = [...new Set(stk.histo.map(x => x.m))].sort();
+      if (!ms.length) return '<div class="mg-vide">Archive vide.</div>';
+      const g = grp(H0, x => x.m), tot = ms.map(m => (g[m] || []).reduce((t, x) => t + x.cout, 0)), sc = echelle(0, Math.max(1, ...tot));
+      const W = 420, H = 250, L = 50, R = 8, T = 18, B = 30, iw = W - L - R, ih = H - T - B;
+      const y = v => T + ih * (sc.b - v) / (sc.b || 1), gw = iw / ms.length, bw = Math.min(46, gw * 0.6);
+      let s = '<svg class="mg-svg" viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="Coût de portage par mois">';
+      sc.t.forEach(t => { s += '<line x1="' + L + '" x2="' + (W - R) + '" y1="' + y(t).toFixed(1) + '" y2="' + y(t).toFixed(1) + '" stroke="#eef2f8"/><text x="' + (L - 5) + '" y="' + (y(t) + 4).toFixed(1) + '" text-anchor="end" class="ax">' + court(t) + '</text>'; });
+      ms.forEach((m, i) => {
+        const a = g[m] || [], x = L + gw * i + (gw - bw) / 2; let cum = 0;
+        ['VN', 'VD', 'VO'].forEach(t => { const v = a.filter(z => z.tv === t).reduce((s2, z) => s2 + z.cout, 0); if (!v) return; const y1 = y(cum + v), y2 = y(cum); s += '<rect x="' + x.toFixed(1) + '" y="' + y1.toFixed(1) + '" width="' + bw.toFixed(1) + '" height="' + (y2 - y1).toFixed(1) + '" fill="' + CTV[t] + '"/>'; cum += v; });
+        if (tot[i]) s += '<text x="' + (x + bw / 2).toFixed(1) + '" y="' + (y(tot[i]) - 4).toFixed(1) + '" text-anchor="middle" class="val sm">' + court(tot[i]) + ' €</text>';
+        s += '<text x="' + (x + bw / 2).toFixed(1) + '" y="' + (H - 10) + '" text-anchor="middle" class="ax">' + libMois(m) + '</text>';
+        const jours = Math.max(0, ...a.map(z => z.jours)), nb = a.reduce((t, z) => t + z.nb, 0), val = a.reduce((t, z) => t + z.val, 0);
+        s += '<rect class="hit" x="' + (L + gw * i).toFixed(1) + '" y="' + T + '" width="' + gw.toFixed(1) + '" height="' + ih + '" data-tt="' + e(libMois(m) + '\nPortage ' + eu(tot[i]) + '\n' + ['VN', 'VD', 'VO'].map(t => t + ' ' + eu(a.filter(z => z.tv === t).reduce((s2, z) => s2 + z.cout, 0))).join(' · ') + '\nStock moyen ' + nf(nb) + ' véhicules, ' + keu(val) + '\n' + jours + ' jours archivés') + '"/>';
+      });
+      return s + '</svg><div class="mg-leg">' + ['VN', 'VD', 'VO'].map(t => '<span><i style="background:' + CTV[t] + '"></i>' + t + '</span>').join('') + '</div>';
+    }
 
-    // ------------------------------------------------------------ PARAMÈTRES
+    // ------------------------------------------------------------ PARAMÈTRES ET SIMULATION
     function rendreParams() {
-      const P = (syn && syn.params) || (stk && stk.params) || [];
+      const P = params();
       let h = '<section class="mg-card"><header><h3>Paramètres du coût de portage</h3><p>Coût de portage d’un véhicule = prix de revient × taux annuel × (jours depuis la date de départ − jours de franchise) ÷ 365. '
-        + 'Les valeurs marquées « exemple » sont provisoires : la direction financière du groupe les remplace ici ; chaque modification est historisée et recalcule aussitôt tous les écrans.</p></header>';
+        + 'Les valeurs « exemple » sont provisoires : la direction financière du groupe les remplace ici. Chaque modification est historisée et recalcule aussitôt tous les écrans.</p></header>';
       if (msgParam) h += '<div class="mg-msg">' + e(msgParam) + '</div>';
       h += '<div class="mg-tw"><table class="mg-t"><thead><tr><th>Type</th><th>Départ du portage</th><th class="n">Franchise</th><th class="n">Taux annuel</th><th>Commentaire</th><th>Mis à jour</th><th></th></tr></thead><tbody>';
       P.forEach(p => {
@@ -4847,141 +5192,278 @@ OD.define('performances', {
             + '<td><input class="mg-in large" name="commentaire" type="text" value="' + e(p.exemple ? '' : (p.commentaire || '')) + '" placeholder="Source : contrat de financement, décision…"></td><td></td>'
             + '<td><button type="button" class="mg-btn plein" data-mg-save="' + e(p.type) + '">Enregistrer</button> <button type="button" class="mg-btn" data-mg-annuler>Annuler</button></td></tr>';
         } else {
-          h += '<tr><th>' + e(TV[p.type] || p.type) + (p.exemple ? ' <span class="mg-ex">exemple</span>' : '') + '</th><td>' + e(BASE[p.base] || p.base) + '</td><td class="n">' + nf(p.franchise) + ' j</td>'
+          h += '<tr><th><span class="mg-tt" style="background:' + CTV[p.type] + '">' + e(p.type) + '</span> ' + e(TV[p.type] || p.type) + (p.exemple ? ' <span class="mg-ex">exemple</span>' : '') + '</th><td>' + e(BASE[p.base] || p.base) + '</td><td class="n">' + nf(p.franchise) + ' j</td>'
             + '<td class="n">' + (Math.round(Number(p.taux) * 10000) / 100).toLocaleString('fr-FR') + ' %</td><td>' + e(p.commentaire || '') + '</td>'
             + '<td>' + (p.exemple ? '<small>valeur d’exemple</small>' : e(hFr(p.le)) + (p.par ? '<small class="mg-sub">' + e(p.par) + '</small>' : '')) + '</td>'
             + '<td><button type="button" class="mg-btn" data-mg-edit="' + e(p.type) + '">Modifier</button></td></tr>';
         }
       });
-      h += '</tbody></table></div></section>'
-        + '<section class="mg-card"><header><h3>Comment la marge réelle est calculée</h3></header><ul class="mg-ul">'
+      h += '</tbody></table></div></section>';
+      h += rendreSimulation();
+      h += '<section class="mg-card"><header><h3>Comment la marge réelle est calculée</h3></header><ul class="mg-ul">'
         + '<li><b>Marge du DMS</b> : marge nette de la facture dans DBS (prix de vente net − prix de revient − remise en état), plus la marge des options pour les VN et VD.</li>'
-        + '<li><b>Primes perçues</b> : relevés Toyota rattachés à la vente par le VIN — AMC pour les VN, labels et TIS pour les VO. Les relevés Lexus ne donnent pas de montant par véhicule : pas de prime affichée chez Lexus.</li>'
+        + '<li><b>Primes perçues</b> : relevés Toyota rattachés à la vente par le VIN : AMC pour les VN, labels et TIS pour les VO. Les relevés Lexus ne donnent pas de montant par véhicule.</li>'
         + '<li><b>Portage</b> : depuis la date de facture fournisseur (VN) ou d’entrée en stock (VO, VD) jusqu’à la facture de vente, avec les paramètres ci-dessus.</li>'
-        + '<li><b>Produits additionnels</b> (packs, accessoires, aménagements) : leur coût d’achat n’est pas dans le DMS, ils sont montrés en chiffre d’affaires et ne sont pas comptés dans la marge. Les débours (carte grise, taxes, frais d’envoi) sont exclus. Les commissions de financement ne sont pas disponibles par véhicule.</li>'
+        + '<li><b>Produits additionnels</b> (packs, accessoires, aménagements) : coût d’achat absent du DMS, montrés en chiffre d’affaires, hors marge. Débours (carte grise, taxes, frais d’envoi) exclus. Commissions de financement non disponibles par véhicule.</li>'
         + '<li><b>Ventes à vérifier</b> : prix de revient absent, montant de vente inférieur à 1 000 € ou marge supérieure à 50 % du prix ; exclues des totaux par défaut.</li></ul></section>';
       return h;
+    }
+    function rendreSimulation() {
+      const P = params(); if (!P.length) return '';
+      if (!S.sim) { S.sim = {}; P.forEach(p => { S.sim[p.type] = { taux: Number(p.taux), fr: Number(p.franchise) }; }); }
+      const P0 = prmDe(P), P1 = prmDe(P, S.sim);
+      let h = '<section class="mg-card"><header><h3>Simulateur</h3><p>Testez d’autres taux ou franchises : l’impact est calculé sur les ventes de la période et les filtres de l’onglet « Marge par vente », et sur le stock actuel. Rien n’est enregistré tant que vous ne cliquez pas sur « Appliquer ».</p></header>';
+      if (msgSim) h += '<div class="mg-msg">' + e(msgSim) + '</div>';
+      h += '<div class="mg-sim">';
+      ['VN', 'VD', 'VO'].forEach(t => {
+        if (!S.sim[t]) return;
+        const s = S.sim[t], ch = Math.abs(s.taux - P0[t].taux) > 1e-9 || s.fr !== P0[t].fr;
+        h += '<div class="mg-simc' + (ch ? ' ch' : '') + '"><div class="mg-simt"><span class="mg-tt" style="background:' + CTV[t] + '">' + t + '</span> ' + e(TV[t]) + (ch ? ' <small>modifié</small>' : '') + '</div>'
+          + '<label>Taux annuel <b>' + (Math.round(s.taux * 10000) / 100).toLocaleString('fr-FR') + ' %</b><input type="range" min="0" max="12" step="0.25" value="' + (s.taux * 100) + '" data-mg-simtaux="' + t + '"></label>'
+          + '<label>Franchise <b>' + nf(s.fr) + ' j</b><input type="range" min="0" max="365" step="5" value="' + s.fr + '" data-mg-simfr="' + t + '"></label>'
+          + '<small>En vigueur : ' + (Math.round(P0[t].taux * 10000) / 100).toLocaleString('fr-FR') + ' %, ' + nf(P0[t].fr) + ' j</small></div>';
+      });
+      h += '</div>';
+      if (D) {
+        const C = courant();
+        const rows = ['VN', 'VD', 'VO'].map(t => { const a = C.filter(x => x.tv === t); const p0 = a.reduce((s, x) => s + portage(x.pr, x.j, P0[t]), 0), p1 = a.reduce((s, x) => s + portage(x.pr, x.j, P1[t]), 0); const md = a.reduce((s, x) => s + x.md + x.pri, 0); return { t, n: a.length, p0, p1, m0: md - p0, m1: md - p1 }; }).filter(r => r.n);
+        const T0 = rows.reduce((s, r) => s + r.p0, 0), T1 = rows.reduce((s, r) => s + r.p1, 0), M0 = rows.reduce((s, r) => s + r.m0, 0), M1 = rows.reduce((s, r) => s + r.m1, 0), N = rows.reduce((s, r) => s + r.n, 0);
+        h += '<h4 class="mg-h4">Ventes de la période (' + nf(N) + ' ventes, filtres de l’onglet « Marge par vente »)</h4><div class="mg-tw"><table class="mg-t"><thead><tr><th>Type</th><th class="n">Ventes</th><th class="n">Portage actuel</th><th class="n">Portage simulé</th><th class="n">Écart</th><th class="n">Marge réelle / véh. actuelle</th><th class="n">simulée</th></tr></thead><tbody>'
+          + rows.map(r => '<tr><th>' + e(TV[r.t]) + '</th><td class="n">' + nf(r.n) + '</td><td class="n">' + keu(r.p0) + '</td><td class="n">' + keu(r.p1) + '</td><td class="n"><span class="mg-pill ' + (r.p1 <= r.p0 ? 'v' : 'r') + '">' + sg(r.p1 - r.p0) + '</span></td><td class="n">' + eu(r.m0 / r.n) + '</td><td class="n b">' + eu(r.m1 / r.n) + '</td></tr>').join('')
+          + '</tbody><tfoot><tr><th>Total</th><td class="n">' + nf(N) + '</td><td class="n">' + keu(T0) + '</td><td class="n">' + keu(T1) + '</td><td class="n">' + sg(T1 - T0) + '</td><td class="n">' + eu(N ? M0 / N : null) + '</td><td class="n">' + eu(N ? M1 / N : null) + '</td></tr></tfoot></table></div>';
+      } else h += '<div class="mg-vide">Ouvrez l’onglet « Marge par vente » pour simuler l’impact sur les ventes.</div>';
+      if (stk) {
+        const V = stk.v;
+        const cj = P => V.reduce((s, x) => { const p = P[x.tv]; return s + (p && x.j > p.fr ? x.val * p.taux / 365 : 0); }, 0);
+        const c0 = cj(P0), c1 = cj(P1);
+        h += '<h4 class="mg-h4">Stock actuel (' + nf(V.length) + ' véhicules)</h4><div class="mg-kv"><span>Coût par jour actuel <b>' + eu(c0) + '</b></span><span>simulé <b>' + eu(c1) + '</b></span><span>Écart sur un mois <b class="' + (c1 > c0 ? 'neg' : '') + '">' + sg((c1 - c0) * 30) + '</b></span><span>sur un an <b class="' + (c1 > c0 ? 'neg' : '') + '">' + sg((c1 - c0) * 365) + '</b></span></div>';
+      }
+      h += '<div class="mg-simb"><button type="button" class="mg-btn" data-mg-simraz>Revenir aux valeurs en vigueur</button><button type="button" class="mg-btn plein" data-mg-simok>Appliquer ces valeurs</button></div></section>';
+      return h;
+    }
+    async function appliquerSim() {
+      const P = params(); let n = 0;
+      try {
+        for (const p of P) {
+          const s = S.sim && S.sim[p.type]; if (!s) continue;
+          if (Math.abs(s.taux - Number(p.taux)) < 1e-9 && s.fr === Number(p.franchise)) continue;
+          await enregistrerParam(p.type, p.base, s.fr, Math.round(s.taux * 10000) / 10000, 'Valeur fixée depuis le simulateur'); n++;
+        }
+        msgSim = n ? n + ' type(s) mis à jour : marges et stock recalculés.' : 'Aucune valeur modifiée.';
+        calculer(); calculerStock(); S.sim = null; rendre();
+      } catch (x) { msgSim = 'Enregistrement impossible : ' + ((x && x.message) || String(x)); rendre(); }
     }
 
     // ------------------------------------------------------------ Liens
     function lier() {
-      host.querySelectorAll('[data-mg-onglet]').forEach(b => b.addEventListener('click', () => {
-        S.onglet = b.getAttribute('data-mg-onglet'); msgParam = '';
-        if (S.onglet === 'stock' && !stk && !enCoursS) chargerStock();
-        if (S.onglet === 'params' && !syn && !stk) charger();
-        rendre();
-      }));
-      host.querySelectorAll('[data-mg-relire]').forEach(b => b.addEventListener('click', charger));
-      host.querySelectorAll('[data-mg-relire-s]').forEach(b => b.addEventListener('click', chargerStock));
-      const per = host.querySelector('[data-mg-per]'); if (per) per.addEventListener('change', () => { S.per = per.value; if (S.per === 'libre' && !S.deb) { const [a, b] = periode(); S.deb = a; S.fin = b; } S.pg = 0; charger(); });
-      const db = host.querySelector('[data-mg-deb]'), fi = host.querySelector('[data-mg-fin]');
-      [db, fi].forEach(x => x && x.addEventListener('change', () => { S.deb = db.value; S.fin = fi.value; if (S.deb && S.fin && S.deb <= S.fin) { S.pg = 0; charger(); } }));
-      host.querySelectorAll('[data-mg-tv]').forEach(b => b.addEventListener('click', () => { S.tv = b.getAttribute('data-mg-tv'); S.pg = 0; rendre(); }));
-      host.querySelectorAll('[data-mg-marque]').forEach(b => b.addEventListener('click', () => { S.marque = b.getAttribute('data-mg-marque'); if (S.site && S.marque && reseau(S.site) !== S.marque) S.site = ''; S.pg = 0; S.stPg = 0; rendre(); }));
-      const ss = host.querySelector('[data-mg-site]'); if (ss) ss.addEventListener('change', () => { S.site = ss.value; S.pg = 0; rendre(); });
-      host.querySelectorAll('[data-mg-cat]').forEach(c => c.addEventListener('change', () => { const k = c.getAttribute('data-mg-cat'); S.cats = S.cats.filter(x => x !== k); if (c.checked) S.cats.push(k); S.pg = 0; rendre(); }));
-      const su = host.querySelector('[data-mg-susp]'); if (su) su.addEventListener('change', () => { S.susp = su.checked; S.pg = 0; rendre(); });
-      host.querySelectorAll('[data-mg-vue]').forEach(b => b.addEventListener('click', () => { S.vue = b.getAttribute('data-mg-vue'); if (String(S.f).indexOf('k:') === 0) S.f = ''; rendre(); }));
-      host.querySelectorAll('[data-mg-tris]').forEach(t => t.addEventListener('click', () => { const k = t.getAttribute('data-mg-tris'); if (S.triS === k) S.sensS = -S.sensS; else { S.triS = k; S.sensS = k === 'lib' ? 1 : -1; } rendre(); }));
+      const on = (sel, ev, fn) => host.querySelectorAll(sel).forEach(el => el.addEventListener(ev, x => fn(el, x)));
       const versListe = () => { const x = host.querySelector('.mg-liste'); if (x && x.scrollIntoView) x.scrollIntoView({ behavior: 'smooth', block: 'start' }); };
-      host.querySelectorAll('[data-mg-ligne]').forEach(t => t.addEventListener('click', () => { S.f = 'k:' + t.getAttribute('data-mg-ligne'); S.pg = 0; if (!det && !enCoursD) chargerDetail(); else rendre(); setTimeout(versListe, 50); }));
-      host.querySelectorAll('[data-mg-voir]').forEach(b => b.addEventListener('click', chargerDetail));
-      host.querySelectorAll('[data-mg-fl]').forEach(b => b.addEventListener('click', () => { S.f = b.getAttribute('data-mg-fl'); S.pg = 0; rendre(); }));
-      host.querySelectorAll('[data-mg-tri]').forEach(t => t.addEventListener('click', () => { const k = t.getAttribute('data-mg-tri'); if (S.tri === k) S.sens = -S.sens; else { S.tri = k; S.sens = (k === 'site' || k === 'vd') ? 1 : -1; } rendre(); }));
-      host.querySelectorAll('[data-mg-pg]').forEach(b => b.addEventListener('click', () => { S.pg = Number(b.getAttribute('data-mg-pg')) || 0; rendre(); versListe(); }));
-      const tl = host.querySelector('[data-mg-taille]'); if (tl) tl.addEventListener('change', () => { S.taille = Number(tl.value) || 50; S.pg = 0; rendre(); });
-      const q = host.querySelector('[data-mg-q]');
-      if (q) q.addEventListener('input', () => { S.q = q.value; S.pg = 0; clearTimeout(tSaisie); tSaisie = setTimeout(() => { rendre(); const i2 = host.querySelector('[data-mg-q]'); if (i2) { i2.focus(); const n = i2.value.length; try { i2.setSelectionRange(n, n); } catch (x) { } } }, 250); });
+      on('[data-mg-onglet]', 'click', b => {
+        S.onglet = b.getAttribute('data-mg-onglet'); msgParam = ''; msgSim = ''; S.pop = '';
+        if (S.onglet === 'stock' && !stk && !enCoursS) chargerStock();
+        if (S.onglet === 'params') { if (!D && !enCours) charger(); if (!stk && !enCoursS) chargerStock(); }
+        rendre();
+      });
+      on('[data-mg-relire]', 'click', () => charger());
+      on('[data-mg-relire-s]', 'click', () => chargerStock());
+      on('[data-mg-per]', 'change', el => { S.per = el.value; if (S.per === 'libre' && !S.deb) { const [a, b] = periode(); S.deb = a; S.fin = b; } S.pg = 0; S.mois = ''; charger(); });
+      const db = host.querySelector('[data-mg-deb]'), fi = host.querySelector('[data-mg-fin]');
+      [db, fi].forEach(x => x && x.addEventListener('change', () => { S.deb = db.value; S.fin = fi.value; if (S.deb && S.fin && S.deb <= S.fin) { S.pg = 0; S.mois = ''; charger(); } }));
+      on('[data-mg-tv]', 'click', b => { basculer('tvs', b.getAttribute('data-mg-tv')); rendre(); });
+      on('[data-mg-sttv]', 'click', b => { basculer('stTvs', b.getAttribute('data-mg-sttv')); rendre(); });
+      on('[data-mg-cat]', 'click', b => { basculer('cats', b.getAttribute('data-mg-cat')); rendre(); });
+      on('[data-mg-res]', 'click', b => { S.res = b.getAttribute('data-mg-res'); if (S.res) S.sites = S.sites.filter(s => reseau(s) === S.res); S.pg = 0; S.stPg = 0; rendre(); });
+      on('[data-mg-plus]', 'click', () => { S.plus = !S.plus; rendre(); });
+      on('[data-mg-duree]', 'change', el => { S.duree = el.value; S.pg = 0; rendre(); });
+      on('[data-mg-mt]', 'change', el => { S.mt = el.value; S.pg = 0; rendre(); });
+      on('[data-mg-paye]', 'change', el => { S.paye = el.value; S.pg = 0; rendre(); });
+      on('[data-mg-susp]', 'change', el => { S.susp = el.checked; S.pg = 0; rendre(); });
+      on('[data-mg-stage]', 'change', el => { S.stAge = el.value; S.stPg = 0; rendre(); });
+      on('[data-mg-stpaye]', 'change', el => { S.stPaye = el.value; S.stPg = 0; rendre(); });
+      on('[data-mg-chip]', 'click', b => { const c = b.getAttribute('data-mg-chip'), v = b.getAttribute('data-mg-chipv'); if (Array.isArray(S[c])) S[c] = S[c].filter(x => x !== v); else S[c] = ''; S.pg = 0; S.stPg = 0; rendre(); });
+      on('[data-mg-raz]', 'click', () => { S.res = ''; S.sites = []; S.vds = []; S.mos = []; S.mqs = []; S.duree = ''; S.mt = ''; S.mois = ''; S.paye = ''; S.pg = 0; rendre(); });
+      on('[data-mg-raz-s]', 'click', () => { S.res = ''; S.sites = []; S.stSts = []; S.stAge = ''; S.stPaye = ''; S.stPg = 0; rendre(); });
+      // Listes déroulantes à cases
+      on('[data-mg-pop]', 'click', (b, ev) => { ev.stopPropagation(); const id = b.getAttribute('data-mg-pop'); S.pop = S.pop === id ? '' : id; S.popQ = ''; rendre(); const q = host.querySelector('[data-mg-popq]'); if (q) q.focus(); });
+      on('.mg-ddp', 'click', (el, ev) => ev.stopPropagation());
+      on('[data-mg-popq]', 'input', el => { S.popQ = el.value; clearTimeout(tSaisie); tSaisie = setTimeout(() => { rendre(); const i2 = host.querySelector('[data-mg-popq]'); if (i2) { i2.focus(); const n = i2.value.length; try { i2.setSelectionRange(n, n); } catch (x) { } } }, 180); });
+      on('[data-mg-popv]', 'change', el => { const id = el.getAttribute('data-mg-popv'), k = POPS[id], v = el.value; S[k] = S[k].filter(x => x !== v); if (el.checked) S[k].push(v); S.pg = 0; S.stPg = 0; rendre(); });
+      on('[data-mg-popall]', 'click', b => { const id = b.getAttribute('data-mg-popall'), k = POPS[id], q = norm(S.popQ); options(id).filter(o => !q || norm(o.l).indexOf(q) >= 0).forEach(o => { if (S[k].indexOf(String(o.v)) < 0) S[k].push(String(o.v)); }); S.pg = 0; rendre(); });
+      on('[data-mg-popnone]', 'click', b => { S[POPS[b.getAttribute('data-mg-popnone')]] = []; S.pg = 0; rendre(); });
+      // Graphiques et tableaux qui filtrent
+      on('[data-mg-mois]', 'click', b => { basculer('mois', b.getAttribute('data-mg-mois')); rendre(); });
+      on('[data-mg-mt]', 'click', b => { if (b.tagName === 'SELECT') return; basculer('mt', b.getAttribute('data-mg-mt')); rendre(); });
+      on('[data-mg-duree-c]', 'click', b => { basculer('duree', b.getAttribute('data-mg-duree-c')); rendre(); });
+      on('[data-mg-stage-c]', 'click', b => { basculer('stAge', b.getAttribute('data-mg-stage-c')); rendre(); });
+      on('[data-mg-filtre]', 'click', b => { basculer(b.getAttribute('data-mg-filtre'), b.getAttribute('data-mg-filtrev')); rendre(); });
+      on('[data-mg-metr]', 'click', b => { S.metr = b.getAttribute('data-mg-metr'); rendre(); });
+      on('[data-mg-mode]', 'click', b => { S.mode = b.getAttribute('data-mg-mode'); rendre(); });
+      on('[data-mg-cdim]', 'click', b => { S.cdim = b.getAttribute('data-mg-cdim'); S.tout = false; rendre(); });
+      on('[data-mg-tout]', 'click', () => { S.tout = !S.tout; rendre(); });
+      on('[data-mg-dim]', 'click', b => { S.dim = b.getAttribute('data-mg-dim'); rendre(); });
+      on('[data-mg-tris]', 'click', t => { const k = t.getAttribute('data-mg-tris'); if (S.triS === k) S.sensS = -S.sensS; else { S.triS = k; S.sensS = k === 'lib' ? 1 : -1; } rendre(); });
+      // Liste des ventes
+      on('[data-mg-voir]', 'click', () => chargerDetail());
+      on('[data-mg-fl]', 'click', b => { S.f = b.getAttribute('data-mg-fl'); S.pg = 0; rendre(); });
+      on('[data-mg-tri]', 'click', t => { const k = t.getAttribute('data-mg-tri'); if (S.tri === k) S.sens = -S.sens; else { S.tri = k; S.sens = (k === 'site' || k === 'vd') ? 1 : -1; } rendre(); });
+      on('[data-mg-pg]', 'click', b => { S.pg = Number(b.getAttribute('data-mg-pg')) || 0; rendre(); versListe(); });
+      on('[data-mg-taille]', 'change', el => { S.taille = Number(el.value) || 50; S.pg = 0; rendre(); });
+      on('[data-mg-q]', 'input', el => { S.q = el.value; S.pg = 0; clearTimeout(tSaisie); tSaisie = setTimeout(() => { rendre(); const i2 = host.querySelector('[data-mg-q]'); if (i2) { i2.focus(); const n = i2.value.length; try { i2.setSelectionRange(n, n); } catch (x) { } } }, 250); });
       // Stock
-      host.querySelectorAll('[data-mg-sttv]').forEach(b => b.addEventListener('click', () => { S.stTv = b.getAttribute('data-mg-sttv'); S.stPg = 0; rendre(); }));
-      const st = host.querySelector('[data-mg-ststat]'); if (st) st.addEventListener('change', () => { S.stStat = st.value; S.stPg = 0; rendre(); });
-      host.querySelectorAll('[data-mg-stsite]').forEach(t => t.addEventListener('click', () => { const k = t.getAttribute('data-mg-stsite'); S.site = String(S.site) === k ? '' : k; S.stPg = 0; rendre(); }));
-      host.querySelectorAll('[data-mg-sttri]').forEach(t => t.addEventListener('click', () => { const k = t.getAttribute('data-mg-sttri'); if (S.stTri === k) S.stSens = -S.stSens; else { S.stTri = k; S.stSens = k === 'site' ? 1 : -1; } rendre(); }));
-      host.querySelectorAll('[data-mg-stpg]').forEach(b => b.addEventListener('click', () => { S.stPg = Number(b.getAttribute('data-mg-stpg')) || 0; rendre(); }));
-      const sq = host.querySelector('[data-mg-stq]');
-      if (sq) sq.addEventListener('input', () => { S.stQ = sq.value; S.stPg = 0; clearTimeout(tSaisie); tSaisie = setTimeout(() => { rendre(); const i2 = host.querySelector('[data-mg-stq]'); if (i2) { i2.focus(); const n = i2.value.length; try { i2.setSelectionRange(n, n); } catch (x) { } } }, 250); });
-      // Paramètres
-      host.querySelectorAll('[data-mg-edit]').forEach(b => b.addEventListener('click', () => { S.edit = b.getAttribute('data-mg-edit'); msgParam = ''; rendre(); }));
-      host.querySelectorAll('[data-mg-annuler]').forEach(b => b.addEventListener('click', () => { S.edit = ''; rendre(); }));
-      host.querySelectorAll('[data-mg-save]').forEach(b => b.addEventListener('click', () => enregistrerParam(b.getAttribute('data-mg-save'))));
+      on('[data-mg-sttri]', 'click', t => { const k = t.getAttribute('data-mg-sttri'); if (S.stTri === k) S.stSens = -S.stSens; else { S.stTri = k; S.stSens = k === 'site' ? 1 : -1; } rendre(); });
+      on('[data-mg-stpg]', 'click', b => { S.stPg = Number(b.getAttribute('data-mg-stpg')) || 0; rendre(); });
+      on('[data-mg-stq]', 'input', el => { S.stQ = el.value; S.stPg = 0; clearTimeout(tSaisie); tSaisie = setTimeout(() => { rendre(); const i2 = host.querySelector('[data-mg-stq]'); if (i2) { i2.focus(); const n = i2.value.length; try { i2.setSelectionRange(n, n); } catch (x) { } } }, 250); });
+      // Paramètres et simulation
+      on('[data-mg-edit]', 'click', b => { S.edit = b.getAttribute('data-mg-edit'); msgParam = ''; rendre(); });
+      on('[data-mg-annuler]', 'click', () => { S.edit = ''; rendre(); });
+      on('[data-mg-save]', 'click', b => enregistrerLigne(b.getAttribute('data-mg-save')));
+      on('[data-mg-simtaux]', 'input', el => { const t = el.getAttribute('data-mg-simtaux'); S.sim[t].taux = Number(el.value) / 100; msgSim = ''; majSim(el); });
+      on('[data-mg-simfr]', 'input', el => { const t = el.getAttribute('data-mg-simfr'); S.sim[t].fr = Number(el.value); msgSim = ''; majSim(el); });
+      on('[data-mg-simraz]', 'click', () => { S.sim = null; msgSim = ''; rendre(); });
+      on('[data-mg-simok]', 'click', () => appliquerSim());
+      // Infobulle
+      const tip = host.querySelector('[data-mg-tip]'), root = host.querySelector('.mg-root');
+      if (tip && root) {
+        root.addEventListener('mousemove', ev => {
+          const t = ev.target && ev.target.closest ? ev.target.closest('[data-tt]') : null;
+          if (!t) { tip.style.display = 'none'; return; }
+          tip.innerHTML = e(t.getAttribute('data-tt')).replace(/\n/g, '<br>'); tip.style.display = 'block';
+          const W = (doc.defaultView || window).innerWidth || 1200, x = ev.clientX + 14, w = tip.offsetWidth || 220;
+          tip.style.left = (x + w > W - 8 ? ev.clientX - w - 14 : x) + 'px'; tip.style.top = (ev.clientY + 14) + 'px';
+        });
+        root.addEventListener('mouseleave', () => { tip.style.display = 'none'; });
+      }
+      // Fermeture des listes déroulantes au clic ailleurs
+      const w = doc.defaultView || window;
+      w.__mgRendre = () => { if (S.pop) { S.pop = ''; rendre(); } };
+      if (!w.__mgDocClic) { w.__mgDocClic = true; doc.addEventListener('click', ev => { if (ev.target && ev.target.closest && ev.target.closest('.mg-dd')) return; if (w.__mgRendre) w.__mgRendre(); }); }
       // Exports
-      const jour = () => iso(new Date());
-      const bx = host.querySelector('[data-mg-xls]');
-      if (bx) bx.addEventListener('click', async () => {
-        const rows = filtrees().map(x => ({
-          'Date de facture': x.df, 'N° facture': x.doc, 'Type': x.tv, 'Site': nomSite(x.s), 'Vendeur': x.vd || '', 'Immatriculation': x.immat || '', 'VIN': x.vin || '', 'Modèle': x.modele || '',
-          'Client': x.client || '', 'Catégorie client': CAT[x.cat] || x.cat || '', 'Prix de vente net HT': x.ca, 'Prix de revient': x.pr, 'dont remise en état': x.ci, 'Marge du DMS': x.md,
-          'Primes perçues': x.pri, 'Détail des primes': x.priLib || '', 'Début du portage': x.debut || '', 'Jours de stock': x.j == null ? '' : x.j, 'Coût de portage': x.por,
-          'Marge réelle': Math.round((x.md + x.pri - x.por) * 100) / 100, 'CA produits additionnels': x.prod, 'Débours': x.deb, 'Stock payé': x.paye === true ? 'Oui' : x.paye === false ? 'Non' : '', 'À vérifier': x.susp || ''
-        }));
+      const exp = async (b, rows, nom, feuille) => {
         if (!rows.length) return;
-        const lib = bx.textContent; bx.disabled = true; bx.textContent = '⇩ Export…';
-        try { await telechargerXlsx(rows, 'marges_ventes_' + periode().join('_') + '.xlsx', 'Marges'); }
-        catch (x) { console.error('[perf] export marges', x); }
-        finally { bx.disabled = false; bx.textContent = lib; }
+        const lib = b.textContent; b.disabled = true; b.textContent = '⇩ Export…';
+        try { await telechargerXlsx(rows, nom, feuille); } catch (x) { console.error('[perf] export marges', x); } finally { b.disabled = false; b.textContent = lib; }
+      };
+      on('[data-mg-xls]', 'click', b => exp(b, filtrees().map(x => ({
+        'Date de facture': x.df, 'N° facture': x.doc, 'Type': x.tv, 'Site': nomSite(x.s), 'Vendeur': x.vn || '', 'Immatriculation': x.immat || '', 'VIN': x.vin || '', 'Marque': x.mqn, 'Modèle': x.mon, 'Version': x.modele || '',
+        'Client': x.client || '', 'Catégorie client': CAT[x.cat] || x.cat || '', 'Prix de vente net HT': x.ca, 'Prix de revient': x.pr, 'dont remise en état': x.ci, 'Marge du DMS': x.md,
+        'Primes perçues': x.pri, 'Détail des primes': x.priLib || '', 'Début du portage': x.debut || '', 'Jours de stock': x.j == null ? '' : x.j, 'Coût de portage': Math.round(x.por * 100) / 100,
+        'Marge réelle': Math.round(x.mr * 100) / 100, 'CA produits additionnels': x.prod, 'Débours': x.deb, 'Stock payé': x.pa === true ? 'Oui' : x.pa === false ? 'Non' : '', 'À vérifier': x.suLib || ''
+      })), 'marges_ventes_' + periode().join('_') + '.xlsx', 'Marges'));
+      on('[data-mg-xls-t]', 'click', b => {
+        const dim = DIMS[S.dim] ? S.dim : 'site', D0 = DIMS[dim], C = courant(), G = grp(C, D0.f), GP = grp(precedent(), D0.f);
+        exp(b, Object.keys(G).map(k => { const a = agr(G[k]), p = agr(GP[k] || []); return { [D0.l]: D0.lib(k), 'Ventes': a.n, 'Prix de vente moyen': Math.round(a.v('ca')), 'Marge DMS / véh.': Math.round(a.v('md')), 'Primes / véh.': Math.round(a.v('pri')),
+          'Portage / véh.': Math.round(a.v('por')), 'Marge réelle / véh.': Math.round(a.v('mr')), 'Taux de marge réelle': a.tx == null ? '' : Math.round(a.tx * 1000) / 1000, 'Marge réelle / véh. N-1': p.n ? Math.round(p.v('mr')) : '',
+          'Marge réelle totale': Math.round(a.mr), 'Ventes à perte': a.neg, 'Jours de stock moyens': a.jm == null ? '' : Math.round(a.jm) }; }), 'marges_par_' + dim + '_' + periode().join('_') + '.xlsx', 'Marges');
       });
-      const bs = host.querySelector('[data-mg-xls-s]');
-      if (bs) bs.addEventListener('click', async () => {
-        const rows = stk.v.filter(x => (!S.marque || reseau(x.s) === S.marque) && (!S.site || String(x.s) === String(S.site)) && (!S.stTv || x.tv === S.stTv) && (!S.stStat || x.st === S.stStat)).map(x => ({
-          'Type': x.tv, 'Statut': x.st, 'Site': nomSite(x.s), 'Lieu de stockage': x.lieu || '', 'Immatriculation': x.immat || '', 'VIN': x.vin || '', 'Véhicule': x.modele || '',
-          'Début du portage': x.debut, 'Jours': x.j, 'Prix de revient': x.val, 'Stock payé': x.paye === true ? 'Oui' : x.paye === false ? 'Non' : '', 'Coût de portage cumulé': x.cout, 'Coût par jour': x.cj
-        }));
-        if (!rows.length) return;
-        const lib = bs.textContent; bs.disabled = true; bs.textContent = '⇩ Export…';
-        try { await telechargerXlsx(rows, 'portage_stock_' + (stk.jour || jour()) + '.xlsx', 'Portage'); }
-        catch (x) { console.error('[perf] export portage', x); }
-        finally { bs.disabled = false; bs.textContent = lib; }
-      });
+      on('[data-mg-xls-s]', 'click', b => exp(b, stk.v.filter(x => passeStock(x)).map(x => ({
+        'Type': x.tv, 'Statut': x.st, 'Site': nomSite(x.s), 'Lieu de stockage': x.lieu || '', 'Immatriculation': x.immat || '', 'VIN': x.vin || '', 'Véhicule': x.modele || '',
+        'Début du portage': x.debut, 'Jours': x.j, 'Prix de revient': x.val, 'Stock payé': x.paye === true ? 'Oui' : x.paye === false ? 'Non' : '', 'Portage cumulé': Math.round(x.cout * 100) / 100, 'Coût par jour': Math.round(x.cj * 100) / 100
+      })), 'portage_stock_' + (stk.jour || iso(new Date())) + '.xlsx', 'Portage'));
+    }
+    let tSim = null;
+    function majSim(el) {
+      const lab = el.parentNode && el.parentNode.querySelector('b');
+      if (lab) { const t = el.getAttribute('data-mg-simtaux'); lab.textContent = t ? (Number(el.value)).toLocaleString('fr-FR') + ' %' : nf(el.value) + ' j'; }
+      clearTimeout(tSim); tSim = setTimeout(() => { const n = el.getAttribute('data-mg-simtaux') ? 'data-mg-simtaux' : 'data-mg-simfr', t = el.getAttribute(n); rendre(); const r = host.querySelector('[' + n + '="' + t + '"]'); if (r) r.focus(); }, 220);
     }
 
     function injecterCss() {
-      if (doc.getElementById('mg-css')) return;
-      const st = doc.createElement('style'); st.id = 'mg-css';
+      if (doc.getElementById('mg-css-86')) return;
+      const vieux = doc.getElementById('mg-css'); if (vieux) vieux.remove();
+      const st = doc.createElement('style'); st.id = 'mg-css-86';
       st.textContent = `
-.mg-root{font-size:13px;color:#1c2b45;line-height:1.45}
+.mg-root{font-size:13px;color:#1c2b45;line-height:1.45;position:relative}
 .mg-root *{box-sizing:border-box}
-.mg-tabs{display:flex;gap:6px;margin-bottom:12px;flex-wrap:wrap}
+.mg-head{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;margin-bottom:10px}
+.mg-tabs{display:flex;gap:6px;flex-wrap:wrap}
 .mg-tabs button{border:1px solid #acc5e4;background:#fff;color:#2a5ea9;border-radius:999px;padding:7px 16px;font:inherit;font-weight:800;cursor:pointer}
 .mg-tabs button.on{background:#1F4A85;border-color:#1F4A85;color:#fff}
+.mg-maj{margin-left:auto;font-size:11.5px;color:#7a8aa3}
 .mg-ex{display:inline-block;background:#fdf1d8;color:#6b4500;border-radius:999px;padding:0 7px;font-size:10px;font-weight:800;text-transform:uppercase;letter-spacing:.04em;vertical-align:1px}
 .mg-alerte{background:#fdf1d8;border:1px solid #fac055;color:#6b4500;border-radius:10px;padding:8px 12px;margin-bottom:12px;font-size:12.5px}
 .mg-msg{background:#e3f5f0;color:#0a3d33;border-radius:8px;padding:7px 12px;margin-bottom:10px;font-weight:700}
-.mg-bar{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;background:#fff;border:1px solid #e3e9f3;border-radius:12px;padding:10px 14px;margin-bottom:10px}
-.mg-bar2{margin-top:-4px}
+.mg-filtres{position:sticky;top:0;z-index:5;background:#fff;border:1px solid #e3e9f3;border-radius:14px;padding:10px 14px;margin-bottom:12px;box-shadow:0 4px 14px rgba(31,74,133,.07);display:flex;flex-direction:column;gap:8px}
+.mg-fl1,.mg-fl2,.mg-fl3{display:flex;flex-wrap:wrap;gap:8px 10px;align-items:center}
+.mg-fl3{padding-top:8px;border-top:1px dashed #e3e9f3}
+.mg-f{display:inline-flex;gap:6px;align-items:center}
+.mg-sep{width:1px;height:22px;background:#e3e9f3;margin:0 2px}
 .mg-lbl{font-size:10.5px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:#8b99b0}
-.mg-seg{display:inline-flex;border:1px solid #acc5e4;border-radius:8px;overflow:hidden}
+.mg-seg{display:inline-flex;border:1px solid #acc5e4;border-radius:8px;overflow:hidden;flex-wrap:wrap}
 .mg-seg button{border:0;background:#fff;padding:6px 11px;font:inherit;font-size:12px;font-weight:700;color:#2a5ea9;cursor:pointer}
 .mg-seg button+button{border-left:1px solid #acc5e4}
 .mg-seg button.on{background:#2a5ea9;color:#fff}
-.mg-seg.petit button{padding:4px 10px;font-size:11.5px}
+.mg-seg.petit button{padding:4px 9px;font-size:11.5px}
+.mg-tg{display:inline-flex;gap:4px;flex-wrap:wrap}
+.mg-tg button{border:1px solid #acc5e4;background:#fff;color:#2a5ea9;border-radius:999px;padding:4px 11px;font:inherit;font-size:12px;font-weight:700;cursor:pointer}
+.mg-tg button.on{background:#e8eff8;border-color:#2a5ea9;color:#1F4A85;box-shadow:inset 0 0 0 1px #2a5ea9}
+.mg-tg button.on::before{content:'✓ ';font-weight:800}
 .mg-sel,.mg-in{border:1px solid #acc5e4;border-radius:8px;padding:6px 10px;font:inherit;font-size:12px;font-weight:700;color:#1F4A85;background:#fff}
 .mg-in{width:80px;text-align:right}.mg-in.large{width:100%;text-align:left;font-weight:500}
 .mg-dates{font-size:12px;color:#4a6a8a;font-weight:700}
-.mg-ck{display:inline-flex;gap:5px;align-items:center;font-size:12px;font-weight:700;color:#1F4A85;cursor:pointer}
-.mg-ck-s{color:#6b4500}
-.mg-maj{margin-left:auto;font-size:11.5px;color:#7a8aa3}
-.mg-tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(175px,1fr));gap:10px;margin-bottom:14px}
+.mg-ck{display:inline-flex;gap:5px;align-items:center;font-size:12px;font-weight:700;color:#6b4500;cursor:pointer}
+.mg-lien{border:0;background:none;color:#2a5ea9;font:inherit;font-size:12px;font-weight:800;cursor:pointer;padding:4px 6px;text-decoration:underline;text-underline-offset:2px}
+.mg-dd{position:relative;display:inline-block}
+.mg-ddb{border:1px solid #acc5e4;background:#fff;color:#1F4A85;border-radius:8px;padding:6px 10px;font:inherit;font-size:12px;font-weight:700;cursor:pointer}
+.mg-ddb i{font-style:normal;color:#7a8aa3;font-size:10px}
+.mg-ddb b{display:inline-block;background:#2a5ea9;color:#fff;border-radius:999px;padding:0 6px;font-size:10.5px;margin-left:2px}
+.mg-ddb.act{border-color:#2a5ea9;background:#f4f8fd}
+.mg-ddp{position:absolute;z-index:30;top:calc(100% + 6px);left:0;width:300px;max-width:86vw;background:#fff;border:1px solid #acc5e4;border-radius:12px;box-shadow:0 12px 32px rgba(31,74,133,.18);padding:10px}
+.mg-ddq{width:100%;border:1px solid #acc5e4;border-radius:8px;padding:6px 9px;font:inherit;font-size:12px;margin-bottom:6px;color:#1c2b45}
+.mg-dda{display:flex;justify-content:space-between;margin-bottom:6px}
+.mg-dda button{border:0;background:none;color:#2a5ea9;font:inherit;font-size:11.5px;font-weight:800;cursor:pointer;padding:2px}
+.mg-ddl{max-height:280px;overflow:auto;display:flex;flex-direction:column}
+.mg-ddi{display:flex;align-items:center;gap:7px;padding:5px 6px;border-radius:6px;cursor:pointer;font-size:12px}
+.mg-ddi:hover{background:#f4f8fd}
+.mg-ddi span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#1c2b45}
+.mg-ddi small{color:#7a8aa3;font-weight:700}
+.mg-ddm{font-size:11.5px;color:#7a8aa3;padding:6px}
+.mg-chips{display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding-top:8px;border-top:1px dashed #e3e9f3}
+.mg-chip{border:0;background:#e8eff8;color:#1F4A85;border-radius:999px;padding:4px 6px 4px 11px;font:inherit;font-size:11.5px;font-weight:700;cursor:pointer}
+.mg-chip span{display:inline-block;margin-left:3px;width:16px;height:16px;line-height:16px;border-radius:50%;background:#fff;color:#2a5ea9;text-align:center}
+.mg-chip:hover{background:#d5e2f3}
+.mg-tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(178px,1fr));gap:10px;margin-bottom:14px}
 .mg-gris{opacity:.55}
-.mg-tile{background:#fff;border:1px solid #e3e9f3;border-left:4px solid #acc5e4;border-radius:12px;padding:12px 14px;display:flex;flex-direction:column;gap:2px}
-.mg-tile.ok{border-left-color:#53bda7}.mg-tile.warn{border-left-color:#fac055}.mg-tile.crit{border-left-color:#c0524f}
+.mg-tile{background:#fff;border:1px solid #e3e9f3;border-top:4px solid #acc5e4;border-radius:12px;padding:12px 14px;display:flex;flex-direction:column;gap:2px;position:relative;overflow:hidden}
+.mg-tile.ok{border-top-color:#53bda7}.mg-tile.warn{border-top-color:#fac055}.mg-tile.crit{border-top-color:#c0524f}
 .mg-tile-t{font-size:10.5px;font-weight:800;letter-spacing:.05em;text-transform:uppercase;color:#7a8aa3}
 .mg-tile-v{font-size:24px;font-weight:800;color:#1F4A85;line-height:1.15}
 .mg-tile-s{font-size:11.5px;color:#7a8aa3}
 .mg-tile-s small{display:block;font-weight:800}
-.mg-tile-s small.up{color:#0a7a62}.mg-tile-s small.dn{color:#c0524f}
-.mg-card{background:#fff;border:1px solid #e3e9f3;border-radius:14px;padding:14px 16px;margin-bottom:14px}
+.mg-tile-s small.up{color:#0a7a62}.mg-tile-s small.dn{color:#c0524f}.mg-tile-s small.nt{font-weight:600;color:#9aa8bd}
+.mg-spark{width:100%;height:26px;margin-top:6px}
+.mg-g2{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);gap:14px}
+.mg-card{background:#fff;border:1px solid #e3e9f3;border-radius:14px;padding:14px 16px;margin-bottom:14px;min-width:0}
 .mg-card header h3{margin:0;font-size:15px;color:#1F4A85}
 .mg-card header h3 small{font-size:12px;color:#7a8aa3;font-weight:700;margin-left:4px}
 .mg-card header p{margin:3px 0 10px;font-size:12px;color:#7a8aa3;max-width:980px}
+.mg-h4{margin:14px 0 6px;font-size:12.5px;color:#1F4A85}
 .mg-lh{display:flex;flex-wrap:wrap;justify-content:space-between;gap:10px;align-items:flex-start;margin-bottom:6px}
 .mg-lh-d{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
-.mg-q{border:1px solid #acc5e4;border-radius:8px;padding:6px 10px;font:inherit;font-size:12px;min-width:260px;color:#1c2b45}
-.mg-btn{border:1px solid #2a5ea9;background:#fff;color:#2a5ea9;border-radius:8px;padding:6px 12px;font:inherit;font-size:12px;font-weight:700;cursor:pointer}
-.mg-btn:hover{background:#eef4fb}.mg-btn.plein{background:#2a5ea9;color:#fff}
-.mg-tw{overflow-x:auto}
+.mg-svg{width:100%;height:auto;max-height:340px;display:block;font-family:inherit}
+.mg-g2.eq{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+.mg-svg .ax{font-size:10.5px;fill:#7a8aa3;font-weight:600}
+.mg-svg .ax.sm{font-size:9.5px}.mg-svg .ax.on{fill:#1F4A85;font-weight:800}
+.mg-svg .val{font-size:11px;fill:#1F4A85;font-weight:800}.mg-svg .val.sm{font-size:9.5px}.mg-svg .val.neg{fill:#c0524f}
+.mg-svg .hit{fill:transparent;cursor:pointer}.mg-svg .hit:hover{fill:rgba(42,94,169,.06)}
+.mg-leg{display:flex;flex-wrap:wrap;gap:12px;font-size:11px;color:#7a8aa3;margin-top:4px}
+.mg-leg span{display:inline-flex;align-items:center;gap:5px}
+.mg-leg i{display:inline-block;width:10px;height:10px;border-radius:3px}
+.mg-kv{display:flex;flex-wrap:wrap;gap:6px 16px;font-size:11.5px;color:#7a8aa3;margin-top:8px;padding-top:8px;border-top:1px solid #eef2f8}
+.mg-kv b{color:#1F4A85;margin-left:3px}.mg-kv b.neg{color:#c0524f}
+.mg-rk{display:flex;flex-direction:column;gap:3px}
+.mg-rk-l{display:grid;grid-template-columns:minmax(120px,38%) 1fr 84px;gap:8px;align-items:center;padding:3px 6px;border-radius:6px;cursor:pointer}
+.mg-rk-l:hover{background:#f4f8fd}.mg-rk-l.on{background:#e8eff8;box-shadow:inset 3px 0 0 #2a5ea9}
+.mg-rk-l .lb{font-size:12px;font-weight:700;color:#1F4A85;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mg-rk-l .lb small{color:#9aa8bd;font-weight:600}
+.mg-rk-l .br{position:relative;height:14px;background:#f4f7fb;border-radius:4px}
+.mg-rk-l .br i{position:absolute;top:0;bottom:0;background:#1F4A85;border-radius:3px}
+.mg-rk-l .br i.n{background:#c0524f}.mg-rk-l .br i.z{left:50%;width:1px;background:#acc5e4;border-radius:0}
+.mg-rk-l b{text-align:right;font-size:12px;color:#1F4A85}.mg-rk-l b.neg{color:#c0524f}
+.mg-rk-sep{text-align:center;font-size:11px;color:#9aa8bd;padding:2px}
+.mg-tw{overflow-x:auto}.mg-tw-h{max-height:640px;overflow:auto}
 .mg-t{width:100%;border-collapse:collapse;font-size:12.5px}
 .mg-t th,.mg-t td{padding:7px 9px;border-bottom:1px solid #eef2f8;text-align:left;vertical-align:top}
-.mg-t thead th{font-size:10.5px;font-weight:800;letter-spacing:.05em;text-transform:uppercase;color:#7a8aa3;background:#f7f9fc;white-space:nowrap}
+.mg-t thead th{font-size:10.5px;font-weight:800;letter-spacing:.05em;text-transform:uppercase;color:#7a8aa3;background:#f7f9fc;white-space:nowrap;position:sticky;top:0;z-index:1}
 .mg-t th.tri{cursor:pointer}.mg-t th.tri.on{color:#2a5ea9}
 .mg-t tbody th{font-weight:700;color:#1F4A85;white-space:nowrap}
 .mg-t .n{text-align:right;white-space:nowrap}
@@ -4990,36 +5472,50 @@ OD.define('performances', {
 .mg-t small{color:#7a8aa3;font-weight:600}
 .mg-sub{display:block;font-size:10.5px}
 .mg-w{color:#9a6a00;font-weight:800}
-.mg-t tfoot th,.mg-t tfoot td{font-weight:800;color:#1F4A85;border-top:2px solid #e3e9f3;border-bottom:0}
-.mg-cl{cursor:pointer}.mg-cl:hover{background:#f4f8fd}
+.mg-t tfoot th,.mg-t tfoot td{font-weight:800;color:#1F4A85;border-top:2px solid #e3e9f3;border-bottom:0;background:#fbfcfe}
+.mg-cl{cursor:pointer}.mg-cl:hover{background:#f4f8fd}.mg-cl.on{background:#e8eff8}
 .mg-susp{background:#fffaf0}
+.mg-cb{display:inline-flex;align-items:center;gap:6px;justify-content:flex-end;min-width:150px;width:100%}
+.mg-cb i{display:block;height:8px;border-radius:4px;background:#1F4A85;max-width:70px;flex:none}
+.mg-cb i.n{background:#c0524f}
+.mg-cb b{min-width:70px;text-align:right}.mg-cb b.neg{color:#c0524f}
+.mg-stk{position:relative;display:flex;align-items:center;height:18px;min-width:220px;background:#f4f7fb;border-radius:5px;overflow:hidden}
+.mg-stk i{display:block;height:100%}
+.mg-stk b{position:absolute;right:6px;font-size:11px;color:#1F4A85}
 .mg-m{display:inline-block;font-size:9.5px;font-weight:800;border-radius:4px;padding:1px 4px;margin-right:6px;vertical-align:1px}
 .mg-m.ty{background:#e8eff8;color:#2a5ea9}.mg-m.lx{background:#1F4A85;color:#fff}
+.mg-tt{display:inline-block;font-size:9.5px;font-weight:800;border-radius:4px;padding:1px 5px;color:#fff;vertical-align:1px}
 .mg-pill{display:inline-block;border-radius:999px;padding:2px 9px;font-size:11px;font-weight:800;background:#eef2f8;color:#4a6a8a;white-space:nowrap}
 .mg-pill.v{background:#e3f5f0;color:#0a3d33}.mg-pill.r{background:#f8e3e2;color:#8a2f2c}
-.mg-pont{display:flex;flex-direction:column;gap:8px;max-width:900px}
-.mg-pl{display:grid;grid-template-columns:170px 1fr 110px;gap:10px;align-items:center}
-.mg-pl span{font-weight:700;color:#1F4A85}
-.mg-pl b{text-align:right;color:#1F4A85}.mg-pl b.neg{color:#c0524f}
-.mg-pr{position:relative;height:22px;background:#f4f7fb;border-radius:6px}
-.mg-pr i{position:absolute;top:0;bottom:0;border-radius:4px}
-.mg-pr i.z{left:50%;width:1px;background:#acc5e4}
-.mg-pr i.b{background:#2a5ea9}.mg-pr i.v{background:#53bda7}.mg-pr i.r{background:#c0524f}.mg-pr i.f{background:#1F4A85}
-.mg-vol{position:relative;display:block;height:20px;min-width:200px;background:#f4f7fb;border-radius:6px;overflow:hidden}
-.mg-vol i{position:absolute;left:0;top:0;bottom:0;background:#fac055}
-.mg-vol b{position:relative;padding-left:8px;line-height:20px;font-size:11.5px;color:#6b4500}
+.mg-q{border:1px solid #acc5e4;border-radius:8px;padding:6px 10px;font:inherit;font-size:12px;min-width:250px;color:#1c2b45}
+.mg-btn{border:1px solid #2a5ea9;background:#fff;color:#2a5ea9;border-radius:8px;padding:6px 12px;font:inherit;font-size:12px;font-weight:700;cursor:pointer}
+.mg-btn:hover{background:#eef4fb}.mg-btn.plein{background:#2a5ea9;color:#fff}
+.mg-sim{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px}
+.mg-simc{border:1px solid #e3e9f3;border-radius:12px;padding:10px 12px;display:flex;flex-direction:column;gap:8px}
+.mg-simc.ch{border-color:#fac055;background:#fffcf4}
+.mg-simt{font-weight:800;color:#1F4A85}.mg-simt small{color:#9a6a00;font-weight:800;margin-left:4px}
+.mg-simc label{display:flex;flex-direction:column;gap:3px;font-size:11.5px;color:#7a8aa3;font-weight:700}
+.mg-simc label b{color:#1F4A85;font-size:13px}
+.mg-simc input[type=range]{width:100%;accent-color:#2a5ea9}
+.mg-simc>small{color:#9aa8bd}
+.mg-simb{display:flex;gap:8px;justify-content:flex-end;margin-top:12px}
 .mg-ul{margin:4px 0 0;padding-left:18px;font-size:12.5px;color:#1c2b45}
 .mg-ul li{margin-bottom:6px}
 .mg-vide{padding:18px;text-align:center;color:#7a8aa3}
+.mg-spin{display:inline-block;width:14px;height:14px;border:2px solid #acc5e4;border-top-color:#2a5ea9;border-radius:50%;margin-right:8px;vertical-align:-2px;animation:mgsp .8s linear infinite}
+@keyframes mgsp{to{transform:rotate(360deg)}}
 .mg-pag{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;margin-top:10px;font-size:12px;color:#7a8aa3}
 .mg-pag div{display:flex;gap:4px;align-items:center}
 .mg-pg{border:1px solid #acc5e4;background:#fff;color:#2a5ea9;border-radius:6px;min-width:28px;padding:3px 7px;font:inherit;font-weight:700;cursor:pointer}
 .mg-pg.on{background:#2a5ea9;color:#fff}.mg-pg:disabled{opacity:.4;cursor:default}
 .mg-pag select{border:1px solid #acc5e4;border-radius:6px;padding:2px 6px;font:inherit}
+.mg-tip{position:fixed;z-index:9999;display:none;pointer-events:none;background:#1F4A85;color:#fff;font-size:11.5px;line-height:1.45;padding:7px 10px;border-radius:8px;box-shadow:0 8px 22px rgba(31,74,133,.3);max-width:320px}
+@media (max-width:1000px){.mg-g2{grid-template-columns:1fr}.mg-filtres{position:static}.mg-maj{margin-left:0}}
+@media (max-width:640px){.mg-q{min-width:0;width:100%}.mg-rk-l{grid-template-columns:110px 1fr 70px}.mg-tile-v{font-size:20px}}
 `;
       (doc.head || doc.documentElement).appendChild(st);
     }
-    return { charger: () => { charger(); if (S.onglet === 'stock') chargerStock(); }, rendre };
+    return { charger: () => { charger(); if (S.onglet === 'stock' || S.onglet === 'params') chargerStock(); }, rendre };
   }
 
   // ========================================================================
@@ -7280,7 +7776,7 @@ td.pr-clic:hover{background:#eef4fc;box-shadow:inset 0 -2px 0 #2a5ea9}
       process: { h: 'process' }, stock_cstr: { h: 'stock' }, vo_photos: { h: 'photos' },
       class_vo: { h: 'class_vo' }, class_vn: { h: 'class_vn' }, marges: { h: 'marges' }
     };
-    const SEL_XLS = '[data-mg-xls],[data-mg-xls-s],[data-cl-xls],[data-ph-xls],[data-st-xls],[data-cg-xls],[data-vn-xls],[data-vf-xls],[data-vf-cmd],[data-pr-xls],[data-pr-xlsper],[data-pr-xlsdet],[data-pp-xls]';
+    const SEL_XLS = '[data-mg-xls],[data-mg-xls-s],[data-mg-xls-t],[data-cl-xls],[data-ph-xls],[data-st-xls],[data-cg-xls],[data-vn-xls],[data-vf-xls],[data-vf-cmd],[data-pr-xls],[data-pr-xlsper],[data-pr-xlsdet],[data-pp-xls]';
     const R = window.__OD_REP__ = window.__OD_REP__ || { cle: null, q: '' };
     let catalogue = null, catErreur = null, catJeton = 0;
     const eR = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
