@@ -1,5 +1,9 @@
 // ============================================================================
 //  PERFORMANCES ÉQUIPE — module One Data (OD.define)  v1
+//  v83 (15/12/2026) : Facturation VO — UNE FACTURE = UNE VENTE dans les deux volets (une
+//    voiture reprise puis revendue par le même vendeur, ou une facture sans VIN, n'était pas
+//    comptée dans « Contre l'objectif ») ; « attendu à date » calculé mois par mois dans les
+//    deux volets (objectifs saisonnalisés).
 //  v82 (15/12/2026) : FUSION « Suivi facturation VoP » → « Facturation VO ». Un seul rapport,
 //    deux volets : « Contre l'objectif » (tous les profils) et « Détail et contrôle »
 //    (administrateurs et directeurs de groupe : factures, CA, catégories, clients à classer).
@@ -4884,10 +4888,6 @@ OD.define('performances', {
         + tuile('Casse', S.casse || 0, part(S.casse || 0), '')
         + tuile('Inter-groupe', S.groupe || 0, part(S.groupe || 0), '')
         + '</div>';
-      // Un véhicule facturé deux fois (revente) compte une fois dans le volet « Contre l'objectif ».
-      const kR = G.cats.length === CATS.length ? 'tout' : G.cats.join() === 'VoP' ? 'vop' : G.cats.join() === 'VoP,VoM' ? 'vop_vom' : null;
-      const nVeh = kR && data.vehicules ? Number(data.vehicules[kR]) : null;
-      if (nVeh != null && nVeh !== nbSel(S)) h += '<p class="pl-note">' + e(libSel()) + ' : ' + nbSel(S).toLocaleString('fr-FR') + ' factures pour ' + nVeh.toLocaleString('fr-FR') + ' véhicules distincts (le volet « Contre l\'objectif » compte les véhicules).</p>';
       const OG = objectifVop(G.site);
       const vG = G.site == null ? nbSel(S) : nbSel((data.sites || []).find(x => String(x.id_site) === String(G.site)));
       if (OG.obj > 0) {
@@ -5251,7 +5251,7 @@ OD.define('performances', {
     }
     const siteVf = id => ((dataVf && dataVf.sites) || []).find(x => String(x.id_site) === String(id)) || {};
     function totVf(ids, vendeur) {
-      const o = { nb_m: 0, easy_m: 0, credit_m: 0, tis_m: 0, nb_a: 0, easy_a: 0, credit_a: 0, tis_a: 0, obj_m: 0, obj_a: 0, obj_an: 0 };
+      const o = { nb_m: 0, easy_m: 0, credit_m: 0, tis_m: 0, nb_a: 0, easy_a: 0, credit_a: 0, tis_a: 0, obj_m: 0, obj_a: 0, obj_an: 0, att_m: 0 };
       const ok = ids == null ? null : ids.map(String);
       ((dataVf && dataVf.lignes) || []).forEach(l => {
         if (ok && ok.indexOf(String(l.id_site)) < 0) return;
@@ -5262,9 +5262,14 @@ OD.define('performances', {
         if (ok && ok.indexOf(String(x.id_site)) < 0) return;
         o.obj_m += Number(x.obj_m || 0); o.obj_a += Number(x.obj_a || 0); o.obj_an += Number(x.obj_an || 0);
       });
+      // v83 : attendu à date = somme des objectifs de chaque mois, au rythme des jours ouvrés du mois.
+      if (vendeur == null) ((dataVf && dataVf.objectifs_mois) || []).forEach(x => {
+        if (ok && ok.indexOf(String(x.id_site)) < 0) return;
+        o.att_m += Number(x.obj || 0) * prorataPer(x.mois + '-01', x.mois + '-01').pr;
+      });
+      o.pr_m = o.obj_m > 0 ? Math.min(1, o.att_m / o.obj_m) : 1;
       return o;
     }
-    function prorataVf() { return prorataPer(F.du, F.au).pr; }
     const pctVf = (a, b) => b ? Math.round(100 * a / b) + ' %' : '<span class="pl-na">—</span>';
     function pillVf(v, o) {
       if (!(o > 0)) return '<span class="pl-na">—</span>';
@@ -5311,7 +5316,6 @@ OD.define('performances', {
     }
     function rendreVoFact() {
       const [a, m] = moisVf();
-      const pr = prorataVf();
       const lp = libPer(F.du, F.au), unMois = moisDe(F.du, F.au).length === 1;
       let h = voletsVf() + '<div class="pl-bar"><span class="pl-lbl">Période</span>' + barreFact(F, 'vf')
         + '<span class="pl-lbl">Véhicules comptés</span><div class="pl-seg">'
@@ -5320,10 +5324,10 @@ OD.define('performances', {
       if (toast) h += '<div class="cg-toast">' + toast + '</div>';
       if (!chargeVf && !dataVf) return h + '<div class="pl-vide">Chargement de la facturation VO…</div>';
       if (erreurVf) return h + '<div class="pl-vide err">La facturation VO n\'a pas pu être chargée : ' + e(erreurVf) + '</div>';
-      const T = totVf(null);
+      const T = totVf(null), pr = T.pr_m;
       const cibleTis = Number(dataVf.cible_tis || 0);
       h += '<div class="pl-tiles">'
-        + tuile('Facturés en ' + lp, T.nb_m.toLocaleString('fr-FR') + (T.obj_m ? ' <small>/ ' + T.obj_m.toLocaleString('fr-FR') + '</small>' : ''), T.obj_m ? Math.round(100 * T.nb_m / T.obj_m) + ' % de l\'objectif' + (pr < 1 ? ' · attendu à date ' + Math.round(T.obj_m * pr).toLocaleString('fr-FR') : '') : 'pas d\'objectif saisi', T.obj_m ? (T.nb_m >= T.obj_m * pr ? 'ok' : 'warn') : '')
+        + tuile('Facturés en ' + lp, T.nb_m.toLocaleString('fr-FR') + (T.obj_m ? ' <small>/ ' + T.obj_m.toLocaleString('fr-FR') + '</small>' : ''), T.obj_m ? Math.round(100 * T.nb_m / T.obj_m) + ' % de l\'objectif' + (pr < 1 ? ' · attendu à date ' + Math.round(T.att_m).toLocaleString('fr-FR') : '') : 'pas d\'objectif saisi', T.obj_m ? (T.nb_m >= T.obj_m * pr ? 'ok' : 'warn') : '')
         + tuile('Reste à facturer', T.obj_m ? Math.max(0, T.obj_m - T.nb_m).toLocaleString('fr-FR') : '—', T.obj_m ? (T.nb_m >= T.obj_m ? 'objectif atteint' : 'pour atteindre l\'objectif ' + (unMois ? 'du mois' : 'de la période')) : '', T.obj_m && T.nb_m >= T.obj_m ? 'ok' : '')
         + tuile('Cumul ' + a, T.nb_a.toLocaleString('fr-FR') + (T.obj_a ? ' <small>/ ' + T.obj_a.toLocaleString('fr-FR') + '</small>' : ''), T.obj_a ? Math.round(100 * T.nb_a / T.obj_a) + ' % de l\'objectif à fin ' + MOIS_L[m - 1] + ' · objectif de l\'année ' + T.obj_an.toLocaleString('fr-FR') : '', T.obj_a ? (T.nb_a >= T.obj_a ? 'ok' : 'warn') : '')
         + tuile('Pénétration financement', T.nb_m ? Math.round(100 * (T.easy_m + T.credit_m) / T.nb_m) + ' %' : '—', 'Easy ' + pctVf(T.easy_m, T.nb_m) + ' · crédit ' + pctVf(T.credit_m, T.nb_m) + ' · année ' + pctVf(T.easy_a + T.credit_a, T.nb_a), '')
@@ -5341,14 +5345,14 @@ OD.define('performances', {
         t += '<tr class="cg-per p' + Math.min(prof, 4) + (n.lv === 'all' ? ' pr-tot' : '') + '"><td class="l"><div class="cg-noeud" style="padding-left:' + (prof * 18) + 'px">'
           + (pli ? '<button type="button" class="cg-chev" data-vf-dep="' + e(n.k) + '" aria-expanded="' + ouv + '" aria-label="' + (ouv ? 'Replier ' : 'Déplier ') + e(n.lab) + '">' + (ouv ? '▾' : '▸') + '</button>' : '<span class="cg-chev vide"></span>')
           + '<span><b>' + e(n.lab) + '</b>' + (n.sub ? ' <small>' + e(n.sub) + '</small>' : '') + '</span></div></td>'
-          + cellules(S, 'm', n.lv === 'vendeur' ? 0 : S.obj_m, pr) + cellules(S, 'a', n.lv === 'vendeur' ? 0 : S.obj_a, 1) + '</tr>';
+          + cellules(S, 'm', n.lv === 'vendeur' ? 0 : S.obj_m, S.pr_m) + cellules(S, 'a', n.lv === 'vendeur' ? 0 : S.obj_a, 1) + '</tr>';
         if (ouv) n.enfants.map(x => ({ x, v: totVf(x.ids, x.vendeur).nb_a })).sort((p, q) => (q.v - p.v) || String(p.x.lab).localeCompare(String(q.x.lab), 'fr')).forEach(z => ligne(z.x, prof + 1));
       };
       ligne(racine, 0);
       const th = '<th class="l">Nb VH / objectif</th><th>% obj.</th><th>% Easy</th><th>% crédit</th><th>Pénétr. fin.</th><th>% TIS</th>';
       h += carte('Par plaque, concession et site', 'Le chevron déplie marques, affaires, sites puis vendeurs (vendeur DBS de la facture ; les objectifs sont fixés par site). Objectifs : Objectifs › VO › Facturation par site.',
         '<div class="pl-tw"><table class="pl-t cg-sites cg-pert cg-vf"><thead><tr><th></th><th colspan="6" class="cg-vf-g">' + (unMois ? 'Mois' : 'Période') + ' — ' + e(lp) + '</th><th colspan="6" class="cg-vf-g">Année — cumul à fin ' + MOIS_L[m - 1] + '</th></tr><tr><th class="l">Périmètre</th>' + th + th + '</tr></thead><tbody>' + t + '</tbody></table></div>');
-      h += '<p class="pl-note pied">Factures VO du DMS (avoirs exclus), datées à la facture ; dernière facture reçue le ' + e(dateFr(dataVf.maj)) + '. Règle de comptage : ' + e((REGLES_VF.find(x => x[0] === F.regle) || REGLES_VF[0])[2]) + ' Easy = LOA ; pénétration financement = Easy + crédit. TIS : VIN présent dans les justificatifs TIS VO du portail Toyota.</p>';
+      h += '<p class="pl-note pied">Factures VO du DMS (avoirs exclus), datées à la facture ; dernière facture reçue le ' + e(dateFr(dataVf.maj)) + '. Une facture = une vente. Attendu à date : objectif de chaque mois au prorata de ses jours ouvrés. Règle de comptage : ' + e((REGLES_VF.find(x => x[0] === F.regle) || REGLES_VF[0])[2]) + ' Easy = LOA ; pénétration financement = Easy + crédit. TIS : VIN présent dans les justificatifs TIS VO du portail Toyota.</p>';
       return h;
     }
     function exportVoFact(btn) {
