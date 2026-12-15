@@ -1,4 +1,10 @@
 // ============================================================================
+//  v61 (15/12/2026) : COULEURS PROPRES À UN SITE. Un site peut avoir sa palette
+//    (app_settings, clé agenda_couleurs, indexée par ID_SITE) : une couleur par
+//    personne, plus une couleur pour les livraisons et les préparations, comme
+//    dans un Google Agenda partagé. Appliquée dans les trois vues, en aplat.
+//    Demande de Lexus Sceaux. Un site sans palette garde exactement les
+//    couleurs d'avant ; sans la clé, ou si sa lecture échoue, rien ne change.
 //  v60 (14/12/2026) : résultat de recherche BIEN PLUS VISIBLE (retour sur un
 //    agenda chargé) : double cadre rouge épais, étiquette « Trouvé », et tous
 //    les autres événements passent en transparence tant que le résultat est
@@ -450,6 +456,57 @@ OD.define('agenda', {
     return uid != null ? [uid] : [-1];
   }
 
+  // --- v61 : palette propre à un site ------------------------------------------
+  // { "<ID_SITE>": { personnes:{"<ID_User>":"#…"}, roles:{"<ID_Role>":"#…"},
+  //                  familles:{livraison:"#…", prepa:"#…"}, autres:["#…"] } }
+  let PALETTES = {}, palettesPromesse = null;
+  const RX_HEX = /^#[0-9a-f]{6}$/i;
+  function chargerPalettes() {
+    if (palettesPromesse) return palettesPromesse;
+    const c = sb(); if (!c) return Promise.resolve();
+    palettesPromesse = (async () => {
+      try {
+        const q = await c.from('app_settings').select('value').eq('key', 'agenda_couleurs').maybeSingle();
+        const v = q && !q.error && q.data && q.data.value;
+        if (v && typeof v === 'object') { PALETTES = v; renderChips(); }
+      } catch (e) {}
+    })();
+    return palettesPromesse;
+  }
+  function palette(idSite) { const p = idSite != null ? PALETTES[String(Number(idSite))] : null; return (p && typeof p === 'object') ? p : null; }
+  function hexOu(c, repli) { return RX_HEX.test(String(c || '')) ? c : repli; }
+  // Couleur d'une nature : celle du site s'il en a une, sinon la charte.
+  function couleurFamille(cle, idSite) {
+    const p = palette(idSite);
+    return hexOu(p && p.familles && p.familles[cle], CFG.colors[cle] || CFG.colors.creneau);
+  }
+  // Couleur d'une personne dans la palette du site (null : le site n'en a pas).
+  function couleurPalettePersonne(p, idUser, idRole, rang) {
+    if (!p) return null;
+    const c = hexOu((p.personnes || {})[String(idUser)], null) || hexOu((p.roles || {})[String(idRole)], null);
+    if (c) return c;
+    const a = (Array.isArray(p.autres) ? p.autres : []).filter(x => RX_HEX.test(String(x)));
+    return a.length ? a[Math.abs(Number(rang) || 0) % a.length] : null;
+  }
+  function personneAffichee() { const a = agendaUserVal(); return Number(a != null ? (Array.isArray(a) ? a[0] : a) : CACHED_UID); }
+  // Couleur complète d'un événement selon la palette de SON site ; null si ce
+  // site n'a pas de palette (l'appelant garde alors la règle habituelle).
+  function couleurSite(e) {
+    const idSite = e.id_site != null ? e.id_site : siteCourant();
+    const p = palette(idSite); if (!p) return null;
+    const f = familleEvt(e);
+    const cf = hexOu(p.familles && p.familles[f], null); if (cf) return cf;
+    const id = e.id_user != null ? Number(e.id_user) : personneAffichee();
+    const m = (membresCache[String(Number(idSite))] || []).find(x => Number(x.id_user) === id);
+    return m ? m.couleur : couleurPalettePersonne(p, id, null, id);
+  }
+  // Texte lisible sur un aplat : bleu foncé sur une teinte claire, sinon blanc.
+  function texteAplat(hex) {
+    const n = parseInt(String(hex).slice(1), 16);
+    const l = [(n >> 16) & 255, (n >> 8) & 255, n & 255].map(v => { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); });
+    return (0.2126 * l[0] + 0.7152 * l[1] + 0.0722 * l[2]) > 0.4 ? '#1F4A85' : '#ffffff';
+  }
+
   // --- couleurs / mapping -----------------------------------------------------
   // La couleur d'un événement découle de sa FAMILLE, exactement comme le chip
   // qui le filtre. Une seule décision, donc aucune divergence possible entre
@@ -503,13 +560,16 @@ OD.define('agenda', {
   const PICTO = { livraison: '🚚', prepa: '🔧', recep: '🔑', bloque: '⛔', absence: '🌴', bilat: '👥', relance: '📞', client: '', creneau: '' };
   function mapEvent(e) {
     if (vueSite()) return mapEventSite(e);
-    const c = strongColor(e);
+    const cs61 = estNeutre(e) ? null : couleurSite(e);   // v61
+    const c = cs61 || strongColor(e);
     const estLivr = familleEvt(e) === 'livraison' && !estNeutre(e);
+    const plein = estLivr || !!cs61;
+    const pic61 = cs61 && PICTO[familleEvt(e)] ? PICTO[familleEvt(e)] + ' ' : '';   // la couleur ne dit plus la nature
     return {
-      id: e.uid, title: (estLivr ? '🚚 ' : '') + composeTitle(e),
+      id: e.uid, title: (estLivr ? '🚚 ' : pic61) + composeTitle(e),
       start: toFc(e.event_start_time), end: toFc(e.event_end_time), allDay: !!e.is_event_all_day,
-      backgroundColor: estLivr ? c : tint(c, estNeutre(e) ? 0.18 : 0.14), borderColor: estLivr ? c : tint(c, estNeutre(e) ? 0.45 : 0.14),
-      textColor: estLivr ? texteSur(c) : (estNeutre(e) ? '#5B6475' : '#1F4A85'),
+      backgroundColor: plein ? c : tint(c, estNeutre(e) ? 0.18 : 0.14), borderColor: plein ? c : tint(c, estNeutre(e) ? 0.45 : 0.14),
+      textColor: cs61 ? texteAplat(c) : estLivr ? texteSur(c) : (estNeutre(e) ? '#5B6475' : '#1F4A85'),
       editable: (!estNeutre(e) && !!e.can_edit && (e.source_type === 'rdv' || e.source_type === 'bilat')) || relanceDeplacable(e),
       durationEditable: e.source_type !== 'rpv' || relanceDeplacable(e),
       extendedProps: Object.assign({ _accent: c }, e),
@@ -520,13 +580,14 @@ OD.define('agenda', {
   function mapEventLivr(e) {
     const f = familleEvt(e), li = livInfo(e);
     const vendeurLivre = f === 'livraison' && li.livre_par === 'vendeur';
-    const c = f === 'livraison' ? couleurLivr(e) : (CFG.colors[f] || CFG.colors.creneau);   // v56 : plus de gris pour le vendeur
+    const idS = e.id_site != null ? e.id_site : siteCourant(), pal = palette(idS);   // v61
+    const c = (f === 'livraison' && !pal) ? couleurLivr(e) : couleurFamille(f, idS);   // v56 : plus de gris pour le vendeur
     const qui = f === 'livraison' ? (li.vendeur ? prenomDe(li.vendeur) : '') : prenomDe(e.extra && e.extra.proprietaire);
     return {
       id: e.uid, title: (PICTO[f] ? PICTO[f] + ' ' : '') + composeTitle(e) + (qui ? ' · ' + qui : ''),
       start: toFc(e.event_start_time), end: toFc(e.event_end_time), allDay: false,
       backgroundColor: c, borderColor: vendeurLivre ? '#1F4A85' : c,   // v56 : aplat
-      textColor: f === 'livraison' ? texteSur(c) : '#ffffff',
+      textColor: pal ? texteAplat(c) : f === 'livraison' ? texteSur(c) : '#ffffff',
       classNames: vendeurLivre ? ['ag-livr-vendeur'] : [],
       editable: !lectureSeule() && (!!e.can_edit && e.source_type === 'rdv'),
       extendedProps: Object.assign({ _accent: c }, e),
@@ -534,7 +595,8 @@ OD.define('agenda', {
   }
   function mapEventSite(e) {
     if (vueLivr()) return mapEventLivr(e);
-    const c = couleurPersonne(e.id_user);
+    const cs61 = couleurSite(e);   // v61
+    const c = cs61 || couleurPersonne(e.id_user);
     const f = familleEvt(e);
     const pic = PICTO[f] ? PICTO[f] + ' ' : '';
     // Une absence de plus de 4 h (congés, repos) passe dans le bandeau « journée » :
@@ -546,7 +608,7 @@ OD.define('agenda', {
       id: e.uid, title: pic + (journee && nomP ? nomP + ' · ' : '') + composeTitle(e),
       start: journee ? String(e.event_start_time || '').slice(0, 10) : toFc(e.event_start_time),
       end: journee ? null : toFc(e.event_end_time), allDay: journee,
-      backgroundColor: c, borderColor: c, textColor: '#ffffff',   // v56 : aplat, une couleur par personne
+      backgroundColor: c, borderColor: c, textColor: cs61 ? texteAplat(c) : '#ffffff',   // v56 : aplat, une couleur par personne
       editable: (!!e.can_edit && (e.source_type === 'rdv' || e.source_type === 'bilat')) || relanceDeplacable(e),
       durationEditable: e.source_type !== 'rpv' || relanceDeplacable(e),
       extendedProps: Object.assign({ _accent: c }, e),
@@ -592,12 +654,13 @@ OD.define('agenda', {
       const lot = paquets[k];
       if (lot.length < SEUIL_GROUPE) { lot.forEach(ev => autres.push(ev)); return; }
       const toutesVo = lot.every(ev => estLivraisonVo(ev.extendedProps || {}));
-      const c = toutesVo ? CFG.colors.livraisonVo : CFG.colors.livraison;
+      const cs61 = couleurSite(lot[0].extendedProps || {});   // v61
+      const c = cs61 || (toutesVo ? CFG.colors.livraisonVo : CFG.colors.livraison);
       const fin = lot.map(ev => String(ev.end || ev.start || '')).sort().pop();
       autres.push({
         id: 'grp-livr-' + k, title: '🚚 ' + lot.length + ' livraisons',
         start: lot[0].start, end: fin || lot[0].end, allDay: false,
-        backgroundColor: c, borderColor: c, textColor: texteSur(c),
+        backgroundColor: c, borderColor: c, textColor: cs61 ? texteAplat(c) : texteSur(c),
         editable: false,
         extendedProps: { _accent: c, _groupe: lot, source_type: 'groupe', title: lot.length + ' livraisons',
                          description: lot.map(ev => '• ' + (ev.title || '')).join('\n') }
@@ -632,6 +695,7 @@ OD.define('agenda', {
     if (!n) return;
     const b = (cell.ownerDocument || document).createElement('div');
     b.className = 'ag-nliv'; b.textContent = '🚚 ' + n + ' livraison' + (n > 1 ? 's' : '');
+    if (palette(siteCourant())) { const c = couleurFamille('livraison', siteCourant()); b.style.background = c; b.style.color = texteAplat(c); }   // v61
     (cell.querySelector('.fc-scrollgrid-sync-inner') || cell).appendChild(b);
   }
   function majCompteursLivr() {
@@ -652,7 +716,7 @@ OD.define('agenda', {
     const titre = lot.length + ' livraisons' + (jour ? ' · ' + jour.toLocaleDateString('fr-FR', { weekday: 'short', day: '2-digit', month: '2-digit' }) + ' ' + quand.slice(11, 16).replace(':', 'h') : '');
     ov.innerHTML = '<div class="agm"><div class="agm-head"><span class="agm-title">' + esc(titre) + '</span><button class="agm-x" id="agm-x">×</button></div>'
       + '<div class="agm-body"><div class="agm-grp-list">'
-      + lot.map((ev, i) => '<button type="button" class="agm-grp-it" data-i="' + i + '"><i style="background:' + couleurLivr(ev.extendedProps || {}) + '"></i><span>' + esc(ev.title || 'Livraison') + '</span><b>›</b></button>').join('')
+      + lot.map((ev, i) => '<button type="button" class="agm-grp-it" data-i="' + i + '"><i style="background:' + (couleurSite(ev.extendedProps || {}) || couleurLivr(ev.extendedProps || {})) + '"></i><span>' + esc(ev.title || 'Livraison') + '</span><b>›</b></button>').join('')
       + '</div></div></div>';
     d.getElementById('agm-x').addEventListener('click', closeCreate);
     ov.querySelectorAll('.agm-grp-it').forEach(b => b.addEventListener('click', () => {
@@ -670,6 +734,7 @@ OD.define('agenda', {
     if (vueSite()) return fetchSite(info, success, failure);
     const client = sb(); if (!client) return failure(new Error('no supabase'));
     try {
+      await Promise.all([chargerPalettes(), getUserId()]);   // v61
       const p_start = info.startStr.slice(0, 19).replace('T', ' ');
       const p_end   = info.endStr.slice(0, 19).replace('T', ' ');
       // Un collaborateur précis est sélectionné -> on montre TOUT son agenda
@@ -1033,11 +1098,15 @@ OD.define('agenda', {
     if (!host) return;
     host.innerHTML = TYPES_EVT.map(ty => {
       const on = typesActifs.indexOf(ty.cle) >= 0;
-      const c = CFG.colors[ty.cle];
+      // v61 : site à palette — « Mon agenda » : la couleur de la personne affichée ;
+      // agenda du site : la couleur y désigne la personne, donc chip neutre.
+      const idS = siteCourant(), pal = palette(idS);
+      const c = !pal || vueLivr() || (pal.familles || {})[ty.cle] ? couleurFamille(ty.cle, idS)
+              : vueSite() ? '#7d93b2' : (couleurSite({ source_type: 'rpv', id_site: idS }) || CFG.colors[ty.cle]);
       return '<button type="button" class="agf-chip' + (on ? ' is-on' : '') + '" data-cle="' + ty.cle + '"' +
-        ' style="' + (on ? 'border-color:' + c + ';background:' + tint(c, 0.12) + ';color:' + c : '') + '">' +
+        ' style="' + (on ? 'border-color:' + c + ';background:' + tint(c, 0.12) + ';color:' + (pal && texteAplat(c) !== '#ffffff' ? '#1F4A85' : c) : '') + '">' +
         '<i style="background:' + c + '"></i>'
-        + (ty.cle === 'livraison' ? '<i style="background:' + CFG.colors.livraisonVo + '"></i>' : '')
+        + (ty.cle === 'livraison' && !pal ? '<i style="background:' + CFG.colors.livraisonVo + '"></i>' : '')
         + esc(ty.label) + '</button>';
     }).join('') +
     // Un raccourci pour revenir à l'état complet : sans lui, l'utilisateur
@@ -1137,11 +1206,18 @@ OD.define('agenda', {
     if (membresEnCours[k]) return membresEnCours[k];
     membresEnCours[k] = (async () => {
       let rows = [];
+      await chargerPalettes();   // v61
       try { const r = await sb().rpc('agenda_site_membres', { p_id_site: Number(idSite) }); rows = (!r.error && Array.isArray(r.data)) ? r.data : []; }
       catch (e) { rows = []; }
       rows = rows.map(x => ({ id_user: Number(x.id_user), nom: x.nom || ('Utilisateur ' + x.id_user), id_role: Number(x.id_role), role_nom: x.role_nom || '', bacs: !!x.bacs }))
                  .sort((a, b) => String(a.nom).localeCompare(String(b.nom), 'fr'));
-      rows.forEach((m, i) => { m.couleur = CFG.personnes[i % CFG.personnes.length]; });
+      const pal = palette(idSite);   // v61
+      let rang = 0;
+      rows.forEach((m, i) => {
+        const connu = pal && ((pal.personnes || {})[String(m.id_user)] || (pal.roles || {})[String(m.id_role)]);
+        m.couleur = couleurPalettePersonne(pal, m.id_user, m.id_role, connu ? 0 : rang) || CFG.personnes[i % CFG.personnes.length];
+        if (pal && !connu) rang++;
+      });
       membresCache[k] = rows; delete membresEnCours[k];
       return rows;
     })();
@@ -1364,6 +1440,7 @@ OD.define('agenda', {
     } catch (e) {}
     collabSig = null;
     renderCollab(true);
+    if (Object.keys(PALETTES).length) renderChips();   // v61
     if (vueSite()) chargerMembresPour(siteAg.id).then(() => { renderSiteBar(); refetch(); });
     else { const sb0 = document.getElementById('agenda-site'); if (sb0) { sb0.style.display = 'none'; sb0.innerHTML = ''; } refetch(); }
   }
@@ -1432,9 +1509,9 @@ OD.define('agenda', {
       h += '<select class="ags-sel" id="ags-site">' + sites.map(x => '<option value="' + x.id_site + '"' + (Number(x.id_site) === Number(siteAg.id) ? ' selected' : '') + '>' + esc(x.nom) + '</option>').join('') + '</select>';
     }
     if (vueLivr()) {
-      h += '<span class="ags-lg"><i class="exp"></i>' + (siteAExpert(siteAg.id) ? 'L’expert produit livre' : 'Livraison') + '</span>'
+      h += '<span class="ags-lg"><i class="exp" style="background:' + couleurFamille('livraison', siteAg.id) + '"></i>' + (siteAExpert(siteAg.id) ? 'L’expert produit livre' : 'Livraison') + '</span>'
         + (siteAExpert(siteAg.id) ? '<span class="ags-lg"><i class="vdr"></i>Le vendeur livre lui-même</span>' : '')
-        + '<span class="ags-lg"><i class="prp"></i>Préparation</span>'
+        + '<span class="ags-lg"><i class="prp" style="background:' + couleurFamille('prepa', siteAg.id) + '"></i>Préparation</span>'
         + (lectureSeule() ? '<span class="ags-lg ro">Lecture seule</span>' : '');
     }
     else if (!ms) h += '<span class="ags-vide">Chargement de l’équipe…</span>';
@@ -1581,7 +1658,7 @@ OD.define('agenda', {
     NATURES_PLANNING.filter(n => !planningSeul || n.cle === planningSeul).forEach(n => {
       const lot = rows.filter(r => familleEvt(r) === n.cle);
       if (n.cle === 'bloque' && !lot.length) return;
-      b += '<h2><i style="background:' + CFG.colors[n.cle] + '"></i>' + esc(n.titre) + ' <em>' + lot.length + '</em></h2>';
+      b += '<h2><i style="background:' + couleurFamille(n.cle, siteCourant()) + '"></i>' + esc(n.titre) + ' <em>' + lot.length + '</em></h2>';
       if (!lot.length) { b += '<div class="vide">Rien de prévu.</div>'; return; }
       if (n.cle === 'livraison') { b += tableLivraisons(lot); return; }
       b += '<table><thead><tr><th>Heure</th><th>' + esc(n.qui) + '</th><th>Client</th><th>VIN</th><th>Vendeur / invités</th><th>Commentaire</th><th>Fait</th></tr></thead><tbody>'
@@ -1628,7 +1705,7 @@ OD.define('agenda', {
     for (let i = 0; i < cols; i++) {
       b += '<div class="col"><h3>' + esc(jours[i].toLocaleDateString('fr-FR', { weekday: 'long', day: '2-digit', month: '2-digit' })) + '</h3>'
         + (parJour[i].length ? parJour[i].map(r => { const l = lignePlanning(r); const f = familleEvt(r);
-            return '<div class="ev" style="border-color:' + CFG.colors[f] + '"><b>' + esc(l.hd) + ' · ' + esc((PICTO[f] || '') + ' ' + (l.client || ((NATURES_PLANNING.find(n => n.cle === f) || {}).court) || (NATURES_PLANNING.find(n => n.cle === f) || {}).titre || '')) + '</b>'
+            return '<div class="ev" style="border-color:' + couleurFamille(f, r.id_site != null ? r.id_site : siteCourant()) + '"><b>' + esc(l.hd) + ' · ' + esc((PICTO[f] || '') + ' ' + (l.client || ((NATURES_PLANNING.find(n => n.cle === f) || {}).court) || (NATURES_PLANNING.find(n => n.cle === f) || {}).titre || '')) + '</b>'
               + '<span><span class="p" style="display:inline-flex"><i style="background:' + l.couleur + '"></i>' + esc(l.qui) + '</span></span>'
               + (l.vin ? '<span class="vin">' + esc(l.vin) + '</span>' : '')
               + (l.invites ? '<span>avec ' + esc(l.invites) + '</span>' : '')
@@ -1638,7 +1715,7 @@ OD.define('agenda', {
           : '<div class="vide" style="padding:6px">—</div>')
         + '</div>';
     }
-    b += '</div><div class="lg">' + NATURES_PLANNING.filter(n => !planningSeul || n.cle === planningSeul).map(n => '<span><i style="display:inline-block;width:9px;height:9px;border-radius:2px;background:' + CFG.colors[n.cle] + '"></i> ' + esc(n.titre) + '</span>').join('') + '</div>';
+    b += '</div><div class="lg">' + NATURES_PLANNING.filter(n => !planningSeul || n.cle === planningSeul).map(n => '<span><i style="display:inline-block;width:9px;height:9px;border-radius:2px;background:' + couleurFamille(n.cle, siteCourant()) + '"></i> ' + esc(n.titre) + '</span>').join('') + '</div>';
     return b;
   }
   function ouvrirImpression(corps) {
@@ -2428,7 +2505,7 @@ OD.define('agenda', {
   }
   function rechItem(r, i) {
     const f = familleEvt(r);
-    const c = f === 'livraison' ? couleurLivr(r) : (CFG.colors[f] || CFG.colors.creneau);
+    const c = (r.id_site != null && couleurSite(r)) || (f === 'livraison' ? couleurLivr(r) : (CFG.colors[f] || CFG.colors.creneau));
     const client = clientName(r);
     const titre = client || r.title || 'Rendez-vous';
     const moi = Number(r.id_user) === Number(CACHED_UID);
@@ -2877,7 +2954,7 @@ OD.define('agenda', {
       let last = JSON.stringify([siteIds(), agendaUserVal()]);
       window.__agendaPoll = setInterval(() => {
         const cur = JSON.stringify([siteIds(), agendaUserVal()]);
-        if (cur !== last) { last = cur; refetch(); }
+        if (cur !== last) { last = cur; if (Object.keys(PALETTES).length) renderChips(); refetch(); }
         renderCollab(false);                 // (re)construit le sélecteur dès que le dashboard est prêt / au changement de site
       }, 600);
     }
