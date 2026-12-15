@@ -1,5 +1,11 @@
 // ============================================================================
 //  PERFORMANCES ÉQUIPE — module One Data (OD.define)  v1
+//  v82 (15/12/2026) : FUSION « Suivi facturation VoP » → « Facturation VO ». Un seul rapport,
+//    deux volets : « Contre l'objectif » (tous les profils) et « Détail et contrôle »
+//    (administrateurs et directeurs de groupe : factures, CA, catégories, clients à classer).
+//    Même comptage et même objectif (facturation par site) dans les deux volets ; un filtre
+//    isole les VD/VK facturés en VN. La période suit d'un volet à l'autre. L'adresse
+//    #reporting-vop ouvre le volet « Détail et contrôle ». SQL : perf_facturation_vo_detail.
 //  v81 (14/12/2026) : Reporting › Suivi facturation VoP — le filtre « Catégorie de facture »
 //    devient à choix multiple (VoP, VoM, Casse, Inter-groupe, Toutes) et s'applique à tout
 //    l'écran : suivi contre objectif, par mois, par périmètre et liste des factures (il ne
@@ -4500,13 +4506,21 @@ OD.define('performances', {
     const G0 = () => ({ ctl: FACT ? null : 'stock_dbs', preset: 'annee', du: null, au: null, etat: 'ouvertes', age: 0,
       univers: '', site: null, siteLabel: '', q: '', code: '', tri: { k: 'age_j', dir: -1 }, page: 200 });
     const G = FACT ? (window.__OD_PERF_FACT__ = window.__OD_PERF_FACT__ || G0()) : (window.__OD_PERF_CG__ = window.__OD_PERF_CG__ || G0());
-    if (!FACT && (G.ctl === 'vn' || G.ctl === 'vo_fact')) G.ctl = 'stock_dbs';
+    if (!FACT && (G.ctl === 'vn' || G.ctl === 'vo_fact' || G.ctl === 'vop')) G.ctl = 'stock_dbs';
     // Facturation s'ouvre sur l'univers du profil : VO pour un profil VO, VN sinon.
     const univProfil = () => { try { const me = (((wwLib.getFrontWindow && wwLib.getFrontWindow()) || window).oropraUser) || {}; return String(me.VN_VO || me.vn_vo || '').toUpperCase(); } catch (x) { return ''; } };
     if (FACT && G.ctl !== 'vn' && G.ctl !== 'vo_fact') G.ctl = univProfil() === 'VO' ? 'vo_fact' : 'vn';
     G.sel = G.sel instanceof Set ? G.sel : new Set();
     let data = null, charge = false, erreur = null, jeton = 0, toast = '';
-    const compteurs = { stock_dbs: null, financement: null, vop: null, primes: null, vn: null };
+    const compteurs = { stock_dbs: null, financement: null, primes: null, vn: null };
+    // v82 : le volet « Détail et contrôle » de Facturation VO suit le droit posé en base.
+    let detailOk = null;
+    if (FACT) sb.rpc('cg_autorise').then(r => {
+      detailOk = !r.error && r.data === true;
+      if (!detailOk && G.ctl === 'vop') { G.ctl = 'vo_fact'; charger(); return; }
+      if (G.ctl === 'vo_fact' || G.ctl === 'vop') rendre();
+    }, () => { detailOk = false; if (G.ctl === 'vop') { G.ctl = 'vo_fact'; charger(); } });
+    if (G.vdvk == null) G.vdvk = true;
     // v81 : catégories de facture à choix multiple (VoP, VoM, Casse, Inter-groupe) ;
     // elles s'appliquent au suivi contre objectif, au mois, au périmètre et aux factures.
     const CATS = ['VoP', 'VoM', 'CASSE', 'GROUPE'];
@@ -4562,18 +4576,19 @@ OD.define('performances', {
       const [d, f] = periode();
       try {
         const r = G.ctl === 'vop'
-          ? await sb.rpc('cg_vop', { p_deb: d, p_fin: f, p_sites: null })
+          ? await sb.rpc('perf_facturation_vo_detail', { p_deb: d, p_fin: f, p_vdvk: G.vdvk !== false })
           : await sb.rpc('cg_lire', { p_controle: G.ctl, p_deb: d, p_fin: f, p_sites: null, p_etat: G.etat });
         if (t !== jeton) return;
         if (r.error) throw r.error;
         data = r.data || {}; charge = true;
-        compteurs[G.ctl] = G.ctl === 'vop' ? (data.synthese || {}).vop : (data.synthese || {}).anomalies;
-        compterPrimes();
-        ['stock_dbs', 'financement', 'vop'].filter(c => c !== G.ctl && compteurs[c] == null).forEach(c => {
-          const q = c === 'vop' ? sb.rpc('cg_vop', { p_deb: d, p_fin: f, p_sites: null })
-                                : sb.rpc('cg_lire', { p_controle: c, p_deb: d, p_fin: f, p_sites: null, p_etat: 'ouvertes' });
-          q.then(x => { if (!x.error && x.data) { compteurs[c] = c === 'vop' ? (x.data.synthese || {}).vop : (x.data.synthese || {}).anomalies; rendre(); } }).catch(() => {});
-        });
+        if (G.ctl !== 'vop') {
+          compteurs[G.ctl] = (data.synthese || {}).anomalies;
+          compterPrimes();
+          ['stock_dbs', 'financement'].filter(c => c !== G.ctl && compteurs[c] == null).forEach(c => {
+            sb.rpc('cg_lire', { p_controle: c, p_deb: d, p_fin: f, p_sites: null, p_etat: 'ouvertes' })
+              .then(x => { if (!x.error && x.data) { compteurs[c] = (x.data.synthese || {}).anomalies; rendre(); } }).catch(() => {});
+          });
+        }
         const ids = new Set((data.lignes || []).map(l => String(l.id)));
         [...G.sel].forEach(k => { if (!ids.has(k)) G.sel.delete(k); });
       } catch (x) { if (t !== jeton) return; erreur = (x && x.message) || String(x); charge = true; }
@@ -4729,12 +4744,12 @@ OD.define('performances', {
         if (r.error) throw r.error;
         toast = '« ' + e(propre(libelle)) + ' » est désormais classé ' + e(LIB_CAT[cat] || cat) + '.';
       } catch (x) { toast = 'Classement impossible : ' + e((x && x.message) || x); }
-      listeClasses = null; compteurs.vop = null;
+      listeClasses = null;
       setTimeout(() => { toast = ''; rendre(); }, 5000);
       charger(true);
     }
-    // ---- v45 : objectifs de commandes VO (somme des objectifs individuels
-    //  de la table OBJECTIF, comme le dashboard), ramenés à la période au
+    // ---- v82 : objectifs de FACTURATION VO par site (les mêmes que le volet
+    //  « Contre l'objectif » ; avant : objectifs de commandes), ramenés à la période au
     //  prorata des jours ouvrés lundi → samedi de chaque mois. Le repère orange
     //  marque le rythme attendu à date quand la période est en cours.
     function jOuvres(a, z) {               // jours lun-sam de a à z inclus (Date)
@@ -4800,7 +4815,7 @@ OD.define('performances', {
         lv: 'site', k: 's:' + x.id_site, lab: propre(x.site) || 'Site non rattaché', sub: sub || '', site: x,
         ids: [x.id_site],
         enfants: vend.filter(v => String(v.id_site) === String(x.id_site) && v.total > 0)
-          .map(v => ({ lv: 'vendeur', k: 'v:' + x.id_site + '|' + v.vendeur, lab: propre(v.vendeur), sub: v.id_user == null ? 'vendeur DBS sans compte One Data' : '', v: v, ids: [x.id_site], enfants: [] }))
+          .map(v => ({ lv: 'vendeur', k: 'v:' + x.id_site + '|' + v.vendeur, lab: propre(v.vendeur), sub: '', v: v, ids: [x.id_site], enfants: [] }))
       });
       const marques = [...R.values()].map(M => {
         const aff = [...M.aff.values()].map(A => A.sites.length === 1
@@ -4834,27 +4849,29 @@ OD.define('performances', {
           + '<td class="l"><div class="cg-noeud" style="padding-left:' + (prof * 18) + 'px">'
           + (pli ? '<button type="button" class="cg-chev" data-cg-dep="' + e(n.k) + '" aria-expanded="' + ouv + '" aria-label="' + (ouv ? 'Replier ' : 'Déplier ') + e(n.lab) + '">' + (ouv ? '▾' : '▸') + '</button>' : '<span class="cg-chev vide"></span>')
           + '<span><b>' + e(n.lab) + '</b>' + (n.sub ? ' <small>' + e(n.sub) + '</small>' : '') + '</span></div></td>'
-          + '<td class="l">' + (st.O.obj > 0 ? barreObj(st.vop, st.O.obj, st.O.pr) : '<b>' + st.vop.toLocaleString('fr-FR') + '</b> <span class="pl-na">· pas d\'objectif</span>') + '</td>'
+          + '<td class="l">' + (st.O.obj > 0 ? barreObj(st.vop, st.O.obj, st.O.pr) : '<b>' + st.vop.toLocaleString('fr-FR') + '</b> <span class="pl-na">' + (n.lv === 'vendeur' ? '' : '· pas d\'objectif') + '</span>') + '</td>'
           + '<td>' + ecartRythme(st.vop, st.O) + '</td><td>' + eur(st.ca) + '</td>'
           + '<td>' + (st.vom || '<span class="pl-na">0</span>') + '</td><td>' + (st.casse || '<span class="pl-na">0</span>') + '</td><td>' + (st.groupe || '<span class="pl-na">0</span>') + '</td>'
           + '<td>' + pctTxt(st.vop, st.total) + '</td></tr>';
         if (ouv) n.enfants.map(x => ({ x, v: statsVop(x).vop })).sort((a, b) => (b.v - a.v) || String(a.x.lab).localeCompare(String(b.x.lab), 'fr')).forEach(z => ligne(z.x, prof + 1));
       };
       ligne(racine, 0);
-      return carte('Par périmètre', 'Le chevron déplie marques, affaires, sites puis vendeurs. Un clic sur un site ou un vendeur filtre les factures ; recliquez pour revenir au groupe. Objectif d\'un vendeur : son objectif individuel de commandes VO, quand son nom DBS correspond à un compte One Data.',
+      return carte('Par périmètre', 'Le chevron déplie marques, affaires, sites puis vendeurs. Un clic sur un site ou un vendeur filtre les factures ; recliquez pour revenir au groupe. Les objectifs sont fixés par site (Objectifs › VO › Facturation par site).',
         '<div class="pl-tw"><table class="pl-t cg-sites cg-pert"><thead><tr><th class="l">Périmètre</th><th class="l">' + e(libSel()) + ' / objectif VO</th><th>Écart au rythme</th><th>CA VoP HT</th><th>VoM</th><th>Casse</th><th>Inter-groupe</th><th>Part VoP</th></tr></thead><tbody>'
         + h + '</tbody></table></div>');
     }
     function rendreVop() {
       const [d, f] = periode();
       ODP.css(doc);
-      let h = '<div class="pl-bar"><span class="pl-lbl">Factures du</span>' + ODP.barre(d, f, 'cg', DPL ? DPL.bouton(d, f, 'data-cg-dp="1"', 'Choisir les dates') : '')
+      let h = voletsVf() + '<div class="pl-bar"><span class="pl-lbl">Factures du</span>' + ODP.barre(d, f, 'cg', DPL ? DPL.bouton(d, f, 'data-cg-dp="1"', 'Choisir les dates') : '')
         + '<span class="pl-lbl">Catégorie de facture</span><div class="pl-seg" title="Choix multiple : cliquez plusieurs catégories">'
         + [['VoP', 'VoP'], ['VoM', 'VoM'], ['CASSE', 'Casse'], ['GROUPE', 'Inter-groupe']].map(x => '<button type="button" class="' + (catSel(x[0]) ? 'on' : '') + '" aria-pressed="' + catSel(x[0]) + '" data-cg-cat="' + x[0] + '">' + (catSel(x[0]) ? '✓ ' : '') + x[1] + '</button>').join('')
         + '<button type="button" class="' + (G.cats.length === CATS.length ? 'on' : '') + '" data-cg-cat="tout">Toutes</button></div>'
+        + '<span class="pl-lbl">VD/VK facturés en VN</span><div class="pl-seg">'
+        + [['1', 'Inclus', 'Même comptage que le volet « Contre l\'objectif »'], ['0', 'Exclus', 'Factures de type VO seulement, comme l\'ancien Suivi facturation VoP']].map(x => '<button type="button" class="' + ((G.vdvk !== false) === (x[0] === '1') ? 'on' : '') + '" data-cg-vdvk="' + x[0] + '" title="' + e(x[2]) + '">' + x[1] + '</button>').join('') + '</div>'
         + '<input type="search" class="cg-q" data-cg-q placeholder="Client, VIN, n° de facture, vendeur…" value="' + e(G.q) + '">'
         + '<span class="cg-outils"><button type="button" class="cg-btn" data-cg-xls>⇩ Excel</button></span></div>';
-      h += '<div class="pp-regles cg-regle"><b>La règle :</b> la catégorie suit le <b>type de client du DMS</b>, comme les tableaux du contrôle de gestion. <b>Inter-groupe</b> : compte DBS « technique », client de type Rétrocession ou CG, ou société du groupe. <b>VoM</b> : Marchand VO, MRA, Garage / carrosserie. <b>Casse</b> : Casse. Tout autre type est une <b>VoP</b>. Un reclassement saisi ici (colonne Catégorie) l\'emporte sur le DMS ; sans fiche client dans le DMS, la liste de classement s\'applique. Les factures annulées par un avoir sont exclues.</div>';
+      h += '<div class="pp-regles cg-regle"><b>La règle :</b> la catégorie suit le <b>type de client du DMS</b>, comme les tableaux du contrôle de gestion. <b>Inter-groupe</b> : compte DBS « technique », client de type Rétrocession ou CG, ou société du groupe. <b>VoM</b> : Marchand VO, MRA, Garage / carrosserie. <b>Casse</b> : Casse. Tout autre type est une <b>VoP</b>. Un reclassement saisi ici (colonne Catégorie) l\'emporte sur le DMS ; sans fiche client dans le DMS, la liste de classement s\'applique. Les factures annulées par un avoir sont exclues. <b>VD/VK facturés en VN</b> : véhicules typés VD dans le DMS, et VK chez Lexus ; ce sont des VO, comptés par défaut.</div>';
       if (toast) h += '<div class="cg-toast">' + toast + '</div>';
       if (!charge) return h + '<div class="pl-vide">Chargement des factures…</div>';
       if (erreur) return h + '<div class="pl-vide err">Le suivi n\'a pas pu être chargé : ' + e(erreur) + '</div>';
@@ -4867,18 +4884,22 @@ OD.define('performances', {
         + tuile('Casse', S.casse || 0, part(S.casse || 0), '')
         + tuile('Inter-groupe', S.groupe || 0, part(S.groupe || 0), '')
         + '</div>';
+      // Un véhicule facturé deux fois (revente) compte une fois dans le volet « Contre l'objectif ».
+      const kR = G.cats.length === CATS.length ? 'tout' : G.cats.join() === 'VoP' ? 'vop' : G.cats.join() === 'VoP,VoM' ? 'vop_vom' : null;
+      const nVeh = kR && data.vehicules ? Number(data.vehicules[kR]) : null;
+      if (nVeh != null && nVeh !== nbSel(S)) h += '<p class="pl-note">' + e(libSel()) + ' : ' + nbSel(S).toLocaleString('fr-FR') + ' factures pour ' + nVeh.toLocaleString('fr-FR') + ' véhicules distincts (le volet « Contre l\'objectif » compte les véhicules).</p>';
       const OG = objectifVop(G.site);
       const vG = G.site == null ? nbSel(S) : nbSel((data.sites || []).find(x => String(x.id_site) === String(G.site)));
       if (OG.obj > 0) {
         const tx = Math.round(100 * vG / OG.obj);
         const proj = OG.pr < 1 && OG.pr > 0 ? Math.round(vG / OG.pr) : null;
-        h += '<section class="pl-card large cg-hero"><div class="cg-hero-t"><div><span class="pl-tile-t">' + e(libSel()) + ' facturés contre objectif de commandes VO' + (G.site != null ? ' · ' + e(G.siteLabel) : ' · groupe') + '</span>'
+        h += '<section class="pl-card large cg-hero"><div class="cg-hero-t"><div><span class="pl-tile-t">' + e(libSel()) + ' facturés contre objectif de facturation VO' + (G.site != null ? ' · ' + e(G.siteLabel) : ' · groupe') + '</span>'
           + '<div class="cg-hero-n"><b>' + vG.toLocaleString('fr-FR') + '</b><span>/ ' + OG.obj.toLocaleString('fr-FR') + '</span><em class="pl-pill ' + (tx >= 100 ? 'ok' : OG.pr < 1 && vG >= OG.attendu ? 'ok' : 'warn') + '">' + tx + ' % de l\'objectif</em></div></div>'
           + '<div class="cg-hero-leg">' + (OG.pr < 1
               ? '<span>Attendu à date : <b>' + OG.attendu.toLocaleString('fr-FR') + '</b></span><span>Écart au rythme : ' + ecartRythme(vG, OG) + '</span>' + (proj != null ? '<span>Au rythme actuel : <b>' + proj.toLocaleString('fr-FR') + '</b> en fin de période</span>' : '')
               : '<span>Écart à l\'objectif : ' + ecartRythme(vG, OG) + '</span>') + '</div></div>'
           + barreObj(vG, OG.obj, OG.pr, true)
-          + '<p class="pl-note">Objectif = somme des objectifs individuels de commandes VO saisis dans la page Objectifs, ramenée à la période au prorata des jours ouvrés (lundi-samedi)' + (OG.pr < 1 ? ' ; le repère orange marque le rythme attendu à date' : '') + '.</p></section>';
+          + '<p class="pl-note">Objectif = objectifs de facturation VO des sites (Objectifs › VO › Facturation par site), ramenés à la période au prorata des jours ouvrés (lundi-samedi)' + (OG.pr < 1 ? ' ; le repère orange marque le rythme attendu à date' : '') + '.</p></section>';
       }
 
       // Par mois
@@ -4890,7 +4911,7 @@ OD.define('performances', {
         const auj = new Date();
         const prMois = mm => { const [y, m] = mm.split('-').map(Number); const m0 = new Date(y, m - 1, 1, 12), m1 = new Date(y, m, 0, 12);
           if (auj < m0 || auj > m1) return 1; return Math.min(1, jOuvres(m0, auj) / (jOuvres(m0, m1) || 1)); };
-        h += carte('Par mois', e(libSel()) + ' du mois contre l\'objectif de commandes VO du mois' + (G.site != null ? ' · ' + e(G.siteLabel) : '') + '. Pas d\'objectif saisi pour août : les objectifs de juillet couvrent l\'été.',
+        h += carte('Par mois', e(libSel()) + ' du mois contre l\'objectif de facturation VO du mois' + (G.site != null ? ' · ' + e(G.siteLabel) : '') + '.',
           '<div class="pl-tw"><table class="pl-t"><thead><tr><th>Mois</th><th class="l">' + e(libSel()) + ' / objectif VO</th><th>Taux</th><th>CA VoP HT</th><th>VoM</th><th>Casse</th><th>Inter-groupe</th></tr></thead><tbody>'
           + mois.map(m => {
               const vm = G.site == null ? nbSel(m) : (data.lignes || []).filter(l => catSel(l.cat) && String(l.id_site) === String(G.site) && String(l.df || '').slice(0, 7) === m.mois).length;
@@ -4947,7 +4968,7 @@ OD.define('performances', {
           + '</tbody></table></div>' : '<p class="pl-note">Chargement…</p>';
       }
       h += carte('Liste de classement des clients', 'Marchands, casses et sociétés du groupe exclus des VoP. Rapprochement sur le nom, sans tenir compte de la civilité ni de la forme juridique (« Sté », « SAS », « GGE »…).', lc);
-      h += '<p class="pl-note pied">Source : factures de vente VO du DMS DBS (dernière facture reçue le ' + e(dateFr(data.maj)) + '), y compris celles saisies par le service VN. Client facturé = propriétaire de la facture ; en LOA, c\'est l\'organisme de financement et l\'utilisateur est indiqué en dessous. CA HT = chiffre d\'affaires véhicule de la facture.</p>';
+      h += '<p class="pl-note pied">Source : factures de vente VO du DMS DBS (dernière facture reçue le ' + e(dateFr(data.maj)) + '), préparées une fois par heure. Client facturé = propriétaire de la facture ; en LOA, c\'est l\'organisme de financement et l\'utilisateur est indiqué en dessous. CA HT = chiffre d\'affaires véhicule de la facture.</p>';
       return h;
     }
 
@@ -5273,14 +5294,26 @@ OD.define('performances', {
       });
       return { lv: 'all', k: 'all', lab: 'Tout le groupe', sub: ids.length + ' sites', ids: null, enfants: marques };
     }
-    const REGLES_VF = [['vop', 'Particuliers et pros', 'Clients particuliers et professionnels (VoP), comme le suivi facturation VoP du contrôle de gestion.'],
+    const REGLES_VF = [['vop', 'Particuliers et pros', 'Clients particuliers et professionnels (VoP).'],
       ['vop_vom', '+ marchands', 'VoP et ventes aux marchands (VoM).'],
       ['tout', 'Toutes les factures', 'Toutes les factures VO, inter-groupe et casse comprises.']];
+    // v82 : les deux volets du rapport ; la période et les catégories suivent de l'un à l'autre.
+    function voletsVf() {
+      if (!FACT || detailOk !== true) return '';
+      return '<div class="pl-bar"><div class="pl-seg" role="tablist" aria-label="Volets du rapport">'
+        + [['vo_fact', 'Contre l\'objectif'], ['vop', 'Détail et contrôle']].map(x => '<button type="button" role="tab" aria-selected="' + (G.ctl === x[0]) + '" class="' + (G.ctl === x[0] ? 'on' : '') + '" data-vf-volet="' + x[0] + '">' + x[1] + '</button>').join('') + '</div></div>';
+    }
+    const CATS_REGLE = { vop: ['VoP'], vop_vom: ['VoP', 'VoM'], tout: CATS };
+    function versDetail() { G.du = F.du.slice(0, 8) + '01'; G.au = F.au; G.cats = (CATS_REGLE[F.regle] || ['VoP']).slice(); G.page = 200; }
+    function versObjectif() {
+      const [d, f] = periode(); F.du = d; F.au = f;
+      const k = Object.keys(CATS_REGLE).find(x => CATS_REGLE[x].join() === G.cats.join()); if (k) F.regle = k;
+    }
     function rendreVoFact() {
       const [a, m] = moisVf();
       const pr = prorataVf();
       const lp = libPer(F.du, F.au), unMois = moisDe(F.du, F.au).length === 1;
-      let h = '<div class="pl-bar"><span class="pl-lbl">Période</span>' + barreFact(F, 'vf')
+      let h = voletsVf() + '<div class="pl-bar"><span class="pl-lbl">Période</span>' + barreFact(F, 'vf')
         + '<span class="pl-lbl">Véhicules comptés</span><div class="pl-seg">'
         + REGLES_VF.map(x => '<button type="button" class="' + (F.regle === x[0] ? 'on' : '') + '" data-vf-regle="' + x[0] + '" title="' + e(x[2]) + '">' + x[1] + '</button>').join('') + '</div>'
         + '<span class="cg-outils"><button type="button" class="cg-btn" data-vf-xls title="Le tableau ci-dessous, au format du suivi de facturation VO">⇩ Excel · facturation</button><button type="button" class="cg-btn" data-vf-cmd title="Commandes BACS VO de la période, avec livraison souhaitée">⇩ Excel · commandes VO ' + (unMois ? 'du mois' : 'de la période') + '</button></span></div>';
@@ -5337,6 +5370,12 @@ OD.define('performances', {
       envoyerXls(btn, rows, 'facturation_VO_' + (Lm.length === 1 ? a + '-' + String(m).padStart(2, '0') : F.du.slice(0, 7) + '_' + F.au.slice(0, 7)) + '.xlsx', 'Facturation VO');
     }
     function lierVoFact(on) {
+      on('[data-vf-volet]', 'click', ev => {
+        const v = ev.currentTarget.getAttribute('data-vf-volet'); if (v === G.ctl) return;
+        if (v === 'vop') versDetail(); else versObjectif();
+        G.ctl = v; chargeVf = false; charger();
+      });
+      on('[data-cg-vdvk]', 'click', ev => { const v = ev.currentTarget.getAttribute('data-cg-vdvk') === '1'; if (v !== (G.vdvk !== false)) { G.vdvk = v; G.page = 200; charger(); } });
       ODP.lier(host, 'vf', () => [F.du, F.au], (a, z) => { F.du = a; F.au = z; chargeVf = false; charger(); });
       { const bdp = host.querySelector('[data-vf-dp]'); if (bdp && DPL) bdp.addEventListener('click', () => DPL.ouvrir(bdp, F.du, (a, z) => { F.du = a; F.au = z; chargeVf = false; charger(); })); }
       on('[data-vf-regle]', 'click', ev => { F.regle = ev.currentTarget.getAttribute('data-vf-regle'); chargeVf = false; charger(); });
@@ -6005,25 +6044,23 @@ OD.define('performances', {
     function rendre() {
       if (!host.isConnected) return;
       injecterCssControle();
-      const nS = compteurs.stock_dbs, nF = compteurs.financement, nV = compteurs.vop;
+      const nS = compteurs.stock_dbs, nF = compteurs.financement;
       if (FACT) {
         let hf = '<div class="cg-ctl cg-ctl2" role="tablist">'
-          + '<button type="button" class="' + (G.ctl === 'vo_fact' ? 'on' : '') + '" data-cg-ctl="vo_fact"><b>VO · facturation</b><span>' + (compteurs.vo_fact == null ? 'véhicules facturés contre l\'objectif' : compteurs.vo_fact) + '</span></button>'
+          + '<button type="button" class="' + (G.ctl === 'vo_fact' || G.ctl === 'vop' ? 'on' : '') + '" data-cg-ctl="vo_fact"><b>VO · facturation</b><span>' + (compteurs.vo_fact == null ? 'véhicules facturés contre l\'objectif' : compteurs.vo_fact) + '</span></button>'
           + (primesOk ? '<button type="button" class="' + (G.ctl === 'labels' ? 'on' : '') + '" data-cg-ctl="labels"><b>Suivi labels VO</b><span>' + (compteurs.labels == null ? 'primes VO Toyota : labels et TIS' : compteurs.labels) + '</span></button>' : '')
           + '<button type="button" class="' + (G.ctl === 'vn' ? 'on' : '') + '" data-cg-ctl="vn"><b>VN · commandes et livraisons</b><span>' + (compteurs.vn == null ? 'reste à faire et carnet' : compteurs.vn) + '</span></button></div>';
         if (G.ctl === 'labels') P.cat = 'VO';
-        host.innerHTML = hf.replace('cg-ctl2', primesOk ? 'cg-ctl3' : 'cg-ctl2') + (G.ctl === 'vn' ? rendreVn() : G.ctl === 'labels' ? rendrePrimes() : rendreVoFact()); lier(); return;
+        host.innerHTML = hf.replace('cg-ctl2', primesOk ? 'cg-ctl3' : 'cg-ctl2') + (G.ctl === 'vn' ? rendreVn() : G.ctl === 'labels' ? rendrePrimes() : G.ctl === 'vop' ? rendreVop() : rendreVoFact()); lier(); return;
       }
       let h = '<div class="cg-ctl" role="tablist">'
         + '<button type="button" class="' + (G.ctl === 'stock_dbs' ? 'on' : '') + '" data-cg-ctl="stock_dbs"><b>Commandes non saisies dans DBS</b><span>' + (nS == null ? '…' : nS) + '</span></button>'
         + '<button type="button" class="' + (G.ctl === 'financement' ? 'on' : '') + '" data-cg-ctl="financement"><b>Qualité des financements DBS</b><span>' + (nF == null ? '…' : nF) + '</span></button>'
-        + '<button type="button" class="' + (G.ctl === 'vop' ? 'on' : '') + '" data-cg-ctl="vop"><b>Suivi facturation VoP</b><span>' + (nV == null ? '…' : nV) + '</span></button>'
         + (primesOk === true ? '<button type="button" class="' + (G.ctl === 'primes' ? 'on' : '') + '" data-cg-ctl="primes"><b>Primes constructeur</b><span>' + (compteurs.primes == null ? '…' : compteurs.primes) + '</span></button>' : '') + '</div>';
       // v59 : dans le Reporting, seul « Contrôles BACS et DMS » garde ses deux onglets.
       if (G.rep === 'controles') h = '<div class="cg-ctl rp-garde" role="tablist">'
         + '<button type="button" class="' + (G.ctl === 'stock_dbs' ? 'on' : '') + '" data-cg-ctl="stock_dbs"><b>Commandes non saisies dans DBS</b><span>' + (nS == null ? '…' : nS) + '</span></button>'
         + '<button type="button" class="' + (G.ctl === 'financement' ? 'on' : '') + '" data-cg-ctl="financement"><b>Qualité des financements DBS</b><span>' + (nF == null ? '…' : nF) + '</span></button></div>';
-      if (G.ctl === 'vop') { host.innerHTML = h + rendreVop(); lier(); return; }
       if (G.ctl === 'primes') { host.innerHTML = h + rendrePrimes(); lier(); return; }
       const [d, f] = periode();
       ODP.css(doc);
@@ -6095,7 +6132,7 @@ OD.define('performances', {
     function lier() {
       const on = (sel, ev, fn) => host.querySelectorAll(sel).forEach(x => x.addEventListener(ev, fn));
       on('[data-cg-ctl]', 'click', ev => { const v = ev.currentTarget.getAttribute('data-cg-ctl'); if (v !== G.ctl) { G.ctl = v; G.sel.clear(); G.code = ''; G.tri = { k: 'age_j', dir: -1 }; G.page = 200; charger(); } });
-      ODP.lier(host, 'cg', periode, (a, z) => { G.du = a; G.au = z; compteurs.stock_dbs = compteurs.financement = compteurs.vop = null; charger(); });
+      ODP.lier(host, 'cg', periode, (a, z) => { G.du = a; G.au = z; compteurs.stock_dbs = compteurs.financement = null; charger(); });
       const bdp = host.querySelector('[data-cg-dp]');
       if (bdp && DPL) bdp.addEventListener('click', () => { const [d0] = periode(); DPL.ouvrir(bdp, d0, (a, z) => { G.du = a; G.au = z; compteurs.stock_dbs = compteurs.financement = null; charger(); }); });
       on('[data-cg-etat]', 'click', ev => { G.etat = ev.currentTarget.getAttribute('data-cg-etat'); G.sel.clear(); charger(); });
@@ -6187,7 +6224,7 @@ OD.define('performances', {
         'Réseau': propre(l.reseau || ''), 'Affaire': propre(l.affaire || ''), 'Site': propre(l.site || ''),
         'Département': l.dep || '', 'Vendeur': propre(l.vendeur || ''),
         'Client facturé': l.client || '', 'Utilisateur': l.utilisateur || '', 'Type de compte DBS': l.type_compte || '',
-        'Catégorie': LIB_CAT[l.cat] || l.cat, 'Financement': l.fin || '',
+        'Catégorie': LIB_CAT[l.cat] || l.cat, 'VD/VK facturé en VN': l.vdvk ? 'oui' : '', 'Financement': l.fin || '',
         'Véhicule': l.desig || '', 'VIN': l.vin || '',
         'CA véhicule HT': l.ca_veh != null ? Number(l.ca_veh) : null, 'Montant HT facture': l.mht != null ? Number(l.mht) : null
       }));
@@ -6552,7 +6589,7 @@ td.pr-clic:hover{background:#eef4fc;box-shadow:inset 0 -2px 0 #2a5ea9}
     // Rapport → écran existant (hôte) et rubrique.
     const ECRANS = {
       vn: { h: 'fact', ctl: 'vn' }, vo_fact: { h: 'fact', ctl: 'vo_fact' }, labels: { h: 'fact', ctl: 'labels' },
-      vop: { h: 'cg', ctl: 'vop' }, primes: { h: 'cg', ctl: 'primes' }, controles: { h: 'cg', ctl: 'stock_dbs' },
+      primes: { h: 'cg', ctl: 'primes' }, controles: { h: 'cg', ctl: 'stock_dbs' },
       process: { h: 'process' }, stock_cstr: { h: 'stock' }, vo_photos: { h: 'photos' }
     };
     const SEL_XLS = '[data-ph-xls],[data-st-xls],[data-cg-xls],[data-vn-xls],[data-vf-xls],[data-vf-cmd],[data-pr-xls],[data-pr-xlsper],[data-pr-xlsdet],[data-pp-xls]';
@@ -6599,7 +6636,8 @@ td.pr-clic:hover{background:#eef4fc;box-shadow:inset 0 -2px 0 #2a5ea9}
         const r = await sb.rpc('reporting_catalogue');
         if (t !== catJeton) return;
         if (r.error) throw r.error;
-        catalogue = Array.isArray(r.data) ? r.data : []; catErreur = null;
+        catalogue = (Array.isArray(r.data) ? r.data : []).filter(x => x.cle !== 'vop');  // v82 : fusionné dans vo_fact
+        catErreur = null;
       } catch (x) { if (t !== catJeton) return; catalogue = catalogue || []; catErreur = (x && x.message) || String(x); }
       // Un rapport demandé par l'adresse mais hors du profil : retour au catalogue.
       if (R.cle && !catErreur && !rapport(R.cle)) { fermerRapport(); return; }
@@ -6696,6 +6734,8 @@ td.pr-clic:hover{background:#eef4fc;box-shadow:inset 0 -2px 0 #2a5ea9}
     }
 
     function ouvrirRapport(cle) {
+      // v82 : « Suivi facturation VoP » est le volet « Détail et contrôle » de Facturation VO.
+      const detail = cle === 'vop'; if (detail) cle = 'vo_fact';
       const ec = ECRANS[cle];
       if (!ec) { fermerRapport(); return; }
       R.cle = cle; hashRep(cle);
@@ -6709,7 +6749,7 @@ td.pr-clic:hover{background:#eef4fc;box-shadow:inset 0 -2px 0 #2a5ea9}
       rendreEntete();
       if (ec.h === 'fact' || ec.h === 'cg') {
         const G = ec.h === 'fact' ? window.__OD_PERF_FACT__ : window.__OD_PERF_CG__;
-        if (G) { G.rep = cle; if (cle !== 'controles' || (G.ctl !== 'stock_dbs' && G.ctl !== 'financement')) G.ctl = ec.ctl; if (G.sel && G.sel.clear) G.sel.clear(); G.code = ''; G.page = 200; }
+        if (G) { G.rep = cle; if (cle !== 'controles' || (G.ctl !== 'stock_dbs' && G.ctl !== 'financement')) G.ctl = detail ? 'vop' : ec.ctl; if (G.sel && G.sel.clear) G.sel.clear(); G.code = ''; G.page = 200; }
         if (ec.h === 'fact') { factCharge = true; ctlFact.charger(); } else { controleCharge = true; ctlControle.charger(); }
       } else if (ec.h === 'stock') { if (!stockCharge) { stockCharge = true; ctlStock.charger(); } else ctlStock.rendre(); }
       else if (ec.h === 'photos') { if (!photosCharge) { photosCharge = true; ctlPhotos.charger(); } else ctlPhotos.rendre(); }
@@ -6915,7 +6955,7 @@ td.pr-clic:hover{background:#eef4fc;box-shadow:inset 0 -2px 0 #2a5ea9}
         // Adresse #reporting-xxx d'un non-administrateur : l'onglet d'avant correspondant.
         if (v === 'reporting') {
           const c = R.cle;
-          v = (c === 'process') ? 'process' : (c === 'vop' || c === 'primes' || c === 'controles') ? 'controle' : (c ? 'facturation' : 'ventes');
+          v = (c === 'process') ? 'process' : (c === 'primes' || c === 'controles') ? 'controle' : (c ? 'facturation' : 'ventes');
           R.cle = null;
         }
         if (v === 'facturation' && !factAutorise()) v = 'ventes';
