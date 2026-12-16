@@ -1,4 +1,13 @@
 // ============================================================================
+//  v62 (16/12/2026) : retours sur la v61.
+//    · Site à palette : les filtres par type reprennent une couleur chacun, et
+//      chaque rendez-vous porte une pastille de cette couleur devant son titre
+//      (le fond reste celui de la personne, ou livraison / préparation).
+//    · Agenda du site : le bandeau « Journée » (repos, congés) manquait quand
+//      la page s'ouvrait directement sur cette vue (allDaySlot écrit deux fois).
+//    · Une préparation, une réception / restitution, un créneau bloqué ou une
+//      absence n'est plus jamais marqué « à conclure » : ce n'est pas un
+//      rendez-vous commercial.
 //  v61 (15/12/2026) : COULEURS PROPRES À UN SITE. Un site peut avoir sa palette
 //    (app_settings, clé agenda_couleurs, indexée par ID_SITE) : une couleur par
 //    personne, plus une couleur pour les livraisons et les préparations, comme
@@ -479,6 +488,11 @@ OD.define('agenda', {
   function couleurFamille(cle, idSite) {
     const p = palette(idSite);
     return hexOu(p && p.familles && p.familles[cle], CFG.colors[cle] || CFG.colors.creneau);
+  }
+  // v62 : couleur de la NATURE (filtre + pastille) sur un site à palette.
+  function couleurNatureSite(cle, idSite) {
+    const p = palette(idSite);
+    return hexOu(p && p.familles && p.familles[cle], null) || hexOu(p && p.natures && p.natures[cle], CFG.colors[cle] || CFG.colors.creneau);
   }
   // Couleur d'une personne dans la palette du site (null : le site n'en a pas).
   function couleurPalettePersonne(p, idUser, idRole, rang) {
@@ -1090,6 +1104,7 @@ OD.define('agenda', {
     const f = crFamille(p.id_rdv_type != null ? p.id_rdv_type
                         : (p.extra && p.extra.ID_Rdv_Type));
     if (f === 'livraison') return false;
+    if (['prepa', 'recep', 'bloque', 'absence'].indexOf(familleEvt(p)) >= 0) return false;   // v62
     return isPastSlot(p.event_start_time || '');
   }
 
@@ -1098,13 +1113,11 @@ OD.define('agenda', {
     if (!host) return;
     host.innerHTML = TYPES_EVT.map(ty => {
       const on = typesActifs.indexOf(ty.cle) >= 0;
-      // v61 : site à palette — « Mon agenda » : la couleur de la personne affichée ;
-      // agenda du site : la couleur y désigne la personne, donc chip neutre.
+      // v62 : une couleur par nature, reprise par la pastille des rendez-vous.
       const idS = siteCourant(), pal = palette(idS);
-      const c = !pal || vueLivr() || (pal.familles || {})[ty.cle] ? couleurFamille(ty.cle, idS)
-              : vueSite() ? '#7d93b2' : (couleurSite({ source_type: 'rpv', id_site: idS }) || CFG.colors[ty.cle]);
+      const c = !pal ? CFG.colors[ty.cle] : (vueLivr() ? couleurFamille(ty.cle, idS) : couleurNatureSite(ty.cle, idS));
       return '<button type="button" class="agf-chip' + (on ? ' is-on' : '') + '" data-cle="' + ty.cle + '"' +
-        ' style="' + (on ? 'border-color:' + c + ';background:' + tint(c, 0.12) + ';color:' + (pal && texteAplat(c) !== '#ffffff' ? '#1F4A85' : c) : '') + '">' +
+        ' style="' + (on ? 'border-color:' + c + ';background:' + tint(c, 0.12) + ';color:' + (pal ? '#1F4A85' : c) : '') + '">' +
         '<i style="background:' + c + '"></i>'
         + (ty.cle === 'livraison' && !pal ? '<i style="background:' + CFG.colors.livraisonVo + '"></i>' : '')
         + esc(ty.label) + '</button>';
@@ -1959,6 +1972,7 @@ OD.define('agenda', {
 #agenda-root .fc .ag-det{font-size:10.5px;font-weight:500;opacity:.85;line-height:1.25;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #agenda-root .fc .ag-det.ag-com{font-style:italic;font-weight:400}
 #agenda-root .fc .fc-timegrid-event-short .ag-det{display:none}
+#agenda-root .fc .ag-nat{display:inline-block;width:8px;height:8px;border-radius:50%;border:1.5px solid #fff;margin-right:5px;vertical-align:0;box-sizing:content-box}
 #agenda-root .fc .ag-aconclure-mk{display:inline-block;margin-right:4px;
   width:13px;height:13px;border-radius:50%;background:#d2941f;color:#fff;
   font:800 10px/13px system-ui,sans-serif;text-align:center;vertical-align:-1px;
@@ -2765,7 +2779,7 @@ OD.define('agenda', {
       // v34 : agenda du site — les événements simultanés se rangent côte à côte.
       slotEventOverlap: !vueSite(),
       allDaySlot: vueSite(), allDayText: 'Journée',
-      nowIndicator: true, allDaySlot: false, slotMinTime: '07:00:00', slotMaxTime: '20:00:00',
+      nowIndicator: true, slotMinTime: '07:00:00', slotMaxTime: '20:00:00',
       slotDuration: '00:30:00', slotLabelInterval: '01:00', expandRows: true,
       hiddenDays: showSunday ? [] : [0],                // 0 = dimanche
       // dayCount (et non duration) : toujours 3 colonnes visibles, le dimanche
@@ -2806,6 +2820,17 @@ OD.define('agenda', {
         const c = info.event.extendedProps._accent; if (c) { info.el.style.borderLeft = '3px solid ' + c; }
         // v58 : repère pour la recherche, et clignotement du résultat choisi.
         try { info.el.setAttribute('data-ag-uid', String(info.event.id || '')); if (estTrouve(info.event)) premierPlan(info.el); if (estCible(info.event)) { const el0 = info.el; setTimeout(() => flasher(el0), 80); } } catch (e) {}
+        // v62 : pastille de nature (site à palette) : même couleur que le filtre.
+        try {
+          const xn = info.event.extendedProps || {}, idN = xn.id_site != null ? xn.id_site : siteCourant();
+          const pn = palette(idN), fn = familleEvt(xn);
+          const tn = info.el.querySelector('.fc-event-title') || info.el.querySelector('.fc-list-event-title');
+          if (pn && tn && !vueLivr() && !xn._groupe && !xn._provisoire && !estNeutre(xn) && !(pn.familles || {})[fn] && !tn.querySelector('.ag-nat')) {
+            const pt = document.createElement('i'); pt.className = 'ag-nat'; pt.style.background = couleurNatureSite(fn, idN);
+            pt.title = (TYPES_EVT.find(x => x.cle === fn) || {}).label || '';
+            tn.insertBefore(pt, tn.firstChild);
+          }
+        } catch (e) {}
         // v41 : sous le titre, le type de RDV (s'il n'est pas déjà le titre), le
         // véhicule et son immatriculation, puis le commentaire.
         try {
