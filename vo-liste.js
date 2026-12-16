@@ -1,4 +1,7 @@
 // ============================================================================
+//  v48 (16/12/2026) : FICHE VO — le prix d'achat (chefs des ventes et hiérarchie)
+//    est affiché en TTC, onglets « Fiche VO » et « Historique véhicule » : HT + 20 %
+//    quand la TVA est récupérable, montant inchangé pour un VO sur marge.
 //  v47 (04/12/2026) : FICHE VO SUR MOBILE — les onglets étaient inaccessibles
 //    (leur style de défilement n'était chargé qu'avec les onglets Activité et
 //    Documents, et l'en-tête occupait tout l'écran). Sur téléphone : la fiche
@@ -1953,6 +1956,17 @@ OD.define('vo-liste', {
   }
   function vfChip(lbl, val) { return '<div class="vf-chip"><div class="vf-chip-lbl">' + lbl + '</div><div class="vf-chip-val">' + val + '</div></div>'; }
   function vfTab(id, lbl, cur) { return '<button type="button" class="vf-tab' + (cur === id ? ' on' : '') + '" data-tab="' + id + '">' + lbl + '</button>'; }
+  // Prix d'achat TTC de la fiche VO. La base rend le HT quand la TVA est récupérable
+  // (on ajoute 20 %) ; sur marge, le prix payé est déjà le prix TTC. Régime inconnu :
+  // montant laissé tel quel, sans mention TTC.
+  function vfPaTtc(row) {
+    var v = row ? row.PA_HT_TTC : null, n = (v == null || v === '') ? NaN : Number(v);
+    if (isNaN(n)) return null;
+    var code = String(row.CODETVA == null ? '' : row.CODETVA), tva = String(row.TVA || '');
+    if (code === '1' || /^r[ée]cup/i.test(tva)) return { montant: Math.round(n * 120) / 100, lbl: 'Prix d\'achat TTC' };
+    if (code === '0' || /marge/i.test(tva)) return { montant: n, lbl: 'Prix d\'achat TTC' };
+    return { montant: n, lbl: 'Prix d\'achat' };
+  }
   function vfRow(lbl, val) { return '<div class="vf-row"><span class="vf-row-lbl">' + lbl + '</span><span class="vf-row-val">' + val + '</span></div>'; }
   function vfSection(title, rows) { return '<div class="vf-section"><div class="vf-section-title">' + title + '</div>' + rows + '</div>'; }
 
@@ -2017,7 +2031,7 @@ OD.define('vo-liste', {
       vfRow('Date achat', esc(fmtDateFR(row.D_ACHAT))) +
       persPvoRows() +
       // Prix d'achat : la base ne le rend qu'aux chefs des ventes et à leur hiérarchie (od_voit_prix_achat).
-      (row.PA_HT_TTC != null && row.PA_HT_TTC !== '' ? vfRow('Prix d\'achat', '<b style="color:#1F4A85">' + esc(eur(row.PA_HT_TTC)) + '</b>') : '') +
+      (vfPaTtc(row) ? vfRow(vfPaTtc(row).lbl, '<b style="color:#1F4A85">' + esc(eur(vfPaTtc(row).montant)) + '</b>') : '') +
       (row.MT_FREVO_R != null && row.MT_FREVO_R !== '' && Number(row.MT_FREVO_R) !== 0 ? vfRow('Frais de remise en état', esc(eur(row.MT_FREVO_R))) : '') +
       vfRow('Destination', dest) +
       vfRow('Prêt à la vente', row.PRET_A_LA_VENTE === 'O' ? 'Oui' : 'Non') +
@@ -2347,8 +2361,8 @@ OD.define('vo-liste', {
     var achatLigne = function () {
       achatFait = true;
       // Prix d'achat : rendu par la base aux seuls chefs des ventes et à leur hiérarchie.
-      var pa = st.paAchat != null && st.paAchat !== '' ? hvNum(st.paAchat) : null;
-      return '<tr class="hv-achat"><td colspan="' + (pa != null ? 4 : 5) + '"><div class="hv-achat-l">Achat du VO · ' + hvEsc(hvDate(achat)) + (pa != null ? ' · prix d\'achat' : '') + '</div></td>'
+      var pa = st.paAchat ? hvNum(st.paAchat.montant) : null;
+      return '<tr class="hv-achat"><td colspan="' + (pa != null ? 4 : 5) + '"><div class="hv-achat-l">Achat du VO · ' + hvEsc(hvDate(achat)) + (pa != null ? ' · ' + st.paAchat.lbl.replace('Prix', 'prix') : '') + '</div></td>'
         + (pa != null ? '<td class="c-num c-tot" style="color:#2f8a76">' + hvEur(pa) + '</td>' : '') + '</tr>';
     };
     // bandeau d'annee : emis une fois par annee, y compris pour l'annee de l'achat
@@ -2396,9 +2410,9 @@ OD.define('vo-liste', {
         } else {
           st.apv = h.data || [];
           st.achat = (st.row && st.row.D_ACHAT) || null;
-          st.paAchat = (st.row && st.row.PA_HT_TTC != null) ? st.row.PA_HT_TTC : null;
+          st.paAchat = vfPaTtc(st.row);
           if (!st.achat) {
-            try { var sa = await client.from('v_liste_vo').select('D_ACHAT,PA_HT_TTC').eq('VIN', vin).limit(1); st.achat = (sa.data && sa.data[0] && sa.data[0].D_ACHAT) || null; st.paAchat = (sa.data && sa.data[0] && sa.data[0].PA_HT_TTC != null) ? sa.data[0].PA_HT_TTC : st.paAchat; } catch (e2) { st.achat = null; }
+            try { var sa = await client.from('v_liste_vo').select('D_ACHAT,PA_HT_TTC,TVA,CODETVA').eq('VIN', vin).limit(1); st.achat = (sa.data && sa.data[0] && sa.data[0].D_ACHAT) || null; st.paAchat = vfPaTtc(sa.data && sa.data[0]) || st.paAchat; } catch (e2) { st.achat = null; }
           }
           st.apvDet = null;
           if (!d.error && Array.isArray(d.data)) {
@@ -3352,6 +3366,17 @@ OD.define('vo-liste', {
   // v19 : appel retire. Il doublait le demarrage final (deux chargements du stock).
   function vfChip(lbl, val) { return '<div class="vf-chip"><div class="vf-chip-lbl">' + lbl + '</div><div class="vf-chip-val">' + val + '</div></div>'; }
   function vfTab(id, lbl, cur) { return '<button type="button" class="vf-tab' + (cur === id ? ' on' : '') + '" data-tab="' + id + '">' + lbl + '</button>'; }
+  // Prix d'achat TTC de la fiche VO. La base rend le HT quand la TVA est récupérable
+  // (on ajoute 20 %) ; sur marge, le prix payé est déjà le prix TTC. Régime inconnu :
+  // montant laissé tel quel, sans mention TTC.
+  function vfPaTtc(row) {
+    var v = row ? row.PA_HT_TTC : null, n = (v == null || v === '') ? NaN : Number(v);
+    if (isNaN(n)) return null;
+    var code = String(row.CODETVA == null ? '' : row.CODETVA), tva = String(row.TVA || '');
+    if (code === '1' || /^r[ée]cup/i.test(tva)) return { montant: Math.round(n * 120) / 100, lbl: 'Prix d\'achat TTC' };
+    if (code === '0' || /marge/i.test(tva)) return { montant: n, lbl: 'Prix d\'achat TTC' };
+    return { montant: n, lbl: 'Prix d\'achat' };
+  }
   function vfRow(lbl, val) { return '<div class="vf-row"><span class="vf-row-lbl">' + lbl + '</span><span class="vf-row-val">' + val + '</span></div>'; }
   function vfSection(title, rows) { return '<div class="vf-section"><div class="vf-section-title">' + title + '</div>' + rows + '</div>'; }
 
@@ -3416,7 +3441,7 @@ OD.define('vo-liste', {
       vfRow('Date achat', esc(fmtDateFR(row.D_ACHAT))) +
       persPvoRows() +
       // Prix d'achat : la base ne le rend qu'aux chefs des ventes et à leur hiérarchie (od_voit_prix_achat).
-      (row.PA_HT_TTC != null && row.PA_HT_TTC !== '' ? vfRow('Prix d\'achat', '<b style="color:#1F4A85">' + esc(eur(row.PA_HT_TTC)) + '</b>') : '') +
+      (vfPaTtc(row) ? vfRow(vfPaTtc(row).lbl, '<b style="color:#1F4A85">' + esc(eur(vfPaTtc(row).montant)) + '</b>') : '') +
       (row.MT_FREVO_R != null && row.MT_FREVO_R !== '' && Number(row.MT_FREVO_R) !== 0 ? vfRow('Frais de remise en état', esc(eur(row.MT_FREVO_R))) : '') +
       vfRow('Destination', dest) +
       vfRow('Prêt à la vente', row.PRET_A_LA_VENTE === 'O' ? 'Oui' : 'Non') +
