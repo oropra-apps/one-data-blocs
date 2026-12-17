@@ -3,6 +3,7 @@
 //  v49 (17/12/2026, ticket #75) : « Vendu sous un autre nom » dans Autres actions — le vendeur
 //    rattache à son lead une commande gagnée signée au nom d'un proche ou d'une société
 //    (lead_vente_declarer) ; le lead passe Vendu, le lien rejoint l'entourage ; annulable.
+//  v50 (17/12/2026) : choix « Aucun » pour le lien avec l'acheteur (pas de lien d'entourage).
 //  Refonte du lead management sur le design system « One Data · Leads »,
 //  demandée par le groupe de travail Team Colin (UX proche d'UpYourLeads,
 //  aux couleurs One Data). NE REMPLACE PAS lead-mgmt : module à part, ouvert
@@ -1364,7 +1365,7 @@
     var DUREES = [['30 min', 30], ['1 h', 60], ['1 h 30', 90], ['2 h', 120]];
     var PERDU = [['pas_interesse', 'Pas intéressé'], ['concurrent', 'Acheté ailleurs'], ['injoignable', 'Injoignable'], ['doublon', 'Doublon'], ['spam', 'Demande fantaisiste'], ['autre', 'Autre']];
     var POOL = ['Pas mon univers (VN / VO)', 'Je suis absent', 'Client d\'un collègue', 'Autre'];
-    var VA_LIENS = [['conjoint', 'Conjoint(e)'], ['parent', 'Parent'], ['enfant', 'Enfant'], ['societe', 'Sa société'], ['ami', 'Ami(e)'], ['autre', 'Autre']];
+    var VA_LIENS = [['conjoint', 'Conjoint(e)'], ['parent', 'Parent'], ['enfant', 'Enfant'], ['societe', 'Sa société'], ['ami', 'Ami(e)'], ['autre', 'Autre'], ['aucun', 'Aucun']];
     var PM_MOTIFS = [['projet_vn', 'Projet VN'], ['projet_vo', 'Projet VO'], ['deja_suivi', 'Client déjà suivi par ce collègue'], ['absence', 'Absence'], ['autre', 'Autre']];
     function puce(nom, i, sel) { return '<button type="button" class="od-puce" data-a="' + nom + '" data-v="' + i + '" aria-pressed="' + (sel === i) + '">'; }
     function modale() {
@@ -1427,7 +1428,7 @@
                 return '<button type="button" class="pm-p" role="radio" data-a="va-bdc" data-v="' + esc(c.id) + '" aria-checked="' + (String(m.bdc) === String(c.id)) + '"><span>' + esc(propre(c.client)) + (c.societe ? ' · société' : '') + '</span><small>' + esc([c.vehicule, c.le ? 'commande du ' + jm(new Date(c.le + 'T12:00:00')) : ''].filter(Boolean).join(' · ')) + '</small></button>'; }).join('')
               + (!vl.length ? '<p class="m-aide">Aucune commande ne correspond.</p>' : '') + '</div>')
           + lab('L\'acheteur est') + '<div class="od-puces m-puces">' + VA_LIENS.map(function (c, i) { return puce('va-lien', i, m.lien) + esc(c[1]) + '</button>'; }).join('') + '</div>'
-          + '<p class="m-aide">Le lien est aussi ajouté à l\'entourage du client (sauf société). Votre chef des ventes peut annuler.</p>'
+          + '<p class="m-aide">Le lien est aussi ajouté à l\'entourage du client (sauf « Sa société » et « Aucun »). Votre chef des ventes peut annuler.</p>'
           + pied('Passer en vendu', m.bdc != null && m.lien != null);
       } else if (m.type === 'vendu-annuler') {
         var vd = l.venteDecl || {};
