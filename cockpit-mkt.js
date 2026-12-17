@@ -1,5 +1,12 @@
 // ============================================================================
-//  COCKPIT MARKETING — module One Data (OD.define)   v8 — PROFIL TEAM COLIN
+//  COCKPIT MARKETING — module One Data (OD.define)   v10 — PROFIL TEAM COLIN
+//  v10 (17/12/2026) : signaux de l'atelier (après-vente BACS) — clients avec un
+//    devis atelier abandonné (30/90/180 j, montant minimal) et clients dont le
+//    RDV atelier a été annulé ou manqué sans être reprogrammé ; deux préréglages.
+//  v9 (08/12/2026) : critère « Fin de financement » (contrats DBS lus dans le
+//    DWH, table od_predict.dwh_fin_financement) : échéance à 3/6/9/12 mois et
+//    type de contrat (LOA, Kinto, crédit, Easy, LLD…), préréglage « fins de
+//    financement à 6 mois » dans Composer.
 //  v8 (18/11/2026) : pression commerciale — onglet Pression (registre des contacts
 //    sortants, niveaux, vendeurs, signaux, clients au plafond, clients oubliés),
 //    charte du groupe éditable, appliquée à toutes les campagnes et opérations.
@@ -61,6 +68,8 @@ OD.define('cockpit-mkt', {
       LEAD: 'Nouvelle demande', ATELIER: 'Passage à l\'atelier', SORTIE: 'Sortie du parc', SILENCE: 'Silence'
     };
     const FIN = { LOA: 'LOA', LLD: 'LLD', CREDIT: 'Crédit', COMPTANT: 'Comptant', AUCUN: 'Sans financement', NON_RENSEIGNE: 'Non renseigné' };
+    // Types de contrat tels que DBS les porte (fins de financement, source DWH)
+    const FIN_DBS = [['LOA', 'LOA'], ['KINTO', 'Kinto'], ['CREDIT', 'Crédit'], ['EASY', 'Easy'], ['LLD', 'LLD'], ['CREDIT_BAIL', 'Crédit-bail'], ['BALLON', 'Crédit ballon']];
     const SEG = { B2C: 'Particuliers', B2B: 'Professionnels' };
     const CANAUX = { telephone: 'Téléphone', sms: 'SMS', email: 'E-mail', tous: 'SMS ou e-mail' };
     const TRAITS = {
@@ -97,6 +106,8 @@ OD.define('cockpit-mkt', {
     function critDefaut() {
       return { segments: [], etats: [], archetypes: [], etapes: [], marques: [], financements: [],
         decile_max: null, age_min_mois: null, age_max_mois: null, canal: 'telephone',
+        fin_financement_jours: null, fin_financement_types: [],
+        devis_abandonne_jours: null, devis_abandonne_min: 0, rdv_annule_jours: null,
         exclure_cycle_ouvert: true, oublies: false, temoin_pct: 10 };
     }
 
@@ -435,6 +446,15 @@ OD.define('cockpit-mkt', {
       if (c.decile_max) o.decile_max = c.decile_max;
       if (c.age_min_mois != null && c.age_min_mois !== '') o.age_min_mois = Number(c.age_min_mois);
       if (c.age_max_mois != null && c.age_max_mois !== '') o.age_max_mois = Number(c.age_max_mois);
+      if (c.fin_financement_jours) {
+        o.fin_financement_jours = Number(c.fin_financement_jours);
+        if (c.fin_financement_types && c.fin_financement_types.length) o.fin_financement_types = c.fin_financement_types;
+      }
+      if (c.devis_abandonne_jours) {
+        o.devis_abandonne_jours = Number(c.devis_abandonne_jours);
+        if (Number(c.devis_abandonne_min)) o.devis_abandonne_min = Number(c.devis_abandonne_min);
+      }
+      if (c.rdv_annule_jours) o.rdv_annule_jours = Number(c.rdv_annule_jours);
       o.canal = c.canal; o.exclure_cycle_ouvert = !!c.exclure_cycle_ouvert;
       if (c.oublies) o.oublies = true; o.temoin_pct = Number(c.temoin_pct);
       if (S.op.actif) { o.canal = 'telephone'; o.capacite_clients = capacite(); }
@@ -655,6 +675,22 @@ OD.define('cockpit-mkt', {
         '<select data-champ="decile_max"><option value="">Tous les scores</option>' + [1, 2, 3, 5, 7].map(d => '<option value="' + d + '"' + (Number(c.decile_max) === d ? ' selected' : '') + '>Les ' + (d * 10) + ' % les plus chauds</option>').join('') + '</select>' +
         '<span>Âge du véhicule</span><input type="number" min="0" max="400" data-champ="age_min_mois" placeholder="min" value="' + esc(c.age_min_mois == null ? '' : c.age_min_mois) + '">' +
         '<span>à</span><input type="number" min="0" max="400" data-champ="age_max_mois" placeholder="max" value="' + esc(c.age_max_mois == null ? '' : c.age_max_mois) + '"><span>mois</span></div></div>';
+      h += '<div class="champ"><div class="l">Fin de financement <span class="fact">· contrats DBS</span></div><div class="ligne">' +
+        '<select data-champ="fin_financement_jours"><option value="">Sans condition</option>' +
+        [[90, 'dans les 3 mois'], [180, 'dans les 6 mois'], [270, 'dans les 9 mois'], [365, 'dans les 12 mois']]
+          .map(o => '<option value="' + o[0] + '"' + (Number(c.fin_financement_jours) === o[0] ? ' selected' : '') + '>Se termine ' + o[1] + '</option>').join('') + '</select></div>' +
+        (c.fin_financement_jours ? puces('fin_financement_types', FIN_DBS) : '') + '</div>';
+      h += '<div class="champ"><div class="l">Signaux de l\'atelier <span class="fact">· après-vente BACS</span></div><div class="ligne">' +
+        '<span>Devis atelier abandonné</span><select data-champ="devis_abandonne_jours"><option value="">Sans condition</option>' +
+        [[30, 'depuis 30 jours'], [90, 'depuis 3 mois'], [180, 'depuis 6 mois']]
+          .map(o => '<option value="' + o[0] + '"' + (Number(c.devis_abandonne_jours) === o[0] ? ' selected' : '') + '>' + o[1] + '</option>').join('') + '</select>' +
+        (c.devis_abandonne_jours ? '<span>d\'au moins</span><select data-champ="devis_abandonne_min">' +
+          [[0, 'tout montant'], [200, '200 € HT'], [300, '300 € HT'], [500, '500 € HT']]
+            .map(o => '<option value="' + o[0] + '"' + (Number(c.devis_abandonne_min || 0) === o[0] ? ' selected' : '') + '>' + o[1] + '</option>').join('') + '</select>' : '') +
+        '</div><div class="ligne"><span>RDV atelier annulé ou manqué, non reprogrammé</span><select data-champ="rdv_annule_jours"><option value="">Sans condition</option>' +
+        [[30, 'depuis 30 jours'], [60, 'depuis 60 jours'], [180, 'depuis 6 mois']]
+          .map(o => '<option value="' + o[0] + '"' + (Number(c.rdv_annule_jours) === o[0] ? ' selected' : '') + '>' + o[1] + '</option>').join('') + '</select></div>' +
+        '<div class="sous" style="margin-top:4px">Un devis abandonné ou un RDV qui saute sont souvent le signe d\'un client qui hésite à réparer, ou qui pense à changer de véhicule.</div></div>';
       h += '<h2 style="margin-top:16px">Canal et garde-fous</h2>';
       if (op.actif) h += '<div class="champ"><div class="l">Canal</div><div class="puces"><button class="puce on" disabled>Téléphone</button></div>' +
         '<div class="sous" style="margin-top:4px">Une opération se joue au téléphone : seuls les clients qui acceptent d\'être appelés sont retenus.</div></div>';
@@ -666,7 +702,10 @@ OD.define('cockpit-mkt', {
         '<span>Groupe témoin</span><select data-champ="temoin_pct">' + [0, 5, 10, 20].map(v => '<option value="' + v + '"' + (Number(c.temoin_pct) === v ? ' selected' : '') + '>' + (v ? v + ' %' : 'aucun') + '</option>').join('') + '</select></div>' +
         '<div class="sous" style="margin-top:4px">Le groupe témoin est tiré au hasard et n\'est jamais sollicité : c\'est lui qui prouve ce que la campagne a rapporté.</div></div>';
       h += '<div class="charte-resume">' + LOGO + '<span><b>Charte de pression du groupe</b> : ' + esc(resumeCharte()) + ' <button class="lien" data-onglet="pression">Voir ou modifier</button></span></div>';
-      h += '<div class="ligne"><button class="btn sec" data-act="raz">Tout effacer</button></div>';
+      h += '<div class="ligne"><button class="btn sec" data-act="raz">Tout effacer</button>' +
+        '<button class="btn sec" data-act="preset-fin-fin">Préréglage : fins de financement à 6 mois</button>' +
+        '<button class="btn sec" data-act="preset-devis">Préréglage : devis atelier abandonnés</button>' +
+        '<button class="btn sec" data-act="preset-rdv">Préréglage : RDV atelier non reprogrammés</button></div>';
       h += '</div><div class="collant"><div class="card" id="mkt-aud"></div></div></div>';
       h += '<button class="aud-flottant" id="mkt-flot" data-act="voir-aud"></button>';
       return h;
@@ -1101,6 +1140,18 @@ OD.define('cockpit-mkt', {
       }
       else if (act === 'campdet') { const id = t.dataset.id; S.ouvertCamp[id] = !S.ouvertCamp[id]; rendre(); }
       else if (act === 'cycle') { S.crit.exclure_cycle_ouvert = !S.crit.exclure_cycle_ouvert; S.confirm = null; rendre(); planifierAudience(); }
+      else if (act === 'preset-fin-fin') {
+        const mois = new Date().toLocaleDateString('fr-FR', { month: 'long', year: 'numeric' });
+        versComposer({ fin_financement_jours: 180, canal: 'telephone' }, 'Fins de financement à 6 mois – ' + mois);
+      }
+      else if (act === 'preset-devis') {
+        const mois = new Date().toLocaleDateString('fr-FR', { month: 'long', year: 'numeric' });
+        versComposer({ devis_abandonne_jours: 90, devis_abandonne_min: 300, canal: 'telephone' }, 'Devis atelier abandonnés – ' + mois);
+      }
+      else if (act === 'preset-rdv') {
+        const mois = new Date().toLocaleDateString('fr-FR', { month: 'long', year: 'numeric' });
+        versComposer({ rdv_annule_jours: 60, canal: 'telephone' }, 'RDV atelier non reprogrammés – ' + mois);
+      }
       else if (act === 'raz') { S.crit = critDefaut(); S.nom = ''; S.confirm = null; S.message = null; rendre(); planifierAudience(); }
       else if (act === 'lancer') { S.confirm = t.dataset.mode; S.message = null; rendreAudience(); }
       else if (act === 'annuler') { S.confirm = null; rendreAudience(); }
@@ -1136,6 +1187,17 @@ OD.define('cockpit-mkt', {
       const f = ev.target.dataset && ev.target.dataset.champ; if (!f) return;
       if (f === 'perval') { choisirPer(S.per.niveau, ev.target.value); return; }
       if (f === 'decile_max') S.crit.decile_max = ev.target.value ? Number(ev.target.value) : null;
+      else if (f === 'fin_financement_jours') {
+        S.crit.fin_financement_jours = ev.target.value ? Number(ev.target.value) : null;
+        if (!S.crit.fin_financement_jours) S.crit.fin_financement_types = [];
+        S.confirm = null; rendre(); planifierAudience(); return;
+      }
+      else if (f === 'devis_abandonne_jours' || f === 'rdv_annule_jours') {
+        S.crit[f] = ev.target.value ? Number(ev.target.value) : null;
+        if (f === 'devis_abandonne_jours' && !S.crit[f]) S.crit.devis_abandonne_min = 0;
+        S.confirm = null; rendre(); planifierAudience(); return;
+      }
+      else if (f === 'devis_abandonne_min') S.crit.devis_abandonne_min = Number(ev.target.value) || 0;
       else if (f === 'pression_jours' || f === 'temoin_pct') S.crit[f] = Number(ev.target.value);
       else return;
       S.confirm = null; planifierAudience();
