@@ -130,3 +130,8 @@ propale-vn    = teamcolin
 # ne sont encore que chez Team Colin. À ouvrir aux autres clients après
 # ./fleet.sh migrate.
 deploiement   = teamcolin
+
+# Cockpit marketing v9-v10 (08 et 17/12/2026) : critères « fin de financement »
+# (od_predict.dwh_fin_financement, DWH DBS) et « signaux de l'atelier »
+# (après-vente BACS), qui n'existent que chez Team Colin. La démo reste en v8.
+cockpit-mkt   = teamcolin
