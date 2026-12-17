@@ -1,5 +1,8 @@
 // ============================================================================
 //  LEADS — module One Data (OD.define 'leads') · v1 (04/12/2026)
+//  v49 (17/12/2026, ticket #75) : « Vendu sous un autre nom » dans Autres actions — le vendeur
+//    rattache à son lead une commande gagnée signée au nom d'un proche ou d'une société
+//    (lead_vente_declarer) ; le lead passe Vendu, le lien rejoint l'entourage ; annulable.
 //  Refonte du lead management sur le design system « One Data · Leads »,
 //  demandée par le groupe de travail Team Colin (UX proche d'UpYourLeads,
 //  aux couleurs One Data). NE REMPLACE PAS lead-mgmt : module à part, ouvert
@@ -66,6 +69,7 @@
     chevron: '<path d="M9 6l6 6-6 6"/>',
     bas: '<path d="M6 9l6 6 6-6"/>',
     transfert: '<path d="M4 8h13l-3.5-3.5M20 16H7l3.5 3.5"/>',
+    vendu: '<circle cx="12" cy="12" r="9"/><path d="M8 12.5l2.7 2.7L16 9.8"/>',
     perdu: '<circle cx="12" cy="12" r="8.5"/><path d="M8.5 15.5l7-7"/>',
     sms: '<path d="M4 5h16v11H9l-5 4z"/><path d="M8 9.5h8M8 12.5h5"/>',
     wa: '<path d="M4.5 19.5l1.2-3.6A8 8 0 1 1 8.4 18.6z"/><path d="M9.2 8.8c.2 2.8 2.4 5 5.2 5.4l1.1-1.4-1.8-.9-.8.8c-1-.4-1.9-1.3-2.3-2.3l.8-.8-.9-1.8z"/>',
@@ -290,7 +294,7 @@
         ct: ct, contacte: !!r.contacte, statutLead: r.statut_lead, tel: r.telephone, mail: r.email, idClient: r.id_client, idSite: r.id_site,
         site: siteNom(r.site), univers: r.univers || 'VN', pro: r.clientele === 'pro', message: r.message, sf: r.sf_lead_id, prop: r.proposition, rdvPasse: !!r.rdv_passe, closLe: dt(r.clos_le),
         idUser: r.id_user != null ? String(r.id_user) : null, vendeur: propre(r.vendeur) || '', aSolder: !!r.a_solder,
-        com: comDe(r.commentaire)
+        com: comDe(r.commentaire), venteDecl: r.vente_declaree || null
       };
     }
     // 11/12 (retour Lexus) : dernier commentaire saisi par le vendeur pendant le traitement
@@ -1021,6 +1025,8 @@
         // 08/12 : « contacté » retiré (l'appel ou le message est déjà dans le journal, et la
         // détection automatique de contact l'écrivait en double) ; une seule ligne par étape.
         if (m[3] === 'retour_pool') { e.quoi = 'Rendu au Pool'; return true; }
+        if (m[3] === 'vente_declaree') { e.quoi = 'Vendu sous un autre nom'; return true; }
+        if (m[3] === 'vente_declaree_annulee') { e.quoi = 'Rattachement de vente annulé'; return true; }
         if (m[3] === 'campagne_attribuee') { e.quoi = 'Attribué depuis les campagnes'; return true; }
         if (m[1] === m[2] || !ODLIB[m[2]] || m[2] === 'contacte' || m[3] === 'bacs' || m[3] === 'hors_perimetre' || m[3] === 'plateau') return false;
         var chef = m[2] === 'attribue' && !m[3] ? attrPar[String(e.le || '').slice(0, 19)] : null;
@@ -1278,6 +1284,9 @@
       return '<div class="od-menu" role="menu">'
         + (l.tel ? '<button type="button" class="od-menu__item" role="menuitem" data-a="canal" data-v="sms">' + ico('sms') + 'Envoyer un SMS</button>' : '')
         + '<button type="button" class="od-menu__item" role="menuitem" data-a="modale" data-v="passer">' + ico('transfert') + 'Passer la main</button>'
+        // v49 (ticket #75) : vente signée au nom d'un autre client (conjoint, parent, société…).
+        + (l.venteDecl ? '<button type="button" class="od-menu__item" role="menuitem" data-a="modale" data-v="vendu-annuler">' + ico('vendu') + 'Annuler « vendu sous un autre nom »</button>'
+          : l.st !== 'gagne' && l.statutLead !== 'rejete' ? '<button type="button" class="od-menu__item od-menu__item--fin" role="menuitem" data-a="modale" data-v="vendu-autre">' + ico('vendu') + 'Vendu sous un autre nom</button>' : '')
         + (pre ? '<button type="button" class="od-menu__item" role="menuitem" data-a="modale" data-v="pool">' + ico('pool') + (l.source === 'campagne' ? 'Rendre à la campagne' : 'Rendre au Pool') + '</button>' : '')
         + '<div class="od-menu__sep"></div>'
         + (clore ? '<button type="button" class="od-menu__item od-menu__item--perte" role="menuitem" data-a="modale" data-v="perdu">' + ico('perdu') + 'Clôturer : perdu</button>'
@@ -1355,6 +1364,7 @@
     var DUREES = [['30 min', 30], ['1 h', 60], ['1 h 30', 90], ['2 h', 120]];
     var PERDU = [['pas_interesse', 'Pas intéressé'], ['concurrent', 'Acheté ailleurs'], ['injoignable', 'Injoignable'], ['doublon', 'Doublon'], ['spam', 'Demande fantaisiste'], ['autre', 'Autre']];
     var POOL = ['Pas mon univers (VN / VO)', 'Je suis absent', 'Client d\'un collègue', 'Autre'];
+    var VA_LIENS = [['conjoint', 'Conjoint(e)'], ['parent', 'Parent'], ['enfant', 'Enfant'], ['societe', 'Sa société'], ['ami', 'Ami(e)'], ['autre', 'Autre']];
     var PM_MOTIFS = [['projet_vn', 'Projet VN'], ['projet_vo', 'Projet VO'], ['deja_suivi', 'Client déjà suivi par ce collègue'], ['absence', 'Absence'], ['autre', 'Autre']];
     function puce(nom, i, sel) { return '<button type="button" class="od-puce" data-a="' + nom + '" data-v="' + i + '" aria-pressed="' + (sel === i) + '">'; }
     function modale() {
@@ -1405,6 +1415,24 @@
           + '<label class="m-case"><input type="checkbox" id="confier"' + (m.confier !== false ? ' checked' : '') + '> Lui confier le suivi : le lead passe dans sa liste</label>'
           // Ticket #69 : bouton toujours actif ; ce qui manque (collègue, motif, note) est dit au clic.
           + pied('Passer la main', true);
+      } else if (m.type === 'vendu-autre') {
+        titre = 'Vendu sous un autre nom'; p = l.client + ' a acheté au nom d\'un proche ou de sa société ? Choisissez la commande : le lead passe « Vendu ».';
+        var vc = m.ctx;
+        var vq = String(m.q || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+        var vl = (vc || []).filter(function (c) { return !vq || [c.client, c.vehicule, c.vin].join(' ').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').indexOf(vq) !== -1; });
+        h = lab('Commande') + (!vc ? '<p class="m-aide">Chargement de vos commandes…</p>'
+            : !vc.length ? '<p class="m-aide">Aucune commande gagnée de votre part sur ce site entre 60 jours avant et 90 jours après la demande.</p>'
+            : (vc.length > 6 ? '<label class="pm-rech">' + ico('loupe') + '<input id="va-q" class="od-input" type="search" placeholder="Rechercher : acheteur, véhicule, VIN" value="' + esc(m.q || '') + '" aria-label="Rechercher une commande"></label>' : '')
+              + '<div class="pm-liste" role="radiogroup">' + vl.slice(0, 80).map(function (c) {
+                return '<button type="button" class="pm-p" role="radio" data-a="va-bdc" data-v="' + esc(c.id) + '" aria-checked="' + (String(m.bdc) === String(c.id)) + '"><span>' + esc(propre(c.client)) + (c.societe ? ' · société' : '') + '</span><small>' + esc([c.vehicule, c.le ? 'commande du ' + jm(new Date(c.le + 'T12:00:00')) : ''].filter(Boolean).join(' · ')) + '</small></button>'; }).join('')
+              + (!vl.length ? '<p class="m-aide">Aucune commande ne correspond.</p>' : '') + '</div>')
+          + lab('L\'acheteur est') + '<div class="od-puces m-puces">' + VA_LIENS.map(function (c, i) { return puce('va-lien', i, m.lien) + esc(c[1]) + '</button>'; }).join('') + '</div>'
+          + '<p class="m-aide">Le lien est aussi ajouté à l\'entourage du client (sauf société). Votre chef des ventes peut annuler.</p>'
+          + pied('Passer en vendu', m.bdc != null && m.lien != null);
+      } else if (m.type === 'vendu-annuler') {
+        var vd = l.venteDecl || {};
+        titre = 'Annuler « vendu sous un autre nom »'; p = l.client + ' est rattaché à la commande de ' + propre(vd.acheteur || 'un autre client') + '. Le lead redevient ouvert.';
+        h = pied('Annuler le rattachement', true);
       } else if (m.type === 'attribuer') {
         titre = 'Attribuer à'; p = (m.client ? m.client + ' · ' : '') + (m.rap ? 'le client devient un lead du vendeur, prévenu par notification, e-mail et sur son téléphone. Premier appel dans l\'heure, sinon il retourne dans la campagne.' : 'le vendeur reçoit le lead et le délai de premier appel démarre.');
         h = '<label class="pm-rech">' + ico('loupe') + '<input id="pm-q" class="od-input" type="search" placeholder="Rechercher un vendeur" value="' + esc(m.q || '') + '" aria-label="Rechercher un vendeur"></label>'
@@ -1516,6 +1544,15 @@
         return idsDe(l).reduce(function (pr, id) { return pr.then(function () { return rpc('poste_rendre', { p_id_lead: Number(id), p_motif: POOL[m.c] }).then(function (r) { if (r && r.ok === false) throw new Error(r.motif || 'Refusé'); }); }); }, Promise.resolve())
           .then(function () { return apres(l.client + (l.source === 'campagne' ? ' est rendu à la campagne' : ' est rendu au Pool')); }).catch(echec);
       }
+      if (m.type === 'vendu-autre') {
+        var vc2 = (m.ctx || []).filter(function (x) { return String(x.id) === String(m.bdc); })[0] || {};
+        return rpc('lead_vente_declarer', { p_id_lead: Number(l.id), p_id_propale_bdc: Number(m.bdc), p_lien: VA_LIENS[m.lien][0] })
+          .then(function (r) { if (r && r.ok === false) throw new Error(r.motif || 'Refusé'); return apres(l.client + ' : vendu sous le nom de ' + propre(vc2.client || 'un autre client')); }).catch(echec);
+      }
+      if (m.type === 'vendu-annuler') {
+        return rpc('lead_vente_annuler', { p_id_lead: Number(l.id) })
+          .then(function (r) { if (r && r.ok === false) throw new Error(r.motif || 'Refusé'); return apres('Rattachement annulé : le lead redevient ouvert', true); }).catch(echec);
+      }
       if (m.type === 'passer') {
         var c = m.ctx || {};
         return rpc('passer_main', { p_id_vers: Number(m.vers), p_id_client: c.client != null ? Number(c.client) : (l.idClient != null ? Number(l.idClient) : null),
@@ -1605,7 +1642,7 @@
       return y > 1 ? y : 0;
     }
     function render() {
-      var act = document.activeElement, focusQ = act && (act.id === 'q' || act.id === 'pm-q' || act.id === 'hq' || act.id === 'cfq') && root.contains(act) ? act.id : null, pos = focusQ ? act.selectionStart : 0;
+      var act = document.activeElement, focusQ = act && (act.id === 'q' || act.id === 'pm-q' || act.id === 'va-q' || act.id === 'hq' || act.id === 'cfq') && root.contains(act) ? act.id : null, pos = focusQ ? act.selectionStart : 0;
       var l = S.fiche && trouve(S.fiche);
       if (l && mobile()) root.innerHTML = ficheMobile(l) + modale();
       else if (S.vue === 'direction') root.innerHTML = '<div class="shell shell--plein"><main class="page">' + corps() + '</main></div>' + modale();
@@ -1724,6 +1761,10 @@
         S.menu = false;
         if (v === 'rappel' && l && preContact(l) && !(S.modale && S.modale.type === 'suite')) S.modale = { type: 'avant-appel' };
         else S.modale = { type: v, c: null };
+        if (v === 'vendu-autre' && l) {
+          var mv = S.modale;
+          rpc('lead_vente_candidats', { p_id_lead: Number(l.id) }).then(function (c) { mv.ctx = c || []; if (S.modale === mv) render(); }).catch(echec);
+        }
         if (v === 'passer' && l) {
           var mm = S.modale;
           rpc('passer_main_contexte', { p_id_client: l.idClient != null ? Number(l.idClient) : null, p_id_lead: Number(l.id), p_id_rapport: null })
@@ -1733,6 +1774,8 @@
       else if (a === 'choix') { garderSaisie(); S.modale.c = Number(v); if (S.modale.type === 'rappel' || S.modale.type === 'rdv') S.modale.quand = isoLocal(CHOIX(S.modale.type)[Number(v)][1]()); }
       else if (a === 'objet') { garderSaisie(); S.modale.obj = Number(v); }
       else if (a === 'motif') { garderSaisie(); S.modale.motif = Number(v); S.modale.err = null; }
+      else if (a === 'va-bdc') { garderSaisie(); S.modale.bdc = v; S.modale.err = null; }
+      else if (a === 'va-lien') { garderSaisie(); S.modale.lien = Number(v); S.modale.err = null; }
       else if (a === 'collegue') { garderSaisie(); S.modale.vers = v; S.modale.err = null; }
       else if (a === 'valider') { valider(); return; }
       else if (a === 'fermer-modale') { if (S.modale && S.modale.envoi) return; S.modale = null; }
@@ -1761,6 +1804,7 @@
     root.addEventListener('input', function (e) {
       if (e.target.id === 'q') { S.q = e.target.value; render(); }
       if (e.target.id === 'pm-q' && S.modale) { S.modale.q = e.target.value; render(); }
+      if (e.target.id === 'va-q' && S.modale) { S.modale.q = e.target.value; render(); }
       if (e.target.id === 'hq') { H().q = e.target.value; render(); }
       if (e.target.id === 'cfq' && S.cf) { S.cf.q = e.target.value; render(); }
     });
