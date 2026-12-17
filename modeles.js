@@ -1,6 +1,6 @@
 // ============================================================================
 //  MODÈLES DE MESSAGES — module One Data (OD.define 'modeles')  v3
-//  v3 (09/11/2026) : MES MODÈLES (demande de Yanis Fernandes). Chacun peut
+//  v3 (09/11/2026) : MES MODÈLES (demande d'un vendeur). Chacun peut
 //  enregistrer ses propres modèles d'e-mail et de SMS, visibles de lui seul,
 //  depuis la fenêtre « Modèles » : « Nouveau modèle », ou « Enregistrer mon
 //  message comme modèle » (le texte en cours, passé par la fenêtre d'envoi en

@@ -30,7 +30,7 @@
 //
 //  v11 (04/11/2026) : INCONNUS, retours terrain.
 //   * Classés du plus ANCIEN au plus récent (le plus vieux attend le plus).
-//   * Chaque appel inconnu dit qui a décroché (« Décroché par Mina Tang »,
+//   * Chaque appel inconnu dit qui a décroché (« Décroché par Jean Dupont »,
 //     « par poste 205 ») ou « Personne n'a décroché ».
 //   * « Classer sans suite » propose « Sans intérêt ».
 //   Prérequis SQL : migration 20261104190000_notif_inconnus_decroche_sans_interet
@@ -41,7 +41,7 @@
 //  que s'il y a une adresse ou un numéro à exclure, et elle est formulée en
 //  clair : ne plus afficher ses messages / continuer à les afficher.
 //
-//  v9 (02/11/2026) : CLASSER, AVEC UN MOTIF. Demande de Julien Faugeras : un
+//  v9 (02/11/2026) : CLASSER, AVEC UN MOTIF. Demande d'un chef des ventes : un
 //  mail qui n'appelle pas de réponse (un « merci », un organisme de cartes
 //  grises rattaché par erreur à un client) restait dans « On m'attend ».
 //   * « Pas de réponse à faire » sur chaque carte de « On m'attend » : motif
@@ -650,8 +650,8 @@ OD.define('notifications', {
     function telLisible(t) {
       let s = String(t || '').replace(/[^0-9+]/g, '');
       if (!s) return '—';
-      // La telephonie stocke en E.164 (+33603439144). Un vendeur lit 06 03 43
-      // 91 44 : on rend la forme nationale pour la France, et on garde
+      // La telephonie stocke en E.164 (+33612345678). Un vendeur lit 06 12 34
+      // 56 78 : on rend la forme nationale pour la France, et on garde
       // l'indicatif devant pour tout le reste.
       let p = '';
       if (/^\+33[1-9][0-9]{8}$/.test(s)) { s = '0' + s.slice(3); }

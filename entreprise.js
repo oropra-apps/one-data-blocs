@@ -6,7 +6,7 @@
 //   d'abord prise pour un particulier : ses rattachements de particulier
 //   (aucun) étaient chargés, puis l'écran se redessinait en société avec
 //   « Aucun interlocuteur désigné » alors que l'interlocuteur existait
-//   (société ROSSEEL NATHALIE, 13/11).
+//   (constaté sur une société le 13/11).
 //
 // v8 : module partagé oropra-bacs-client v7 (plus de demande de consentement
 //   par SMS à la création). Aucun autre changement.

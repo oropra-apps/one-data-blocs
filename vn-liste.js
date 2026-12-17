@@ -14,7 +14,7 @@
 //    le détail (vn_bacs_fiche), avec un lien direct vers le véhicule dans BACS.
 //  * Le stock reste celui du DMS (v_liste_vn) : c'est lui qui dit ce qui est
 //    en stock, à quel prix et depuis quand ; BACS décrit la voiture.
-//  v26 (02/12/2026) : ÉCARTS AMC DBS / BACS (V. Murugesu, ticket 45). Filtre
+//  v26 (02/12/2026) : ÉCARTS AMC DBS / BACS (ticket 45). Filtre
 //    « Écart AMC DBS / BACS » (code différent, date différente, AMC dans un seul
 //    des deux) ; export : codes et dates AMC DBS et BACS, et l'écart ; fiche :
 //    code AMC DBS. Codes comparés sans zéros de tête (« 1 » = « 01 »).
@@ -35,7 +35,7 @@
 //  v22 (25/11/2026) : un véhicule « Disponible » au DMS mais en « Livraison
 //    planifiée » dans BACS (vendu à un client) est signalé comme écart, comme
 //    les véhicules livrés (retour Arcueil, ticket 29).
-//  v21 (25/11/2026) : retour J. Faugeras (Arcueil, ticket 28).
+//  v21 (25/11/2026) : retour d'un chef des ventes (ticket 28).
 //  * Filtre Modèle visible d'emblée : sans marque choisie, il propose les
 //    familles de toutes les marques ; une marque choisie le restreint.
 //  * Filtre « Code AMC » (codes AMC lus dans les fiches BACS du stock).

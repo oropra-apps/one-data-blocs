@@ -93,7 +93,7 @@
 //  les factures depuis l'achat ; en dessous, la vie anterieure du vehicule.
 //  Date prise sur la fiche (D_ACHAT), sinon lue dans v_liste_vo.
 //  v62 (13/10/2026) : opportunité mêlant simulations VN et VO (recette Team
-//  Colin, Julien Lemaignen : RAV4 PHV + Aygo X du stock). get_kanban_cards
+//  Colin : deux modèles du stock sur la même affaire). get_kanban_cards
 //  renvoie vn_vo = « VN+VO » : la carte affiche « VN · VO », reste visible
 //  sous les filtres VN ET VO ; avec 2 simulations ou plus sur des marques /
 //  modèles différents, la carte n'affiche plus de marque ni de modèle. Dans

@@ -897,7 +897,7 @@
       return entete('Rendez-vous', 'Rendez-vous à venir, et passés sans compte rendu')
         + (arr.length ? '<div class="od-liste' + (S.vue === 'chef' ? '' : ' od-liste--seul') + '"><div class="od-liste-tete"><span>Client</span>' + (S.vue === 'chef' ? '<span>Vendeur</span>' : '') + '<span>Contacts</span><span>Dans</span><span>Statut</span><span></span></div>' + h + '</div><div class="liste-mobile">' + arr.map(carte).join('') + '</div>' : liste([], 'Aucun rendez-vous prévu.'));
     }
-    // ── Historique (repris de l'écran précédent, demande de J. Faugeras) ─────
+    // ── Historique (repris de l'écran précédent) ─────────────────────────────
     var H_RES = { pas_joint: 'Pas joint', joint: 'Joint', joint_rdv: 'Joint · RDV posé', prise: 'Pris dans le Pool', attribution: 'Attribué',
                   rendu: 'Rendu au Pool', plateau: 'Confié à la Vroom Team', rattachement_client: 'Fiche client rattachée', clos: 'Clos',
                   pas_interesse: 'Clos · pas intéressé', injoignable: 'Clos · injoignable', concurrent: 'Clos · acheté ailleurs',
@@ -1472,7 +1472,7 @@
           }).join('');
       }).join('');
     }
-    // 08/12 : le chef attribue aussi un client de campagne (ticket J. Faugeras) : campagne_attribuer.
+    // 08/12 : le chef attribue aussi un client de campagne : campagne_attribuer.
     function ouvrirAttribution(idLead, idRap) {
       var o = idRap ? (M.camp.filter(function (x) { return String(x.id_rapport) === String(idRap); })[0] || {})
         : (M.pool.filter(function (x) { return String(x.id_lead) === String(idLead); })[0] || {});

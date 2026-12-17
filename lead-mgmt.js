@@ -13,10 +13,10 @@
 //    Client : Particulier / Société, présélectionné sur la détection BACS.
 //    Un choix différent de la détection est enregistré (plateau_clientele_forcer)
 //    avant le transfert : la clientèle forcée passe avant la détection partout
-//    (orientation part / pro, ex. Adrien = pros seulement à L'Haÿ).
+//    (orientation part / pro, ex. un vendeur réservé aux pros).
 //  v145 (01/12/2026) : « En souffrance » : sur chaque vendeur, le dernier
 //    e-mail « Prévenir » envoyé par le chef (« e-mail envoyé aujourd'hui à
-//    18:01 · 3 envois aujourd'hui »), lu dans sa boîte. Demande de J. Faugeras.
+//    18:01 · 3 envois aujourd'hui »), lu dans sa boîte.
 //  v144 (01/12/2026) : « Prévenir » : l'e-mail est envoyé par la base
 //    (pg_net -> email-send), plus par le navigateur.
 //  v143 (01/12/2026) : « Prévenir » (leads en souffrance) : en plus de la
@@ -38,7 +38,7 @@
 //  v134 (26/11/2026) : « Passer la main » dans la fiche d'un lead (vendeur
 //    propriétaire) : inviter un collègue du site avec une note, et lui confier
 //    le suivi (le lead passe dans sa file, propriétaire BACS mis à jour). Le
-//    vendeur qui confie n'est pas crédité de la vente. Demande de J. Faugeras.
+//    vendeur qui confie n'est pas crédité de la vente.
 //  v133 (25/11/2026) : CAMPAGNES — plus de liseré vert à gauche des clients
 //    PRISME : dans One Data, le liseré gauche dit l'univers (vert = VN, jaune
 //    = VO) ; sur une campagne VO il se lisait « VN ». PRISME reste signalé par
@@ -56,7 +56,7 @@
 //    comme les autres gestes de l'aperçu ; changer d'onglet de campagne et
 //    filtrer restent possibles). Les données de campagne sont relues à l'entrée
 //    et à la sortie de l'aperçu.
-//  v130 (25/11/2026) : CAMPAGNES — retour de Julien Faugeras (chef, Arcueil) :
+//  v130 (25/11/2026) : CAMPAGNES — retour d'un chef des ventes :
 //    - l'onglet Campagnes RECHARGE les campagnes à chaque ouverture (avant, la
 //      liste lue au premier passage restait en mémoire jusqu'au rechargement de
 //      la page : une campagne lancée depuis restait invisible) ;
@@ -81,7 +81,7 @@
 //    compte VROOM TEAM dans BACS, une boîte personnelle). plateau_rappel force
 //    aussi p_email à false côté base. Le SMS reste proposé.
 //  v127 (16/11/2026) : vendeur restreint à une clientèle sur un site
-//    (lead_vendeur_clientele, ex. Adrien = pros seulement à L'Haÿ) : le Pool
+//    (lead_vendeur_clientele, ex. un vendeur réservé aux pros) : le Pool
 //    est filtré en base ; « Prendre » refusé avec un message clair.
 //  v126 (16/11/2026) : vendeur multisite, cohérence Historique / Suivis.
 //    - Historique suit le site choisi en haut à droite (comme le Pool, les
@@ -92,7 +92,7 @@
 //  v125 (16/11/2026) : vendeur multisite — l'onglet Campagnes (et sa pastille)
 //    suit le site choisi en haut à droite, comme le Pool : une campagne de
 //    Lexus Sceaux n'apparaît plus quand on est sur L'Haÿ-les-Roses.
-//  v124 (16/11/2026) : Pool lisible (retours d'Arnaud Lefebvre, L'Haÿ) :
+//  v124 (16/11/2026) : Pool lisible (retours d'un chef des ventes) :
 //    - Accueil chef : les boutons passent SOUS le lead quand la colonne du
 //      Pool est étroite (portable ~1280 px) — plus de noms réduits à une
 //      lettre ni d'étiquette « Vroom Team » posée sur « suggéré : … » ;
@@ -112,7 +112,7 @@
 //    - suggestion : charge affichée = celle de l'équipe (même calcul que les
 //      listes) ; côté base, poste_suggestions ne propose plus que des
 //      vendeurs de l'équipe visible du chef.
-//  v123 (16/11/2026) : retours de Julien Faugeras, trois correctifs réunis :
+//  v123 (16/11/2026) : retours d'un chef des ventes, trois correctifs réunis :
 //    - onglet HISTORIQUE : le sélecteur VN / VO du haut de page filtre enfin
 //      la liste (colonne univers ajoutée à poste_historique) ;
 //    - fiche du lead, carte « Message automatique » sous le bandeau Appeler /
@@ -166,7 +166,7 @@
 //    client a d'autres demandes ouvertes sur le site (doublon / même motif, One Data et
 //    BACS). Nouveau lead : « Traiter cette demande » sur les demandes déjà ouvertes.
 //  v111 (13/11/2026) : menu « Vendeur » (aperçu du chef) ouvert vers la DROITE : il
-//    sortait de l'écran à gauche (signalé par Alan, ticket support n°6). Reprise du
+//    sortait de l'écran à gauche (ticket support n°6). Reprise du
 //    correctif de l'agent (branche agent/ticket-6), perdu à la v104 faute de fusion.
 //  v110 (13/11/2026) : écrans vendeur et chef — le STATUT BACS s'affiche tel quel sur
 //    chaque lead BACS (Nouveau, Accepté, Injoignable, Projet long terme…) ; un lead
@@ -213,7 +213,7 @@
 //    jeu. 13/11 8h · dans 3 j » au lieu d'un compte à rebours en heures ; étiquette
 //    « Trafic atelier » (plateau_file2 : traitement 'atelier', rdv_atelier).
 //    « Stock accepté » ne reste plus bloqué sur « Chargement du stock… ».
-//  v100 (09/11/2026) : onglet « Suivis » (demande d'Arnaud Lefebvre) : quand un
+//  v100 (09/11/2026) : onglet « Suivis » (demande d'un chef des ventes) : quand un
 //    client rappelle, chacun retrouve sa demande et voit où elle en est, même
 //    si un collègue la suit — vendeur, dernier geste, statut One Data et BACS,
 //    prochain rappel. En lecture : on ouvre la fiche du client, on ne prend
@@ -355,7 +355,7 @@
 //  * Vendeur et chef des ventes : sur un lead qualifié par le plateau, « La
 //    qualification était… Juste / À moitié / Fausse » (lead_avis_qualif) ;
 //    l'avis remonte au contrôle qualité du superviseur.
-//  v81 (30/10/2026) : PLATEAU VROOM, demandes de Magali Castets.
+//  v81 (30/10/2026) : PLATEAU VROOM, demandes de la supervision.
 //  * « + Nouveau lead » : l'opérateur crée une demande de contact (champs du
 //    formulaire BACS « Nouveau Contact Local »), choisit la concession (et le
 //    vendeur, ou la file du site) ; One Data signale les doublons, puis la
@@ -368,8 +368,8 @@
 //    ou la refuse depuis son écran de supervision (« Corrections à valider »).
 //  * Compte à rebours des leads 1h / 48h sur l'échéance calculée par BACS
 //    (heures ouvrées) quand BACS la fournit (plateau_file2).
-//  v80 (29/10/2026) : CHEF DES VENTES QUI VEND AUSSI (Elio Bailleul, Lexus
-//  Sceaux). Sur un site Lexus — ou dès qu'un lead est à son nom — le chef :
+//  v80 (29/10/2026) : CHEF DES VENTES QUI VEND AUSSI (site
+//  Lexus). Sur un site Lexus — ou dès qu'un lead est à son nom — le chef :
 //  * prend un lead du Pool lui-même (« Je le prends », sur la carte du Pool
 //    et dans la fiche du lead), comme un vendeur ;
 //  * retrouve ses leads dans un onglet « Mes leads » et les traite : la fiche
@@ -388,8 +388,8 @@
 //    du navigateur et nombre dans le titre de l'onglet à chaque arrivée.
 //    « Relance concession (48h) » ensuite, en orange. Type de traitement :
 //    champ BACS, sinon déduit de la source (marqué « ? »), via la file enrichie.
-//  * ÉCRAN DE SUPERVISION du chef du plateau (plateau_superviseurs, ID 323
-//    Magali Castets ; admin et directeur de groupe avec #supervision) :
+//  * ÉCRAN DE SUPERVISION du chef du plateau (plateau_superviseurs ;
+//    admin et directeur de groupe avec #supervision) :
 //    situation, leads 1h en direct (Confier à…), rappels dus, alertes,
 //    l'équipe (état, prises, part prise dans l'heure, délai, abandons
 //    rapides, activité), arrivées / prises par heure, transmissions aux
@@ -666,7 +666,7 @@
     return d.toDateString() === n.toDateString() ? hh(v) : jour(v) + ' ' + hh(v);
   }
   function plural(n, s, p) { return n + ' ' + (n > 1 ? (p || s + 's') : s); }
-  // BACS écrit souvent en capitales : « MOHAMED KEITA » → « Mohamed Keita ».
+  // BACS écrit souvent en capitales : « JEAN DUPONT » → « Jean Dupont ».
   function propre(s) {
     s = String(s || '').trim();
     if (!s || s !== s.toUpperCase()) return s;
@@ -3503,7 +3503,7 @@
       var ton = ACC_TONS[a.pastille_ton] ? a.pastille_ton : 'gris', tip = infobulleAcc(a);
       return ' <span class="acc-p acc-' + ton + '" title="' + esc(tip) + '" aria-label="' + esc(a.pastille_libelle + '. ' + tip.replace(/\n/g, '. ')) + '">' + esc(a.pastille_libelle) + '</span>';
     }
-    // v123 (demande de Julien Faugeras) : sur la fiche du lead, le suivi du
+    // v123 (demande d'un chef des ventes) : sur la fiche du lead, le suivi du
     // message automatique en clair, sous le bandeau Appeler / SMS / WhatsApp
     // (même contenu que l'infobulle de la pastille, une étape par ligne).
     function carteAcc(l) {
@@ -3643,7 +3643,7 @@
       if (S.dr && S.dr.id && !S.dr.demo) { var l = S.leads.find(function (x) { return Number(x.id_lead) === Number(S.dr.id); }); if (l) { S.dr.l = l; renderDrawerPreserve(); } }
       else if (S.cell && !$drawer.hidden) renderVolet();
     }
-    // v145 : e-mails « Prévenir » déjà envoyés (demande de J. Faugeras). Lus
+    // v145 : e-mails « Prévenir » déjà envoyés. Lus
     // dans la boîte du chef (ses propres envois, 7 derniers jours) et rangés
     // par vendeur destinataire : dernier envoi, nombre aujourd'hui, statut.
     function cleNom(s) { return String(s || '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/\s+/g, ' ').trim(); }
@@ -6256,7 +6256,7 @@
       } catch (e) { toast('Canal indisponible : ' + messageErreur(e), true); }
     }
     // v62 : SMS, WhatsApp, e-mail passent d'abord par les modèles du lead.
-    // ── Passer la main (26/11/2026, demande de J. Faugeras) ───────────────────
+    // ── Passer la main (26/11/2026) ───────────────────────────────────────────
     // Panneau commun à la fiche client et à la fiche d'un lead : le vendeur choisit
     // un collègue (l'équipe du site d'abord, les autres sites par filtres marque /
     // affaire / site / VN-VO et recherche), un motif et écrit une note de contexte.

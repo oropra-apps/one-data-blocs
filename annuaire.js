@@ -424,7 +424,7 @@ OD.define('annuaire', {
     if (sc.vnvo) h += '<span class="an-vnvo">' + esc(sc.vnvo) + '</span>';
     return h;
   }
-  // Téléphone affiché en clair : 06 27 27 75 07 plutôt que +33627277507.
+  // Téléphone affiché en clair : 06 12 34 56 78 plutôt que +33612345678.
   // normPhone() reste utilisée pour tel:/softphone, qui veulent le format E.164.
   function prettyPhone(num) {
     const t = (num || '').replace(/[^\d+]/g, '');

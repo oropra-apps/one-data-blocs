@@ -8,12 +8,12 @@
 //   fiche d'une société, l'onglet montre aussi les échanges en cours de ses
 //   interlocuteurs actifs ; sur la fiche d'un particulier, ceux des sociétés
 //   dont il est l'interlocuteur (RPC contacts_clients_lies). Chaque échange
-//   venu de l'autre fiche porte la mention « Fiche de … » (cas ROSSEEL : la
-//   commande sur la société, le lead, les appels et les mails sur Mme Rosseel).
+//   venu de l'autre fiche porte la mention « Fiche de … » (cas d'une
+//   commande sur la société, avec lead, appels et mails sur l'interlocutrice).
 // v14 (13/11/2026) : les pièces jointes des e-mails s'affichent toujours. Elles
 //   n'apparaissaient que si la liste arrivait déjà décodée : selon le module
 //   chargé en premier sur la fiche (historique, rdv…), elle restait en texte et
-//   la puce disparaissait (Kbis et justificatif de Mme ROSSEEL, 10/11).
+//   la puce disparaissait (Kbis et justificatif d'une cliente, 10/11).
 // v13 (06/11/2026) : appels d'un collègue — la carte affiche la durée et un
 //   résumé succinct (objet + suite) ; transcription et enregistrement restent
 //   réservés au vendeur et à sa hiérarchie (vue v_voip_calls_masked).

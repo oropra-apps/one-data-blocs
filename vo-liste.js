@@ -13,7 +13,7 @@
 //    et une icône de fichier reconnaissable par format (PDF, image, Word,
 //    Excel, e-mail Outlook).
 //  v45 (03/12/2026) : FICHE VO — deux onglets Planet VO², à la demande de
-//    Romain Blinet (directeur VO Team Colin) :
+//    la direction VO :
 //    * « Activité » : l'historique de l'onglet Activité de Planet VO² (statuts,
 //      prix, étapes de préparation, offres et bons de commande, photos,
 //      documents), filtrable par famille. public.vo_pvo_activite(vin) ; la base

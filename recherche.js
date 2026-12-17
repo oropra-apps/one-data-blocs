@@ -12,7 +12,7 @@
 //  disparaît (le clavier marche toujours) ; les Commandes passent en tête ;
 //  les lignes d'affaires (commandes, simulations, affaires) sont plus aérées,
 //  le montant décollé du texte.
-//  v3 (03/11/2026) : retour des séances de coaching (FY640CW ne remontait que
+//  v3 (03/11/2026) : retour des séances de coaching (une plaque ne remontait que
 //  le véhicule, pas sa vente VO). Les affaires se trouvent par tous leurs
 //  critères — numéro, client, véhicule, VIN, immatriculation — et se rangent
 //  en trois catégories : Commandes, Simulations, Affaires (opportunités).
@@ -20,7 +20,7 @@
 //  Base : od_rech_indexer_affaires / recherche_globale_etendue (migration
 //  20261103235500_recherche_affaires_simulations_commandes).
 //  v2 (03/11/2026) : quand la catégorie Clients a d'autres résultats (nom très
-//  porté : 41 CARON, 46 ROLLAND), le lien « Voir tous les résultats dans la
+//  porté : plus de 40 homonymes), le lien « Voir tous les résultats dans la
 //  Base client » remplace « précisez la recherche ». La Base client
 //  (client-search v23) reçoit la saisie et affiche EXACTEMENT les fiches que
 //  la recherche a trouvées (jusqu'à 200), dans le même ordre : elle appelle

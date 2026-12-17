@@ -1,5 +1,5 @@
 // ============================================================================
-//  v30 (16/11/2026) : retours de Julien Faugeras.
+//  v30 (16/11/2026) : retours d'un chef des ventes.
 //    - RETOUR ARRIÈRE : depuis la fiche de réalisation, ouvrir la fiche d'un
 //      client puis faire « Précédent » dans le navigateur rouvre la même
 //      bilatérale, sur le même indicateur, le même filtre et la même position

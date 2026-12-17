@@ -243,8 +243,8 @@
 //  marqués neutres (extra.neutre) : affichés en gris clair, rangés sous un
 //  chip « Autres (BACS) » qu'on peut décocher, en lecture seule (ils se
 //  modifient dans BACS), jamais « à conclure ».
-//  v28 (25/10/2026) : AGENDA SYNCHRONISÉ AVEC BACS (Team Colin, demande de
-//  Julien Faugeras). Chaque RDV, créneau et bilatérale posé, déplacé ou
+//  v28 (25/10/2026) : AGENDA SYNCHRONISÉ AVEC BACS (Team Colin, demande
+//  d'un chef des ventes). Chaque RDV, créneau et bilatérale posé, déplacé ou
 //  supprimé ici est reporté dans l'agenda BACS de son propriétaire (la base
 //  dépose le geste, l'extension l'écrit) ; les RDV pris dans BACS arrivent
 //  ici. Dans la fenêtre : INVITÉS, comme dans BACS (BACS leur écrit), état de

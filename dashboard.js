@@ -5,7 +5,7 @@
 //    jamais contactés devient cliquable : sa liste (client, véhicule,
 //    ancienneté, téléphone, ouvrir le lead) se déplie sous sa ligne. Même
 //    liste que la tuile « Jamais contactés » (dash2_liste), lue pour le site
-//    puis filtrée sur le vendeur. Demande de J. Faugeras, ticket #48.
+//    puis filtrée sur le vendeur. Ticket #48.
 //
 //  v64 (25/11/2026) : sous un site, seuls les vendeurs qui ont une activité
 //    dans l'univers affiché (VN, VO ou les deux) sont listés.
@@ -1404,8 +1404,8 @@ OD.define('dashboard', {
     // Corrigé le 14/10/2026 : le signe était inversé. « asc » triait du plus
     // grand au plus petit, et le tri par défaut l'inverse. Le constat du chef
     // désignait donc comme « écart le plus important » le vendeur LE PLUS
-    // PROCHE de son objectif (Christophe Da Silva 9/16 au lieu de Mohamed
-    // Hassaine 0/18), et les listes « leads en attente » ou « affaires
+    // PROCHE de son objectif (9 sur 16 au lieu d'un vendeur
+    // à 0 sur 18), et les listes « leads en attente » ou « affaires
     // froides » commençaient par le vendeur qui en avait le moins.
     function classement(A, f, ordre) {
       const l = A.vendeurs.slice();

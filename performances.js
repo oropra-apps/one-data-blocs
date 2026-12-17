@@ -134,7 +134,7 @@
 //  v52 (07/12/2026) : Facturation — le choix VN / VO / Toutes à côté des exports
 //    passait pour un filtre de l'écran : il disparaît. L'onglet VN exporte les
 //    commandes VN, l'onglet VO a son propre export des commandes BACS VO du mois.
-//  v51 (07/12/2026) : ORGANISATION VN / VO (demande de Romain Blinet).
+//  v51 (07/12/2026) : ORGANISATION VN / VO (demande de la direction VO).
 //    - Correctif : l'onglet « Contrôle de gestion » (et « Facturation ») était
 //      visible pour des rôles qui n'y ont pas droit, un style global annulant
 //      l'attribut hidden. Il est maintenant réellement masqué.
@@ -143,7 +143,7 @@
 //        VO : véhicules facturés (DMS) contre l'objectif saisonnalisé du site
 //             (Objectifs › VO), mois et cumul de l'année, % Easy, % crédit,
 //             pénétration financement, % TIS ; règle de comptage au choix
-//             (VoP, + marchands, toutes) ; export Excel au format de Romain.
+//             (VoP, + marchands, toutes) ; export Excel au format de la direction VO.
 //        VN : commandes et livraisons (AMC Toyota), reste à faire et carnet
 //             — déplacé depuis Contrôle de gestion.
 //      L'onglet s'ouvre en VO pour un profil VO, en VN sinon.
@@ -152,7 +152,7 @@
 //      PHEV, VU, Kinto et Arval ne s'affichent plus en VO. SQL : perf_lire
 //      (objectifs déduits des cibles), perf_facturation_vo.
 //  v50 (07/12/2026) : Contrôle de gestion › « Commandes et livraisons VN »
-//    (demande de Nadia Atlas). Par mois : commandes VN BACS (règle de
+//    (demande du contrôle de gestion). Par mois : commandes VN BACS (règle de
 //    Performances) contre l'objectif VN, livraisons = AMC Toyota contre
 //    l'objectif AMC de la concession, RESTE À FAIRE des deux, et carnet
 //    transmis non livré (livrable dans le mois, en retard, total) pour
@@ -169,7 +169,7 @@
 //    répartis au prorata des véhicules éligibles (AMC éligibles VN, labels et
 //    TIS VO) selon le bon de commande du VIN ; APV et reliquats restent en
 //    « non réparti » sous la concession. SQL : cg_primes_perimetre, cg_vop.
-//    Onglet Primes ouvert à Nadia et Vethaahini (visible_pour).
+//    Onglet Primes ouvert au contrôle de gestion (visible_pour).
 //  v48 (02/12/2026) : Primes constructeur — barèmes Toyota saisis par année
 //    (od_bronze.prime_bareme, cg_primes_bareme_enregistrer / _copier), potentiel
 //    et captation (palier maximum × volume réel), AMC VN inéligibles valorisés,
@@ -179,7 +179,7 @@
 //    vert (≥ 100 %), orange (seuil de déclenchement 87 % à 99 %) ou rouge
 //    (< 87 %), aussi dans la vue « Toutes » (par concession et par mois).
 //  v46 (02/12/2026) TEAM COLIN : Contrôle de gestion › « Primes constructeur »
-//    (demande de Nadia Atlas). Primes Toyota VN, VO et APV par concession,
+//    (demande du contrôle de gestion). Primes Toyota VN, VO et APV par concession,
 //    trimestre et mois, lues toutes les heures sur le portail Toyota « Suivi
 //    Performance Commerciale » par le robot de la VM (one-data-ingest,
 //    commande primes). Montants de Toyota tels quels, jamais recalculés ;
@@ -191,17 +191,17 @@
 //  v45 (27/11/2026) : suivi facturation VoP — objectifs de commandes VO des
 //    sites (OBJECTIF, somme des objectifs individuels) contre les VoP
 //    facturés : barre d'avancement + rythme attendu (jours lun-sam), par
-//    groupe, site et mois (demande de Nadia Atlas).
+//    groupe, site et mois (demande du contrôle de gestion).
 //  v44 (27/11/2026) TEAM COLIN : Contrôle de gestion › « Suivi facturation
-//    VoP » (demande de Nadia Atlas). Factures VO DBS hors ventes inter-groupe,
+//    VoP » (demande du contrôle de gestion). Factures VO DBS hors ventes inter-groupe,
 //    marchands (VoM) et casses, par mois, site et vendeur ; acheteurs pro à
 //    classer, reclassement d'un client, export Excel. SQL : cg_vop,
 //    cg_client_classer, cg_client_liste.
 //  v43 (26/11/2026) : contrôle des financements borné aux commandes créées
 //    depuis la synchronisation BACS ↔ EPOS (cg_config.financement_depuis,
 //    18/11/2026) — avant, la vérité était dans DBS.
-//  v42 (26/11/2026) TEAM COLIN : vue « Contrôle de gestion » (demande de Nadia
-//    Atlas), réservée aux administrateurs et directeurs de groupe. Deux
+//  v42 (26/11/2026) TEAM COLIN : vue « Contrôle de gestion » (demande du
+//    contrôle de gestion), réservée aux administrateurs et directeurs de groupe. Deux
 //    contrôles BACS ↔ DBS : commandes transmises TFR / validées / clôturées
 //    dont le véhicule est encore disponible dans DBS, et qualité de la saisie
 //    des financements DBS (produit, organisme, montant) face à la commande
@@ -1416,7 +1416,7 @@ OD.define('performances', {
   // Reste à faire : l'objectif du mois entier moins le réalisé — un nombre de
   // commandes à aller chercher, pas un pourcentage à interpréter. Le vendeur
   // est jugé sur son objectif de commandes ou, à défaut, sur le premier qui en
-  // porte un : Adrien Thivillon Oliva est suivi sur le Pro.
+  // porte un : certains vendeurs sont suivis sur le Pro.
   // Le « reste à faire » se lit sur l'objectif de commandes ou, à défaut, sur
   // le premier objectif SAISI. L'objectif de financement étant déduit du
   // réalisé, il ne peut pas servir de pivot : il serait toujours à moitié
@@ -2885,7 +2885,7 @@ OD.define('performances', {
 
   function ymd(d) { const y = d.getFullYear(), m = String(d.getMonth() + 1).padStart(2, '0'), j = String(d.getDate()).padStart(2, '0'); return y + '-' + m + '-' + j; }
 
-  // --- v55 : SÉLECTEUR DE PÉRIODE COMMUN (ticket #56, Vethaahini) -----------------
+  // --- v55 : SÉLECTEUR DE PÉRIODE COMMUN (ticket #56) -----------------------------
   // Même barre dans Commandes, Leads, Process et Contrôle de gestion :
   // année (liste), trimestres T1-T4, quadrimestres Q1-Q3, semestres S1-S2,
   // « Depuis 2023 », puis ‹ [calendrier] › qui décale d'un mois entier.
@@ -3465,7 +3465,7 @@ OD.define('performances', {
 
   // ==========================================================================
   //  v33 (18/11/2026) — VUE « PROCESS » (Team Colin) : respect des process.
-  //  Demande d'Aurélien Guyomard (DG) : chaque client croisé par un vendeur
+  //  Demande de la direction générale : chaque client croisé par un vendeur
   //  (lead contacté, appel entrant décroché de plus d'1 min, rendez-vous en
   //  concession) doit avoir un devis dans BACS. Une seule fonction SQL,
   //  perf_process_devis(deb, fin, sites, id_user) — propre au tenant.
@@ -3810,7 +3810,7 @@ OD.define('performances', {
 
   // ==========================================================================
   //  v42 (26/11/2026) — VUE « CONTRÔLE DE GESTION » (Team Colin)
-  //  Demande de Nadia Atlas (responsable du contrôle de gestion), réservée aux
+  //  Demande du contrôle de gestion, réservée aux
   //  administrateurs (rôle 1) et directeurs de groupe (rôle 8). Deux contrôles
   //  BACS ↔ DBS recalculés chaque jour par cg_calculer() :
   //   · « Non saisies dans DBS » : commande BACS transmise TFR, validée ou
@@ -5910,7 +5910,7 @@ OD.define('performances', {
     // ---- SUIVI FACTURATION VoP (v44) ---------------------------------------
     //  Factures VO DBS (avoirs et factures annulées exclus) classées :
     //  GROUPE (compte DBS « technique » ou affaire du groupe — vente
-    //  inter-site), CASSE et VoM (liste de Nadia, enrichissable ici), sinon
+    //  inter-site), CASSE et VoM (liste du contrôle de gestion, enrichissable ici), sinon
     //  VoP. Rattachement au site par le code site DBS de la facture.
     const LIB_CAT = { VoP: 'VoP', VoM: 'VoM (marchand)', CASSE: 'Casse', GROUPE: 'Inter-groupe' };
     function filtreesVop() {
@@ -6406,7 +6406,7 @@ OD.define('performances', {
     }
 
 
-    // ---- v51 : FACTURATION VO (Romain Blinet) ---------------------------------
+    // ---- v51 : FACTURATION VO -------------------------------------------------
     //  Véhicules VO facturés (DMS) contre l'objectif saisonnalisé du site
     //  (Objectifs › VO › Facturation par site), mois et cumul de l'année.
     //  Easy = factures en LOA, crédit = factures à crédit, pénétration = les

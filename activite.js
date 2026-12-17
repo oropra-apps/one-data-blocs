@@ -36,7 +36,7 @@
 //    Écran Site : l'anneau (toutes les commandes de la période) et le parcours
 //    (commandes issues des opportunités de la période) sont désormais nommés et
 //    leur écart expliqué ; colonne « Cdes issues » dans le tableau des vendeurs.
-//  v10 (02/11/2026) : écran « En direct » (demande de Julien Faugeras) — la
+//  v10 (02/11/2026) : écran « En direct » (demande d'un chef des ventes) — la
 //    journée en cours d'une concession, pensée pour le téléphone : totaux du
 //    jour comparés à la même heure il y a 7 jours (commandes VN transmises TFR,
 //    VO validées ou en attente d'approbation ; simulations = devis BACS),

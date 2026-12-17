@@ -176,7 +176,7 @@
 //  exactement les memes bords.
 //  Chaque ligne a trancher porte un champ de saisie libre, alimente par
 //  ref_type_client pour la civilite : BACS annoncait « Mme » pour un monsieur
-//  prenomme Francois Xavier, et l'arbitre devait fusionner l'erreur avant de
+//  au prenom compose, et l'arbitre devait fusionner l'erreur avant de
 //  la corriger dans la fiche.
 //  v23 (06/10/2026) : un echec du comptage n'efface plus le badge ni le
 //  bandeau d'arbitrage. Trois reponses 500 relevees en une heure dans la nuit
@@ -2123,7 +2123,7 @@ OD.define('topnav', {
   }
   // TROISIEME VOIE (06/10/2026) : aucune des deux valeurs proposees n'est
   // forcement juste. Cas rencontre ce soir — BACS propose « Mme » pour un
-  // monsieur prenomme Francois Xavier, et l'existante est vide : l'arbitre
+  // monsieur au prenom compose, et l'existante est vide : l'arbitre
   // n'avait d'autre choix que de fusionner une erreur, puis d'aller la corriger
   // dans la fiche. On ouvre donc une saisie libre a cote des deux propositions.
   // Pour la civilite, c'est le referentiel ref_type_client qui alimente la
@@ -2173,7 +2173,7 @@ OD.define('topnav', {
   // en face des autres (166,7 px contre 181,3 px, mesure au rendu).
   // La provenance est identique sur toutes les lignes, la
   // repeter dans chaque carte mangeait la largeur et coupait les valeurs au
-  // milieu des mots (« 12 RUE DE L'INSURRECTIO / N »).
+  // milieu des mots (« 12 RUE DE LA REPUBLIQU / E »).
   function arbEntete() {
     return '<div class="od-arb-cf od-arb-cols" aria-hidden="true"><div class="ck"></div>' +
       '<div class="he a">Existante</div>' +

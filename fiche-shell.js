@@ -4,7 +4,7 @@
 //  v19 (26/11/2026) : bouton « Passer la main » (vendeurs et chefs des ventes) :
 //  inviter un collègue du site sur ce client avec une note, et lui confier le
 //  suivi (ses leads ouverts sur ce client passent dans la file du collègue).
-//  Demande de J. Faugeras (Team Colin). RPC passer_main_contexte / passer_main.
+//  Demande d'un chef des ventes. RPC passer_main_contexte / passer_main.
 //  v18 (18/11/2026) : « Appeler » compose le fixe quand le client n'a pas de
 //  mobile ; sans aucun numéro, un message le dit (le clic ne faisait rien).
 //  v17 (04/11/2026) : onglet « Entourage » (module entourage v1) sur la fiche
@@ -152,7 +152,7 @@ OD.define('fiche-shell', {
   // ⚠️ v11 (05/10/2026) : la règle n'était appliquée que par la recherche
   // client et l'historique. Toute autre entrée — redirection après un
   // arbitrage, lien externe ?idvu=, lead management, kanban, agenda —
-  // ouvrait la fiche SANS cycle. Constaté sur la fiche 16674 ouverte après
+  // ouvrait la fiche SANS cycle. Constaté sur une fiche ouverte après
   // une fusion : aucun cycle, donc fiche non modifiable (la policy de mise
   // à jour de CLIENT passe par CYCLE_COM). Six cycles de consultation en
   // un mois sur tout le groupe.
@@ -364,7 +364,7 @@ OD.define('fiche-shell', {
     const head = doc.head || doc.getElementsByTagName('head')[0] || doc.documentElement;
     const st = doc.createElement('style'); st.id = 'fs-css'; st.textContent = CSS; head.appendChild(st);
   }
-  // ── Passer la main (26/11/2026, demande de J. Faugeras) ───────────────────
+  // ── Passer la main (26/11/2026) ───────────────────────────────────────────
   // Panneau commun à la fiche client et à la fiche d'un lead : le vendeur choisit
   // un collègue (l'équipe du site d'abord, les autres sites par filtres marque /
   // affaire / site / VN-VO et recherche), un motif et écrit une note de contexte.

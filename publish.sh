@@ -154,7 +154,7 @@ fi
 # Garde-fou (13/11/2026) : ne jamais écraser un correctif mis en ligne hors du dépôt.
 # L'agent de résolution épingle chez un client une version construite sur sa branche
 # (agent/ticket-N). Tant que sa pull request n'est pas fusionnée, la publication
-# suivante, faite depuis main, effaçait le correctif (menu « Vendeur » d'Alan, perdu
+# suivante, faite depuis main, effaçait le correctif (menu « Vendeur », perdu
 # à la v104). On vérifie donc, pour chaque tenant visé, que le commit de la version
 # en ligne est bien contenu dans HEAD, et qu'aucune pull request d'agent n'est
 # ouverte sur ce fichier.
