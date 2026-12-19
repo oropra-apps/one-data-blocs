@@ -4,6 +4,8 @@
 //    rattache à son lead une commande gagnée signée au nom d'un proche ou d'une société
 //    (lead_vente_declarer) ; le lead passe Vendu, le lien rejoint l'entourage ; annulable.
 //  v50 (17/12/2026) : choix « Aucun » pour le lien avec l'acheteur (pas de lien d'entourage).
+//  v51 (19/12/2026, ticket #80) : « Valider le rendez-vous » / « Planifier le rappel » toujours
+//    actifs ; s'il manque l'objet ou la date, le clic le dit au lieu de rester sans effet.
 //  Refonte du lead management sur le design system « One Data · Leads »,
 //  demandée par le groupe de travail Team Colin (UX proche d'UpYourLeads,
 //  aux couleurs One Data). NE REMPLACE PAS lead-mgmt : module à part, ouvert
@@ -1394,7 +1396,8 @@
           + '<div class="m-ligne"><input id="quand" class="od-input" type="datetime-local" value="' + esc(m.quand || '') + '" aria-label="Date et heure">' + (rdv ? '<select id="duree" class="od-input" aria-label="Durée">' + DUREES.map(function (d, i) { return '<option value="' + i + '"' + ((m.duree == null ? 1 : m.duree) === i ? ' selected' : '') + '>' + d[0] + '</option>'; }).join('') + '</select>' : '') + '</div>'
           + (rdv && l.tel ? '<label class="m-case"><input type="checkbox" id="sms"' + (m.sms !== false ? ' checked' : '') + '> Prévenir le client par SMS (le message de confirmation s\'ouvre prérempli)</label>' : '')
           + lab('Commentaire') + '<textarea id="note" class="od-input" placeholder="' + (rdv ? 'Ex. vient avec sa voiture pour la reprise' : 'Ce que vous avez promis au client') + '">' + esc(m.note || '') + '</textarea>'
-          + pied(rdv ? 'Valider le rendez-vous' : 'Planifier le rappel', !!m.quand && (!rdv || m.obj != null), m.pasJoint && preContact(l) ? 'Rappel par défaut (dans 2 h)' : null);
+          // Ticket #80 : bouton toujours actif ; l'objet ou la date manquants sont dits au clic.
+          + pied(rdv ? 'Valider le rendez-vous' : 'Planifier le rappel', true, m.pasJoint && preContact(l) ? 'Rappel par défaut (dans 2 h)' : null);
       } else if (m.type === 'perdu') {
         titre = 'Clôturer : perdu';
         p = l.statutLead === 'converti' ? 'Pourquoi le client ne donne-t-il pas suite ? Un compte rendu « Abandon » est écrit dans son dossier commercial, qui se ferme ; ses relances à venir sont conservées.' : 'Pourquoi le client ne donne-t-il pas suite ? Le lead se clôt aussi dans BACS.';
@@ -1518,6 +1521,10 @@
         m.err = 'Écrivez une note pour votre collègue (quelques mots sur le besoin du client) : elle est obligatoire pour passer la main.';
         render(); var tn = root.querySelector('#note'); if (tn) try { tn.focus(); } catch (e) {}
         return;
+      }
+      if ((m.type === 'rdv' && m.obj == null) || ((m.type === 'rdv' || m.type === 'rappel') && (!m.quand || isNaN(new Date(m.quand).getTime())))) {
+        m.err = m.type === 'rdv' && m.obj == null ? 'Choisissez l\'objet du rendez-vous (RDV Vente, Essai…).' : 'Choisissez quand : un créneau proposé, ou une date et une heure complètes.';
+        render(); return;
       }
       m.envoi = true; m.err = null; render();
       if (m.type === 'rappel') {
@@ -1772,8 +1779,8 @@
             .then(function (c) { mm.ctx = c || {}; if (S.modale === mm) render(); }).catch(echec);
         }
       }
-      else if (a === 'choix') { garderSaisie(); S.modale.c = Number(v); if (S.modale.type === 'rappel' || S.modale.type === 'rdv') S.modale.quand = isoLocal(CHOIX(S.modale.type)[Number(v)][1]()); }
-      else if (a === 'objet') { garderSaisie(); S.modale.obj = Number(v); }
+      else if (a === 'choix') { garderSaisie(); S.modale.c = Number(v); S.modale.err = null; if (S.modale.type === 'rappel' || S.modale.type === 'rdv') S.modale.quand = isoLocal(CHOIX(S.modale.type)[Number(v)][1]()); }
+      else if (a === 'objet') { garderSaisie(); S.modale.obj = Number(v); S.modale.err = null; }
       else if (a === 'motif') { garderSaisie(); S.modale.motif = Number(v); S.modale.err = null; }
       else if (a === 'va-bdc') { garderSaisie(); S.modale.bdc = v; S.modale.err = null; }
       else if (a === 'va-lien') { garderSaisie(); S.modale.lien = Number(v); S.modale.err = null; }
@@ -1810,7 +1817,7 @@
       if (e.target.id === 'cfq' && S.cf) { S.cf.q = e.target.value; render(); }
     });
     root.addEventListener('change', function (e) {
-      if (e.target.id === 'quand' && S.modale) { garderSaisie(); render(); }
+      if (e.target.id === 'quand' && S.modale) { garderSaisie(); S.modale.err = null; render(); }
       if (e.target.id === 'cfmod' && S.cf) { S.cf.mod = e.target.value; render(); }
       if (e.target.id === 'cftri' && S.cf) { S.cf.tri = e.target.value; render(); }
       if (e.target.id === 'perim') { S.sel = e.target.value ? e.target.value.split(',').map(Number) : null; S.vend = null; unF('tous'); S.fiche = null; S.siteOuvert = null; tout(); }
