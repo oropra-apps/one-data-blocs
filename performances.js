@@ -6,6 +6,9 @@
 //    boosters KINTO et LIS ; VO et APV : règles appliquées aux volumes publiés par Lexus)
 //    et les compare, concession par concession et mois par mois, au suivi Lexus reçu
 //    (export du groupe). SQL : cg_primes_lexus.
+//    Facturation VO › Détail et contrôle : le type de vente est celui de la facture (règle du
+//    contrôle de gestion, 21/12) — VO et VD comptent en VO, une facture VN reste VN ; libellés
+//    « VD/VK facturés en VN » remplacés par « Factures VD ». SQL : silver.facture_vo_prep_calcul.
 //  v87 (15/12/2026) : Facturation VO › Contre l'objectif : RESTE À FAIRE par paliers — ce qui
 //    manque pour 100 % de l'objectif, puis, une fois 100 % atteint, ce qui manque pour 120 %
 //    (tuile, colonne mois et cumul annuel de chaque périmètre, export Excel).
@@ -6059,11 +6062,11 @@ OD.define('performances', {
         + '<span class="pl-lbl">Catégorie de facture</span><div class="pl-seg" title="Choix multiple : cliquez plusieurs catégories">'
         + [['VoP', 'VoP'], ['VoM', 'VoM'], ['CASSE', 'Casse'], ['GROUPE', 'Inter-groupe']].map(x => '<button type="button" class="' + (catSel(x[0]) ? 'on' : '') + '" aria-pressed="' + catSel(x[0]) + '" data-cg-cat="' + x[0] + '">' + (catSel(x[0]) ? '✓ ' : '') + x[1] + '</button>').join('')
         + '<button type="button" class="' + (G.cats.length === CATS.length ? 'on' : '') + '" data-cg-cat="tout">Toutes</button></div>'
-        + '<span class="pl-lbl">VD/VK facturés en VN</span><div class="pl-seg">'
+        + '<span class="pl-lbl">Factures VD</span><div class="pl-seg">'
         + [['1', 'Inclus', 'Même comptage que le volet « Contre l\'objectif »'], ['0', 'Exclus', 'Factures de type VO seulement, comme l\'ancien Suivi facturation VoP']].map(x => '<button type="button" class="' + ((G.vdvk !== false) === (x[0] === '1') ? 'on' : '') + '" data-cg-vdvk="' + x[0] + '" title="' + e(x[2]) + '">' + x[1] + '</button>').join('') + '</div>'
         + '<input type="search" class="cg-q" data-cg-q placeholder="Client, VIN, n° de facture, vendeur…" value="' + e(G.q) + '">'
         + '<span class="cg-outils"><button type="button" class="cg-btn" data-cg-xls>⇩ Excel</button></span></div>';
-      h += '<div class="pp-regles cg-regle"><b>La règle :</b> la catégorie suit le <b>type de client du DMS</b>, comme les tableaux du contrôle de gestion. <b>Inter-groupe</b> : compte DBS « technique », client de type Rétrocession ou CG, ou société du groupe. <b>VoM</b> : Marchand VO, MRA, Garage / carrosserie. <b>Casse</b> : Casse. Tout autre type est une <b>VoP</b>. Un reclassement saisi ici (colonne Catégorie) l\'emporte sur le DMS ; sans fiche client dans le DMS, la liste de classement s\'applique. Les factures annulées par un avoir sont exclues. <b>VD/VK facturés en VN</b> : véhicules typés VD dans le DMS, et VK chez Lexus ; ce sont des VO, comptés par défaut.</div>';
+      h += '<div class="pp-regles cg-regle"><b>La règle :</b> la catégorie suit le <b>type de client du DMS</b>, comme les tableaux du contrôle de gestion. <b>Inter-groupe</b> : compte DBS « technique », client de type Rétrocession ou CG, ou société du groupe. <b>VoM</b> : Marchand VO, MRA, Garage / carrosserie. <b>Casse</b> : Casse. Tout autre type est une <b>VoP</b>. Un reclassement saisi ici (colonne Catégorie) l\'emporte sur le DMS ; sans fiche client dans le DMS, la liste de classement s\'applique. Les factures annulées par un avoir sont exclues. <b>Type de vente</b> : celui porté par la facture dans le DMS. Une facture VO ou VD compte en VO (les factures VD sont comptées par défaut), une facture VN reste une vente VN, même si le véhicule est un VD ou un VK.</div>';
       if (toast) h += '<div class="cg-toast">' + toast + '</div>';
       if (!charge) return h + '<div class="pl-vide">Chargement des factures…</div>';
       if (erreur) return h + '<div class="pl-vide err">Le suivi n\'a pas pu être chargé : ' + e(erreur) + '</div>';
@@ -7524,7 +7527,7 @@ OD.define('performances', {
         'Réseau': propre(l.reseau || ''), 'Affaire': propre(l.affaire || ''), 'Site': propre(l.site || ''),
         'Département': l.dep || '', 'Vendeur': propre(l.vendeur || ''),
         'Client facturé': l.client || '', 'Utilisateur': l.utilisateur || '', 'Type de compte DBS': l.type_compte || '',
-        'Catégorie': LIB_CAT[l.cat] || l.cat, 'VD/VK facturé en VN': l.vdvk ? 'oui' : '', 'Financement': l.fin || '',
+        'Catégorie': LIB_CAT[l.cat] || l.cat, 'Facture VD': l.vdvk ? 'oui' : '', 'Financement': l.fin || '',
         'Véhicule': l.desig || '', 'VIN': l.vin || '',
         'CA véhicule HT': l.ca_veh != null ? Number(l.ca_veh) : null, 'Montant HT facture': l.mht != null ? Number(l.mht) : null
       }));
