@@ -5,7 +5,9 @@
 //    financement lus dans le DWH DBS, paliers, plafond à 80 %, rattrapage trimestriel,
 //    boosters KINTO et LIS ; VO et APV : règles appliquées aux volumes publiés par Lexus)
 //    et les compare, concession par concession et mois par mois, au suivi Lexus reçu
-//    (export du groupe). SQL : cg_primes_lexus.
+//    (export du groupe). Trois montants : One Data (volumes DMS + BACS, accords nationaux
+//    écartés), règles appliquées aux volumes Lexus, suivi Lexus ; « à réclamer ou vérifier »
+//    = règles − Lexus, « écart de volumes » = One Data − règles. SQL : cg_primes_lexus.
 //    Facturation VO › Détail et contrôle : le type de vente est celui de la facture (règle du
 //    contrôle de gestion, 21/12) — VO et VD comptent en VO, une facture VN reste VN ; libellés
 //    « VD/VK facturés en VN » remplacés par « Factures VD ». SQL : silver.facture_vo_prep_calcul.
@@ -6836,8 +6838,8 @@ OD.define('performances', {
       if (!FACT && P.marque !== 'TOYOTA') {
         const R = resumeLexus();
         if (R) h += volet('lexcalc', 'Primes Lexus · calcul One Data et suivi Lexus',
-          '<span class="pr-chip">One Data ' + kEur(R.od) + '</span><span class="pr-chip">Lexus ' + kEur(R.lx) + '</span>'
-          + '<span class="pr-chip ' + (Math.abs(R.od - R.lx) < 1 ? '' : 'warn') + '">écart ' + (R.od - R.lx > 0 ? '+' : '') + kEur(R.od - R.lx) + '</span>',
+          '<span class="pr-chip">Suivi Lexus ' + kEur(R.lx) + '</span><span class="pr-chip">Règles ' + kEur(R.rg) + '</span>'
+          + '<span class="pr-chip ' + (Math.abs(R.rg - R.lx) < 1 ? '' : 'warn') + '">à réclamer ou vérifier ' + (R.rg - R.lx > 0 ? '+' : '') + kEur(R.rg - R.lx) + '</span>',
           corpsLexus);
       }
 
@@ -6852,74 +6854,71 @@ OD.define('performances', {
       return h + piedPrimes();
     }
     // -- v88 : primes Lexus calculées par One Data ----------------------------------
-    function lignesLx(ce) { return ((dataLx && dataLx.lignes) || []).filter(l => (!ce || l.code_ce === ce) && (!P.ce || l.code_ce === P.ce)); }
-    function sommeLx(L, cat) {
-      const M = L.filter(l => l.cat === cat);
-      return { od: M.reduce((a, l) => a + n0(l.prime_od), 0), lx: M.reduce((a, l) => a + n0(l.prime_lexus), 0) };
+    // Trois montants : One Data (volumes DMS + BACS), règles appliquées aux volumes Lexus, suivi Lexus.
+    function lignesLx(ce) { return ((dataLx && dataLx.lignes) || []).filter(l => (!ce || l.code_ce === ce) && (!P.ce || l.code_ce === P.ce) && (!P.lxcat || l.cat === P.lxcat)); }
+    const rgLx = l => l.prime_regles == null ? n0(l.prime_od) : n0(l.prime_regles);
+    function sommeLx(L) {
+      return { od: L.reduce((a, l) => a + n0(l.prime_od), 0), rg: L.reduce((a, l) => a + rgLx(l), 0), lx: L.reduce((a, l) => a + n0(l.prime_lexus), 0) };
     }
-    function resumeLexus() {
-      const L = lignesLx(null);
-      if (!L.length) return null;
-      return { od: L.reduce((a, l) => a + n0(l.prime_od), 0), lx: L.reduce((a, l) => a + n0(l.prime_lexus), 0) };
-    }
+    function resumeLexus() { const L = lignesLx(null); return L.length ? sommeLx(L) : null; }
     const libCeLx = ce => { const c = ((dataPrBrut && dataPrBrut.concessions) || []).find(x => x.code_ce === ce); return c ? c.libelle : 'Concession ' + ce; };
     const ecartLx = v => { const x = Math.round(n0(v)); return x === 0 ? '<span class="pl-pill ok">=</span>' : '<span class="pl-pill ' + (x > 0 ? 'warn' : 'crit') + '">' + (x > 0 ? '+' : '') + x.toLocaleString('fr-FR') + ' €</span>'; };
     const deuxLx = (a, b) => { const na = a == null ? '—' : nbPr(a), nb = b == null ? '—' : nbPr(b); return a != null && b != null && Number(a) !== Number(b) ? '<b class="pr-lx-d">' + na + '</b> <i>' + nb + '</i>' : na + ' <i>' + nb + '</i>'; };
+    const palLx = (v, vide) => v ? e(v) : '<span class="pl-na">' + (vide || '—') + '</span>';
     function corpsLexus() {
       const L = lignesLx(null);
       const ces = [...new Set(L.map(l => l.code_ce))].sort((a, b) => libCeLx(a).localeCompare(libCeLx(b), 'fr'));
-      let h = '<p class="pr-aide">One Data calcule lui-même les primes Lexus ' + n0(dataLx.annee) + ' avec les règles de la politique commerciale (annexe 1), puis les met en face du <b>suivi Lexus</b> reçu dans l\'export du groupe. '
-        + '<b>VN</b> : AMC, codes AMC, financement LFS + KINTO lus dans le DMS (DWH DBS) ; objectifs fixés par Lexus. <b>VO</b> et <b>APV</b> : One Data n\'a pas encore sa propre source des labels Lexus Préférence, des contrats LIS ni des achats de pièces ; il applique les règles aux volumes publiés par Lexus. '
-        + 'Un écart signale soit un volume différent (DMS contre Lexus), soit une règle que le suivi Lexus n\'applique pas. Cliquez une concession pour le détail mois par mois.</p>';
-      h += '<div class="pl-tw"><table class="pl-t pr-t pr-lx"><thead><tr><th class="l">Concession</th>'
-        + CATS_PR.map(c => '<th>' + c + ' One Data</th><th>' + c + ' Lexus</th>').join('') + '<th>Total One Data</th><th>Total Lexus</th><th>Écart</th></tr></thead><tbody>';
-      const T = { od: 0, lx: 0 }, TC = {};
+      let h = '<p class="pr-aide">Trois montants par concession. <b>One Data</b> : les règles de la politique commerciale Lexus ' + n0(dataLx.annee) + ' (annexe 1) appliquées aux volumes VN du DMS, complétés par BACS (les AMC de clients sous accord national, comme les taxis, ne comptent pas en valeur). '
+        + '<b>Règles sur volumes Lexus</b> : les mêmes règles appliquées aux volumes que Lexus publie. <b>Suivi Lexus</b> : ce que Lexus annonce dans l\'export du groupe.</p>'
+        + '<p class="pr-aide"><b>« À réclamer ou vérifier »</b> = règles sur volumes Lexus − suivi Lexus : une règle que Lexus n\'a pas appliquée. <b>« Écart de volumes »</b> = One Data − règles sur volumes Lexus : le DMS et Lexus ne comptent pas les mêmes véhicules. '
+        + 'VO et APV : One Data n\'a pas encore de source propre (labels Lexus Préférence, LIS, achats de pièces), les deux calculs partent des volumes Lexus.</p>';
+      h += '<div class="pl-bar pr-bar"><div class="pl-seg">' + [['', 'Toutes'], ['VN', 'VN'], ['VO', 'VO'], ['APV', 'APV']].map(x => '<button type="button" class="' + ((P.lxcat || '') === x[0] ? 'on' : '') + '" data-pr-lxcat="' + x[0] + '">' + x[1] + '</button>').join('') + '</div></div>';
+      h += '<div class="pl-tw"><table class="pl-t pr-t pr-lx"><thead><tr><th class="l">Concession</th><th>One Data<br><small>DMS + BACS</small></th><th>Règles sur<br>volumes Lexus</th><th>Suivi Lexus</th><th>À réclamer<br>ou vérifier</th><th>Écart de<br>volumes</th></tr></thead><tbody>';
+      const T = { od: 0, rg: 0, lx: 0 };
       ces.forEach(ce => {
-        const M = lignesLx(ce), ouvert = P.lxce === ce;
-        let od = 0, lx = 0;
-        h += '<tr class="pr-l" data-pr-lxce="' + e(ce) + '"><td class="l">' + (ouvert ? '▾ ' : '▸ ') + e(libCeLx(ce)) + '</td>';
-        CATS_PR.forEach(c => { const x = sommeLx(M, c); od += x.od; lx += x.lx; TC[c] = TC[c] || { od: 0, lx: 0 }; TC[c].od += x.od; TC[c].lx += x.lx; h += '<td>' + eurPr(x.od) + '</td><td>' + eurPr(x.lx) + '</td>'; });
-        T.od += od; T.lx += lx;
-        h += '<td><b>' + eurPr(od) + '</b></td><td><b>' + eurPr(lx) + '</b></td><td>' + ecartLx(od - lx) + '</td></tr>';
-        if (ouvert) h += '<tr class="pr-det"><td colspan="' + (4 + 2 * CATS_PR.length) + '">' + detailLexus(M) + '</td></tr>';
+        const M = lignesLx(ce), x = sommeLx(M), ouvert = P.lxce === ce;
+        T.od += x.od; T.rg += x.rg; T.lx += x.lx;
+        h += '<tr class="pr-l" data-pr-lxce="' + e(ce) + '"><td class="l">' + (ouvert ? '▾ ' : '▸ ') + e(libCeLx(ce)) + '</td><td>' + eurPr(x.od) + '</td><td>' + eurPr(x.rg) + '</td><td>' + eurPr(x.lx) + '</td><td>' + ecartLx(x.rg - x.lx) + '</td><td>' + ecartLx(x.od - x.rg) + '</td></tr>';
+        if (ouvert) h += '<tr class="pr-det"><td colspan="6">' + detailLexus(M) + '</td></tr>';
       });
-      if (ces.length > 1) h += '<tr class="pr-tot"><td class="l">Total</td>' + CATS_PR.map(c => '<td>' + eurPr((TC[c] || {}).od) + '</td><td>' + eurPr((TC[c] || {}).lx) + '</td>').join('')
-        + '<td>' + eurPr(T.od) + '</td><td>' + eurPr(T.lx) + '</td><td>' + ecartLx(T.od - T.lx) + '</td></tr>';
+      if (ces.length > 1) h += '<tr class="pr-tot"><td class="l">Total</td><td>' + eurPr(T.od) + '</td><td>' + eurPr(T.rg) + '</td><td>' + eurPr(T.lx) + '</td><td>' + ecartLx(T.rg - T.lx) + '</td><td>' + ecartLx(T.od - T.rg) + '</td></tr>';
       h += '</tbody></table></div>';
-      h += '<p class="pr-aide">Pas encore calculés : booster EV (son objectif dépend du potentiel annuel, non publié), rattrapage annuel financement, rattrapage semestriel APV, plafond des AMC 14 (LCD), prime qualité SPQ (annexe 2, notes à fournir). '
-        + 'Les AMC d\'accords nationaux ne sont pas repérables dans le DMS : One Data les compte éligibles. Données : DMS reçu le ' + e(dateFr(dataLx.maj_dwh)) + ' · suivi Lexus du ' + e(dateFr(dataLx.maj_lexus)) + '.</p>';
+      h += '<p class="pr-aide">Pas encore calculés : booster EV (son objectif dépend du potentiel annuel, non publié), rattrapage annuel financement, rattrapage semestriel APV, plafond des AMC 14 (LCD), prime qualité SPQ (annexe 2). '
+        + 'Données : DMS reçu le ' + e(dateFr(dataLx.maj_dwh)) + ' · suivi Lexus du ' + e(dateFr(dataLx.maj_lexus)) + '.</p>';
       return h;
     }
     function detailLexus(M) {
       let h = '';
       const vnm = M.filter(l => l.cat === 'VN' && l.niveau === 'mois'), vnt = M.filter(l => l.cat === 'VN' && l.niveau === 'trimestre');
       if (vnm.length) {
-        h += '<h4 class="pr-sous-t">VN · prime de volume mensuelle <small>(en gras : One Data ; en italique : Lexus)</small></h4><div class="pl-tw"><table class="pl-t pr-t pr-lx-m"><thead><tr><th class="l">Mois</th><th>Objectif</th><th>AMC</th><th>AMC éligibles</th><th>LFS + KINTO</th><th class="l">Palier One Data</th><th class="l">Palier Lexus</th><th>Prime One Data</th><th>Prime Lexus</th><th>Écart</th></tr></thead><tbody>';
+        h += '<h4 class="pr-sous-t">VN · prime de volume mensuelle <small>(volumes : One Data en gras, Lexus en italique)</small></h4><div class="pl-tw"><table class="pl-t pr-t pr-lx-m"><thead><tr><th class="l">Mois</th><th>Objectif</th><th>AMC</th><th>AMC éligibles</th><th>LFS + KINTO</th><th class="l">Palier One Data</th><th class="l">Palier selon les règles</th><th class="l">Palier Lexus</th><th>One Data</th><th>Règles</th><th>Lexus</th><th>À réclamer</th></tr></thead><tbody>';
         vnm.forEach(l => {
           const d = l.detail || {};
-          h += '<tr><td class="l">' + MOIS[l.mois - 1] + '</td><td>' + nbPr(l.objectif) + '</td><td>' + deuxLx(l.realise_od, l.realise_lexus) + '</td><td>' + deuxLx(l.eligible_od, l.eligible_lexus) + '</td><td>' + deuxLx(l.financement_od, l.financement_lexus) + '</td>'
-            + '<td class="l">' + (l.palier_od ? e(l.palier_od) : '<span class="pl-na">sous 80 %</span>') + (d['Plafonné à 80 % (mois précédent sous 80 %)'] ? ' <span class="pl-pill warn" title="Le mois précédent était sous 80 % : la règle plafonne ce mois au palier 80 %">plafonné</span>' : '') + '</td>'
-            + '<td class="l">' + (l.palier_lexus ? e(l.palier_lexus) : '<span class="pl-na">—</span>') + '</td><td>' + eurPr(l.prime_od) + '</td><td>' + eurPr(l.prime_lexus) + '</td><td>' + ecartLx(l.ecart) + '</td></tr>';
+          const plaf = k => d[k] ? ' <span class="pl-pill warn" title="Mois précédent sous 80 % : la règle plafonne ce mois au palier 80 %">plafonné</span>' : '';
+          h += '<tr><td class="l">' + MOIS[l.mois - 1] + '</td><td>' + nbPr(l.objectif) + '</td><td>' + deuxLx(l.realise_od, l.realise_lexus) + '</td><td>' + deuxLx(l.eligible_od, l.eligible_lexus)
+            + (d['AMC sous accord national (BACS)'] ? ' <small title="AMC de clients sous accord national, repérés dans BACS">(' + nbPr(d['AMC sous accord national (BACS)']) + ' accord)</small>' : '') + '</td><td>' + deuxLx(l.financement_od, l.financement_lexus) + '</td>'
+            + '<td class="l">' + palLx(l.palier_od, 'sous 80 %') + plaf('Plafonné à 80 % (One Data)') + '</td><td class="l">' + palLx(l.palier_regles, 'sous 80 %') + plaf('Plafonné à 80 % (volumes Lexus)') + '</td><td class="l">' + palLx(l.palier_lexus) + '</td>'
+            + '<td>' + eurPr(l.prime_od) + '</td><td>' + eurPr(rgLx(l)) + '</td><td>' + eurPr(l.prime_lexus) + '</td><td>' + ecartLx(l.ecart_regles == null ? l.ecart : l.ecart_regles) + '</td></tr>';
         });
         vnt.forEach(l => {
           const d = l.detail || {};
-          const qui = [['Rattrapage trimestriel', 'rattrapage'], ['Booster KINTO', 'booster KINTO'], ['Booster LIS', 'booster LIS']].filter(x => n0(d[x[0]])).map(x => x[1] + ' ' + kEur(d[x[0]])).join(' · ');
-          h += '<tr class="pr-trim"><td class="l">' + e(l.periode) + '</td><td>' + nbPr(l.objectif) + '</td><td>' + nbPr(l.realise_od) + '</td><td>' + nbPr(l.eligible_od) + '</td><td>' + nbPr(l.financement_od) + '</td>'
-            + '<td class="l" colspan="2">' + (qui || 'ni rattrapage ni booster') + (d['Conditions de rattrapage (Lexus)'] ? ' <small>· rattrapage selon Lexus : ' + e(d['Conditions de rattrapage (Lexus)']) + '</small>' : '') + '</td>'
-            + '<td>' + eurPr(l.prime_od) + '</td><td>' + eurPr(l.prime_lexus) + '</td><td>' + ecartLx(l.ecart) + '</td></tr>';
+          const qui = [['Rattrapage (volumes Lexus)', 'rattrapage'], ['Booster KINTO (volumes Lexus)', 'booster KINTO'], ['Booster LIS (volumes Lexus)', 'booster LIS']].filter(x => n0(d[x[0]])).map(x => x[1] + ' ' + kEur(d[x[0]])).join(' · ');
+          h += '<tr class="pr-trim"><td class="l">' + e(l.periode) + '</td><td>' + nbPr(l.objectif) + '</td><td>' + deuxLx(l.realise_od, l.realise_lexus) + '</td><td>' + deuxLx(l.eligible_od, l.eligible_lexus) + '</td><td>' + deuxLx(l.financement_od, l.financement_lexus) + '</td>'
+            + '<td class="l" colspan="3">Selon les règles : ' + (qui || 'ni rattrapage ni booster') + (d['Conditions de rattrapage (Lexus)'] ? ' <small>· rattrapage selon Lexus : ' + e(d['Conditions de rattrapage (Lexus)']) + '</small>' : '') + '</td>'
+            + '<td>' + eurPr(l.prime_od) + '</td><td>' + eurPr(rgLx(l)) + '</td><td>' + eurPr(l.prime_lexus) + '</td><td>' + ecartLx(l.ecart_regles == null ? l.ecart : l.ecart_regles) + '</td></tr>';
         });
         h += '</tbody></table></div>';
       }
       const vo = M.filter(l => l.cat === 'VO');
       if (vo.length) {
-        h += '<h4 class="pr-sous-t">VO · labels Lexus Préférence et LIS</h4><div class="pl-tw"><table class="pl-t pr-t"><thead><tr><th class="l">Mois</th><th>Objectif</th><th>Labels</th><th>Labels éligibles</th><th>LIS</th><th class="l">Palier One Data</th><th class="l">Palier Lexus</th><th>Prime One Data</th><th>Prime Lexus</th><th>Écart</th></tr></thead><tbody>';
-        vo.forEach(l => { h += '<tr><td class="l">' + MOIS[l.mois - 1] + '</td><td>' + nbPr(l.objectif) + '</td><td>' + nbPr(l.realise_od) + '</td><td>' + nbPr(l.eligible_od) + '</td><td>' + nbPr((l.detail || {}).LIS) + '</td><td class="l">' + (l.palier_od ? e(l.palier_od) : '<span class="pl-na">sous 80 %</span>') + '</td><td class="l">' + (l.palier_lexus ? e(l.palier_lexus) : '<span class="pl-na">—</span>') + '</td><td>' + eurPr(l.prime_od) + '</td><td>' + eurPr(l.prime_lexus) + '</td><td>' + ecartLx(l.ecart) + '</td></tr>'; });
+        h += '<h4 class="pr-sous-t">VO · labels Lexus Préférence et LIS <small>(volumes Lexus)</small></h4><div class="pl-tw"><table class="pl-t pr-t"><thead><tr><th class="l">Mois</th><th>Objectif</th><th>Labels</th><th>Labels éligibles</th><th>LIS</th><th class="l">Palier selon les règles</th><th class="l">Palier Lexus</th><th>Règles</th><th>Lexus</th><th>À réclamer</th></tr></thead><tbody>';
+        vo.forEach(l => { h += '<tr><td class="l">' + MOIS[l.mois - 1] + '</td><td>' + nbPr(l.objectif) + '</td><td>' + nbPr(l.realise_lexus) + '</td><td>' + nbPr(l.eligible_lexus) + '</td><td>' + nbPr((l.detail || {}).LIS) + '</td><td class="l">' + palLx(l.palier_od, 'sous 80 %') + '</td><td class="l">' + palLx(l.palier_lexus) + '</td><td>' + eurPr(rgLx(l)) + '</td><td>' + eurPr(l.prime_lexus) + '</td><td>' + ecartLx(rgLx(l) - n0(l.prime_lexus)) + '</td></tr>'; });
         h += '</tbody></table></div>';
       }
       const apv = M.filter(l => l.cat === 'APV');
       if (apv.length) {
-        h += '<h4 class="pr-sous-t">APV · achats de pièces (trimestre)</h4><div class="pl-tw"><table class="pl-t pr-t"><thead><tr><th class="l">Trimestre</th><th>Objectif</th><th>Achats</th><th>Atteinte</th><th>Famille la plus basse</th><th>Trimestre précédent</th><th class="l">Palier One Data</th><th>Prime One Data</th><th>Prime Lexus</th><th>Écart</th></tr></thead><tbody>';
-        apv.forEach(l => { const d = l.detail || {}; h += '<tr><td class="l">' + e(l.periode) + '</td><td>' + eurPr(l.objectif) + '</td><td>' + eurPr(l.realise_od) + '</td><td>' + nbPr(d['Atteinte globale %']) + ' %</td><td>' + (d['Plus faible famille %'] == null ? '—' : nbPr(d['Plus faible famille %']) + ' %') + '</td><td>' + (d['Trimestre précédent %'] == null ? '—' : nbPr(d['Trimestre précédent %']) + ' %') + '</td><td class="l">' + (l.palier_od ? e(l.palier_od) : '<span class="pl-na">non éligible</span>') + '</td><td>' + eurPr(l.prime_od) + '</td><td>' + eurPr(l.prime_lexus) + '</td><td>' + ecartLx(l.ecart) + '</td></tr>'; });
+        h += '<h4 class="pr-sous-t">APV · achats de pièces (trimestre) <small>(volumes Lexus)</small></h4><div class="pl-tw"><table class="pl-t pr-t"><thead><tr><th class="l">Trimestre</th><th>Objectif</th><th>Achats</th><th>Atteinte</th><th>Famille la plus basse</th><th>Trimestre précédent</th><th class="l">Palier selon les règles</th><th>Règles</th><th>Lexus</th><th>À réclamer</th></tr></thead><tbody>';
+        apv.forEach(l => { const d = l.detail || {}; h += '<tr><td class="l">' + e(l.periode) + '</td><td>' + eurPr(l.objectif) + '</td><td>' + eurPr(l.realise_lexus) + '</td><td>' + nbPr(d['Atteinte globale %']) + ' %</td><td>' + (d['Plus faible famille %'] == null ? '—' : nbPr(d['Plus faible famille %']) + ' %') + '</td><td>' + (d['Trimestre précédent %'] == null ? '—' : nbPr(d['Trimestre précédent %']) + ' %') + '</td><td class="l">' + palLx(l.palier_od, 'non éligible') + '</td><td>' + eurPr(rgLx(l)) + '</td><td>' + eurPr(l.prime_lexus) + '</td><td>' + ecartLx(rgLx(l) - n0(l.prime_lexus)) + '</td></tr>'; });
         h += '</tbody></table><p class="pr-aide">Éligible si l\'atteinte du trimestre est d\'au moins 90 %, chaque famille au moins 70 % et le trimestre précédent au moins 70 %.</p></div>';
       }
       return h;
@@ -7281,6 +7280,7 @@ OD.define('performances', {
       on('[data-pr-xlsper]', 'click', ev => { ev.stopPropagation(); envoyerXls(ev.currentTarget, exportPerimetre(), 'primes_toyota_par_site_vendeur_' + (P.cat || 'VN_VO_APV') + '_' + (P.annee || '') + (P.ce ? '_' + P.ce : '') + '.xlsx', 'Primes par site'); });
       on('tr[data-pr-site]', 'click', ev => { const c = ev.currentTarget.getAttribute('data-pr-site'); P.ce = P.ce === c ? null : c; P.page = 200; if (P.onglet) chargerDetail(); else rendre(); });
       on('tr[data-pr-lxce]', 'click', ev => { const c = ev.currentTarget.getAttribute('data-pr-lxce'); P.lxce = P.lxce === c ? null : c; rendre(); });
+      on('[data-pr-lxcat]', 'click', ev => { P.lxcat = ev.currentTarget.getAttribute('data-pr-lxcat') || ''; rendre(); });
       on('tr[data-pr-ouvrir]', 'click', ev => { const k = ev.currentTarget.getAttribute('data-pr-ouvrir'); P.ouvert[k] = !P.ouvert[k]; rendre(); });
       on('[data-pr-onglet]', 'click', ev => { const o = ev.currentTarget.getAttribute('data-pr-onglet'); P.onglet = P.onglet === o ? '' : o; P.page = 200; P.inel = false; if (P.onglet) chargerDetail(); else rendre(); });
       on('[data-pr-t]', 'click', ev => { P.t = Number(ev.currentTarget.getAttribute('data-pr-t')); P.page = 200; chargerDetail(); });
