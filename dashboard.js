@@ -1,5 +1,14 @@
 // ============================================================================
-//  DASHBOARD — module One Data (OD.define)   v66 — PROFIL TEAM COLIN
+//  DASHBOARD — module One Data (OD.define)   v67 — PROFIL TEAM COLIN
+//
+//  v67 (22/12/2026) : DÉTAIL RÉEL ET EXPORT EXCEL. Le volet d'un indicateur
+//    montre les lignes elles-mêmes (commandes, factures VO, véhicules en stock,
+//    leads, rendez-vous) lues par dash_detail et réduites aux vendeurs et sites
+//    que la tuile additionne ; la synthèse par vendeur ou site reste à un clic.
+//    Les deux s'exportent en Excel (ExcelJS). Nouvel indicateur « Rendez-vous
+//    du jour ». Départ commun : commandes VN et à approuver VN, labels VO et à
+//    approuver VO, leads jamais contactés et rendez-vous du jour. Tuiles à une
+//    seule bordure. Rythme : tous les vendeurs qui ont commandé, et un total.
 //
 //  v66 (22/12/2026) : INDICATEURS DE TÊTE EN TROIS LIGNES, AU CHOIX DE CHAQUE
 //    UTILISATEUR. Une ligne VN, une ligne VO, une ligne transverse (leads,
@@ -339,6 +348,23 @@ OD.define('dashboard', {
   font-weight:600;border-bottom:1px solid transparent}
 #dash-root .dcli:hover{border-bottom-color:currentColor}
 #dash-root .dnote{font-size:11.5px;color:var(--ink-3);margin-top:8px;line-height:1.5}
+#dash-root .dtiroir .ddet{grid-column:1/-1;min-width:0}
+#dash-root .ddet-barre{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:0 0 8px}
+#dash-root .ddet-onglets{display:inline-flex;background:var(--calme-bg);border-radius:9px;padding:3px;gap:2px}
+#dash-root .ddet-onglets button{font:inherit;font-size:12.5px;font-weight:700;border:0;background:none;color:var(--ink-2);padding:5px 12px;border-radius:7px;cursor:pointer}
+#dash-root .ddet-onglets button[aria-pressed="true"]{background:var(--card);color:var(--bleu);box-shadow:0 1px 2px rgba(42,94,169,.15)}
+#dash-root .ddet-n{font-size:12px;font-weight:700;color:var(--ink-3)}
+#dash-root .dxls{margin-left:auto;display:inline-flex;align-items:center;gap:6px;font:inherit;font-size:12.5px;font-weight:700;
+  color:var(--m-vert);background:var(--card);border:1px solid var(--line-2);border-radius:8px;padding:6px 12px;cursor:pointer}
+#dash-root .dxls:hover{border-color:var(--m-vert)}
+#dash-root .dxls:disabled{opacity:.5;cursor:default}
+#dash-root .ddet .dscroll{max-height:440px}
+#dash-root .ddet td.txt{text-align:left;white-space:nowrap;max-width:260px;overflow:hidden;text-overflow:ellipsis}
+#dash-root .ddet th.txt{text-align:left}
+#dash-root .dlab{display:inline-block;font-size:11px;font-weight:800;border-radius:6px;padding:1px 7px}
+#dash-root .dlab.oui{background:var(--m-vert-bg,#e3f4ee);color:var(--m-vert)}
+#dash-root .dlab.non{background:var(--calme-bg);color:var(--ink-3)}
+#dash-root table.dmini tr.dtot td{font-weight:800;border-top:2px solid var(--line-2)}
 #dash-root .dperim{background:var(--card);border:1px solid var(--line);
   border-radius:11px;box-shadow:var(--ombre);overflow:hidden;position:sticky;top:12px}
 #dash-root .dperim-h{display:flex;align-items:baseline;gap:10px;padding:10px 14px 6px;
@@ -519,10 +545,10 @@ OD.define('dashboard', {
 @media (max-width:640px){#dash-root .kligne{grid-template-columns:minmax(0,1fr)}#dash-root .kltete{flex-direction:row;align-items:center;gap:10px}
   #dash-root .ktuiles{grid-template-columns:repeat(2,minmax(0,1fr))}}
 #dash-root .ktuile{position:relative;display:flex;flex-direction:column;gap:3px;min-height:108px;padding:11px 12px 10px;border:1px solid var(--line);
-  border-radius:11px;background:var(--card);box-shadow:inset 3px 0 0 var(--kc);text-align:left;color:var(--ink);min-width:0}
+  border-radius:11px;background:var(--card);box-shadow:none;text-align:left;color:var(--ink);min-width:0;transition:border-color .15s,box-shadow .15s}
 #dash-root .ktuile.dtuile{cursor:pointer}
-#dash-root .ktuile.dtuile:hover,#dash-root .ktuile.dtuile:focus-visible{box-shadow:inset 4px 0 0 var(--kc),0 0 0 2px var(--kp);outline:none}
-#dash-root .ktuile.dtuile[aria-expanded="true"]{box-shadow:inset 4px 0 0 var(--kc),0 0 0 2px var(--kc)}
+#dash-root .ktuile.dtuile:hover,#dash-root .ktuile.dtuile:focus-visible{border-color:var(--kc);outline:none}
+#dash-root .ktuile.dtuile[aria-expanded="true"]{border-color:var(--kc);box-shadow:0 0 0 1px var(--kc)}
 #dash-root .ktuile .lab{font-size:12px;font-weight:700;letter-spacing:0;text-transform:none;color:var(--ink-2);line-height:1.25;padding-right:22px;min-height:0}
 #dash-root .ktuile .val{display:flex;align-items:center;gap:7px;font-size:24px;font-weight:800;line-height:1.05;color:var(--ink);font-variant-numeric:tabular-nums}
 #dash-root .ktuile .val small{font-size:13.5px;color:var(--ink-3);font-weight:700}
@@ -661,7 +687,10 @@ OD.define('dashboard', {
       perimOuvert: false, triEnt: 'ecart', vnvo: 'tout', depli: {}, vleads: null,
       // v66 : indicateurs de tête choisis (null = ceux du rôle), données des tuiles
       // supplémentaires, liste en cours d'édition.
-      kpi: { choix: null, extra: {}, edit: null, msg: null, enCours: false, dom: 'vn', fam: '', q: '' }
+      kpi: { choix: null, extra: {}, edit: null, msg: null, enCours: false, dom: 'vn', fam: '', q: '' },
+      // v67 : détail ligne à ligne des indicateurs (dash_detail), par indicateur et périmètre ;
+      // vueDet : onglet affiché dans le volet ('det' = détail, 'syn' = synthèse).
+      det: {}, vueDet: 'det'
     };
 
     // v66 : appel RPC générique (même chemin que dash2_lire).
@@ -1575,7 +1604,7 @@ OD.define('dashboard', {
         + cols.map(c => '<th>' + esc(c.t) + '</th>').join('')
         + '</tr></thead><tbody>';
       lignes.forEach(l => {
-        h += '<tr>' + cols.map((c, i) => {
+        h += '<tr' + (l && l.tot ? ' class="dtot"' : '') + '>' + cols.map((c, i) => {
           const v = c.v(l);
           return '<td class="' + (i === 0 ? 'coupe' : 'f') + (c.cl && c.cl(l) ? ' ' + c.cl(l) : '') + '">'
             + (v == null ? '<span class="pale">—</span>' : v) + '</td>';
@@ -2145,6 +2174,8 @@ OD.define('dashboard', {
           });
           t.noms = {}; ((j && j.sites) || []).forEach(x => { t.noms[x.id_site] = x.site; });
           r = t;
+        } else if (nom === 'rdvj') {
+          r = { lignes: await lireDetail('rdv_jour', null) };
         } else if (nom === 'amc') {
           const j = await rpcPost('cg_vn_suivi', { p_annee: a, p_mois: m });
           const aff = new Set(((state.j || {}).perimetre || []).filter(p => !s || s.indexOf(Number(p.id_site)) >= 0)
@@ -2160,6 +2191,203 @@ OD.define('dashboard', {
     }
     const lecture = nom => extraEtat(nom) === 'err' ? 'lecture impossible' : 'lecture…';
     const chargeVue = nom => '<p class="dnote">' + (extraEtat(nom) === 'err' ? 'Ces chiffres n’ont pas pu être lus.' : 'Chargement…') + '</p>';
+
+    // =========================================================================
+    //  v67 : DÉTAIL RÉEL DES INDICATEURS ET EXPORT EXCEL
+    // =========================================================================
+    // dash_detail rend les lignes elles-mêmes (commandes, factures, véhicules,
+    // leads, rendez-vous). Chaque ligne porte id_user / id_site / vn_vo : on ne
+    // garde que celles des vendeurs et sites que la tuile additionne, pour que
+    // le nombre de lignes soit le chiffre de la tuile.
+    function cleDet(k, u) {
+      const s = sitesSelection();
+      return k + '|' + (u || '') + '|' + state.annee + '|' + state.mois + '|' + (s ? s.join(',') : 'all');
+    }
+    function lireDetail(k, u) {
+      const c = cleDet(k, u);
+      if (!state.det[c]) {
+        state.det[c] = rpcPost('dash_detail', { p_kpi: k, p_annee: state.annee, p_mois: state.mois,
+                                                p_sites: sitesSelection(), p_univers: u || null })
+          .then(j => { if (j && j.erreur) throw new Error(j.erreur); return (j && j.lignes) || []; });
+        state.det[c].catch(() => { delete state.det[c]; });
+      }
+      return state.det[c];
+    }
+    const idk = v => String(Number(v));
+    function filtrerDetail(det, lignes, A) {
+      if (!det.f || det.f === 'site') return lignes;
+      const src = det.f === 'prod' ? A.lignes : A.etats, ok = new Set();
+      (src || []).forEach(l => ok.add(idk(l.id_user) + '|' + idk(l.id_site) + '|' + (l.vn_vo || '*')));
+      return lignes.filter(l => ok.has(idk(l.id_user) + '|' + idk(l.id_site) + '|' + (l.vn_vo || '*')));
+    }
+
+    // Colonnes : t (en-tête), k (champ), ty (date, dt, nb, eur, bool, txt), h (rendu HTML particulier).
+    const jjmmaa = v => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(v || '')); return m ? m[3] + '/' + m[2] + '/' + m[1] : ''; };
+    const hhmm = v => { const m = /T?(\d{2}):(\d{2})/.exec(String(v || '').slice(10)); return m ? m[1] + 'h' + m[2] : ''; };
+    const CLIENT = { t: 'Client', k: 'client', ty: 'txt', h: l => Number(l.id_client) > 0
+      ? '<button type="button" class="dcli" data-client="' + esc(l.id_client) + '" title="Ouvrir la fiche client">' + esc(l.client || '—') + '</button>' : esc(l.client || '—') };
+    const TEL = { t: 'Téléphone', k: 'tel', ty: 'txt', h: l => l.tel
+      ? '<a class="dtel" href="tel:' + esc(String(l.tel).replace(/\s/g, '')) + '" data-tel="' + esc(l.tel) + '" data-nom="' + esc(l.client || '') + '" data-client="' + esc(l.id_client || '') + '">' + esc(l.tel) + '</a>' : null };
+    const VEND = { t: 'Vendeur', k: 'vendeur', ty: 'txt' }, SITE = { t: 'Site', k: 'site', ty: 'txt' }, VEH = { t: 'Véhicule', k: 'vehicule', ty: 'txt' };
+    const DETCOLS = {
+      cdes:   [{ t: 'Date', k: 'date', ty: 'date' }, VEND, SITE, CLIENT, VEH, { t: 'Financement', k: 'financement', ty: 'txt' },
+               { t: 'Reprise', k: 'reprise', ty: 'bool' }, { t: 'Access. HT', k: 'accessoires_ht', ty: 'eur' }, { t: 'Montant TTC', k: 'montant_ttc', ty: 'eur' },
+               { t: 'Statut BACS', k: 'statut_bacs', ty: 'txt' }],
+      appro:  [{ t: 'Créée le', k: 'date', ty: 'date' }, { t: 'Depuis (j)', k: 'jours', ty: 'nb' }, VEND, SITE, CLIENT, VEH, { t: 'Montant TTC', k: 'montant_ttc', ty: 'eur' }],
+      livrer: [{ t: 'Promise le', k: 'date_promise', ty: 'date' }, { t: 'Retard (j)', k: 'jours_retard', ty: 'nb', h: l => num(l.jours_retard) > 0 ? '<span class="mauvais">' + fmt(l.jours_retard) + '</span>' : null },
+               { t: 'Commandée le', k: 'date_commande', ty: 'date' }, VEND, SITE, CLIENT, TEL, VEH, { t: 'VIN', k: 'vin', ty: 'txt' }, { t: 'Montant TTC', k: 'montant_ttc', ty: 'eur' }],
+      stockVN:[SITE, { t: 'N° ordre', k: 'no_ordre', ty: 'txt' }, VEH, { t: 'Couleur', k: 'couleur', ty: 'txt' }, { t: 'VIN', k: 'vin', ty: 'txt' },
+               { t: 'Reçu le', k: 'date_reception', ty: 'date' }, { t: 'Âge (j)', k: 'jours', ty: 'nb' }, { t: 'Prix TTC', k: 'prix_ttc', ty: 'eur' }],
+      stockVO:[SITE, { t: 'N° VO', k: 'no_vo', ty: 'txt' }, { t: 'Immat.', k: 'immat', ty: 'txt' }, VEH, { t: '1re MEC', k: 'mec', ty: 'date' }, { t: 'Km', k: 'km', ty: 'nb' },
+               { t: 'Acheté le', k: 'date_achat', ty: 'date' }, { t: 'Âge (j)', k: 'jours', ty: 'nb' }, { t: 'Prix TTC', k: 'prix_ttc', ty: 'eur' }],
+      fact_vo:[{ t: 'Facturé le', k: 'date', ty: 'date' }, { t: 'N° facture', k: 'no_facture', ty: 'txt' }, SITE, { t: 'Vendeur (DMS)', k: 'vendeur', ty: 'txt' },
+               { t: 'Client', k: 'client', ty: 'txt' }, VEH, { t: 'VIN', k: 'vin', ty: 'txt' }, { t: '1re MEC', k: 'mec', ty: 'date' }, { t: 'Km', k: 'km', ty: 'nb' },
+               { t: 'Label', k: 'label', ty: 'bool', h: l => l.label == null ? '<span class="pale">inconnu</span>' : '<span class="dlab ' + (l.label ? 'oui">label' : 'non">non') + '</span>' },
+               { t: 'Financement', k: 'financement', ty: 'txt' }, { t: 'Montant HT', k: 'montant_ht', ty: 'eur' }],
+      leads:  [{ t: 'Reçu le', k: 'recu_le', ty: 'dt' }, { t: 'Attente', k: 'heures', ty: 'nb', h: l => { const hh = num(l.heures);
+                 return '<span class="' + (hh > 48 ? 'mauvais' : '') + '">' + (hh < 48 ? fmt(hh) + ' h' : fmt(Math.round(hh / 24)) + ' j') + '</span>'; } },
+               VEND, SITE, { t: 'Client', k: 'client', ty: 'txt' }, TEL, { t: 'Source', k: 'source', ty: 'txt' }, VEH,
+               { t: '', k: null, h: l => l.id_lead ? '<button type="button" class="dlead" data-lead="' + esc(l.id_lead) + '">Ouvrir</button>' : null }],
+      rdv:    [{ t: 'Rendez-vous', k: 'debut', ty: 'dt' }, VEND, SITE, CLIENT, TEL, { t: 'Type', k: 'type', ty: 'txt' },
+               { t: 'Commentaire', k: 'commentaire', ty: 'txt' }, { t: 'Soldé', k: 'traite', ty: 'bool' }]
+    };
+    // Indicateur du catalogue → détail. f : prod (production du mois), etat (état du jour), site.
+    const DET = {
+      vn_cdes: { k: 'cdes', u: 'VN', f: 'prod', c: 'cdes' }, vo_cdes: { k: 'cdes', u: 'VO', f: 'prod', c: 'cdes' },
+      vn_rythme: { k: 'cdes', u: 'VN', f: 'prod', c: 'cdes', syn: true }, vo_rythme: { k: 'cdes', u: 'VO', f: 'prod', c: 'cdes', syn: true },
+      vn_fi: { k: 'cdes', u: 'VN', f: 'prod', c: 'cdes', syn: true }, vo_fi: { k: 'cdes', u: 'VO', f: 'prod', c: 'cdes', syn: true },
+      vn_loa: { k: 'cdes', u: 'VN', f: 'prod', c: 'cdes', syn: true },
+      vn_reprise: { k: 'cdes', u: 'VN', f: 'prod', c: 'cdes', syn: true }, vo_reprise: { k: 'cdes', u: 'VO', f: 'prod', c: 'cdes', syn: true },
+      vn_appro: { k: 'appro', u: 'VN', f: 'etat', c: 'appro' }, vo_appro: { k: 'appro', u: 'VO', f: 'etat', c: 'appro' },
+      vn_livrer: { k: 'livrer', u: 'VN', f: 'etat', c: 'livrer', syn: true }, vo_livrer: { k: 'livrer', u: 'VO', f: 'etat', c: 'livrer', syn: true },
+      vn_retard: { k: 'retard', u: 'VN', f: 'etat', c: 'livrer' }, vo_retard: { k: 'retard', u: 'VO', f: 'etat', c: 'livrer' },
+      vn_stock: { k: 'stock90', u: 'VN', f: 'site', c: 'stockVN', syn: true }, vo_stock: { k: 'stock90', u: 'VO', f: 'site', c: 'stockVO', syn: true },
+      vo_fact: { k: 'fact_vo', f: 'site', c: 'fact_vo', syn: true }, vo_labels: { k: 'fact_vo', f: 'site', c: 'fact_vo', syn: true },
+      vo_tis: { k: 'fact_vo', f: 'site', c: 'fact_vo', syn: true },
+      tr_jamais: { k: 'leads_jamais', f: 'etat', c: 'leads', syn: true }, tr_rdv: { k: 'rdv_venir', f: 'etat', c: 'rdv', syn: true },
+      tr_rdvj: { k: 'rdv_jour', f: 'etat', c: 'rdv' }
+    };
+    function celluleDet(c, l) {
+      if (c.h) return c.h(l);
+      const v = l[c.k];
+      if (v == null || v === '') return null;
+      if (c.ty === 'date') return jjmmaa(v);
+      if (c.ty === 'dt') return jjmmaa(v) + ' ' + hhmm(v);
+      if (c.ty === 'eur') return fmt(v) + FINE + '€';
+      if (c.ty === 'nb') return fmt(v);
+      if (c.ty === 'bool') return v === true ? 'oui' : v === false ? '' : esc(v);
+      return '<span title="' + esc(v) + '">' + esc(v) + '</span>';
+    }
+    function tableDet(cols, lignes) {
+      if (!lignes.length) return '<p class="dnote">Aucune ligne sur ce périmètre.</p>';
+      let h = '<div class="dscroll"><table class="dmini"><thead><tr>'
+        + cols.map(c => '<th class="' + (c.ty === 'txt' || c.ty === 'date' || c.ty === 'dt' ? 'txt' : '') + '">' + esc(c.t) + '</th>').join('') + '</tr></thead><tbody>';
+      lignes.forEach(l => {
+        h += '<tr>' + cols.map(c => { const v = celluleDet(c, l);
+          return '<td class="' + (c.ty === 'txt' || c.ty === 'date' || c.ty === 'dt' ? 'txt' : 'f') + '">' + (v == null ? '<span class="pale">—</span>' : v) + '</td>'; }).join('') + '</tr>';
+      });
+      return h + '</tbody></table></div>';
+    }
+    // Les lignes du détail ouvert, gardées pour l'export.
+    let DET_OUVERT = null;
+    async function afficherDetail(t, A) {
+      const det = t.det, zone = () => { const z = getRoot().querySelector('#dash-tiroir [data-role="det"]'); return state.ouvert === t.id ? z : null; };
+      try {
+        const L = filtrerDetail(det, await lireDetail(det.k, det.u), A);
+        DET_OUVERT = { id: t.id, cols: DETCOLS[det.c], lignes: L, titre: t.lab };
+        const z = zone(); if (!z) return;
+        z.innerHTML = tableDet(DETCOLS[det.c], L);
+        const n = getRoot().querySelector('#dash-tiroir .ddet-n');
+        if (n) n.textContent = fmt(L.length) + ' ligne' + (L.length > 1 ? 's' : '');
+        const b = getRoot().querySelector('#dash-tiroir .dxls'); if (b) b.disabled = !L.length;
+      } catch (e) {
+        const z = zone(); if (z) z.innerHTML = '<p class="dnote">Le détail n’a pas pu être lu.</p>';
+      }
+    }
+
+    // Excel : ExcelJS chargé une fois depuis jsDelivr (même rendu que Performances).
+    let __excelJs = null;
+    function chargerExcelJs() {
+      if (__excelJs) return __excelJs;
+      const w = doc.defaultView || window;
+      if (w.ExcelJS) return (__excelJs = Promise.resolve(w.ExcelJS));
+      __excelJs = new Promise((ok, ko) => {
+        const sc = doc.createElement('script');
+        sc.src = 'https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js';
+        sc.async = true;
+        sc.onload = () => (w.ExcelJS ? ok(w.ExcelJS) : ko(new Error('ExcelJS absent')));
+        sc.onerror = () => ko(new Error('ExcelJS non chargé'));
+        (doc.head || doc.documentElement).appendChild(sc);
+      }).catch(e => { __excelJs = null; throw e; });
+      return __excelJs;
+    }
+    const nomFichier = s => String(s || 'export').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^A-Za-z0-9]+/g, '_').replace(/^_|_$/g, '');
+    async function exporterExcel(titre, cols, lignes) {
+      const ExcelJS = await chargerExcelJs();
+      const C = cols.filter(c => c.k);
+      const wb = new ExcelJS.Workbook(); wb.creator = 'One Data'; wb.created = new Date();
+      const ws = wb.addWorksheet(String(titre || 'Détail').replace(/[\\/?*[\]:]/g, ' ').slice(0, 31));
+      ws.columns = C.map(c => ({ header: c.t, key: c.k }));
+      const bleu = 'FF2A5EA9', hr = ws.getRow(1); hr.height = 22;
+      hr.eachCell({ includeEmpty: true }, c => {
+        c.font = { bold: true, color: { argb: 'FFFFFFFF' } };
+        c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: bleu } };
+        c.alignment = { vertical: 'middle', horizontal: 'center' };
+      });
+      ws.autoFilter = { from: { row: 1, column: 1 }, to: { row: 1, column: C.length || 1 } };
+      const larg = C.map(c => Math.max(10, c.t.length + 4));
+      lignes.forEach(l => {
+        const o = {};
+        C.forEach((c, i) => {
+          let v = l[c.k];
+          if (v == null || v === '') v = null;
+          else if (c.ty === 'date' || c.ty === 'dt') { const m = /^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2}))?/.exec(String(v));
+            v = m ? new Date(Date.UTC(+m[1], +m[2] - 1, +m[3], +(m[4] || 0), +(m[5] || 0))) : String(v); }
+          else if (c.ty === 'eur' || c.ty === 'nb') v = Number(v);
+          else if (c.ty === 'bool') v = v === true ? 'oui' : v === false ? 'non' : String(v);
+          else v = String(v);
+          o[c.k] = v;
+          const t = v instanceof Date ? 16 : String(v == null ? '' : v).length;
+          if (t + 2 > larg[i]) larg[i] = Math.min(t + 2, 60);
+        });
+        ws.addRow(o);
+      });
+      C.forEach((c, i) => { const col = ws.getColumn(i + 1); col.width = larg[i];
+        if (c.ty === 'date') col.numFmt = 'dd/mm/yyyy'; else if (c.ty === 'dt') col.numFmt = 'dd/mm/yyyy hh:mm';
+        else if (c.ty === 'eur') col.numFmt = '#,##0 "€"'; else if (c.ty === 'nb') col.numFmt = '#,##0'; });
+      ws.views = [{ state: 'frozen', ySplit: 1 }];
+      const buf = await wb.xlsx.writeBuffer();
+      const w = doc.defaultView || window;
+      const url = w.URL.createObjectURL(new w.Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
+      const a = doc.createElement('a'); a.href = url;
+      a.download = nomFichier(titre) + '_' + state.annee + '-' + String(state.mois).padStart(2, '0') + '.xlsx';
+      doc.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => w.URL.revokeObjectURL(url), 30000);
+    }
+    // Synthèse (tableau HTML du volet) → Excel, colonne par colonne, texte lu à l'écran.
+    function lignesDuTableau(table) {
+      const th = Array.from(table.querySelectorAll('thead th')).map((x, i) => ({ t: x.textContent.trim() || ('Col. ' + (i + 1)), k: 'c' + i, ty: 'txt' }));
+      const L = Array.from(table.querySelectorAll('tbody tr')).map(tr => {
+        const o = {}; Array.from(tr.children).forEach((td, i) => {
+          const s = td.textContent.replace(/[\u202f\u00a0 ]/g, '').trim();
+          o['c' + i] = s === '—' ? null : (/^[+−-]?\d+([.,]\d+)?$/.test(s) ? Number(s.replace('−', '-').replace(',', '.')) : td.textContent.trim());
+        }); return o; });
+      th.forEach((c, i) => { if (L.every(l => l[c.k] == null || typeof l[c.k] === 'number')) c.ty = 'nb'; });
+      return { cols: th, lignes: L };
+    }
+    async function actionExport(btn) {
+      const t = kpi(state.ouvert); if (!t) return;
+      btn.disabled = true; const lib = btn.innerHTML; btn.textContent = 'Préparation…';
+      try {
+        if (state.vueDet === 'det' && t.det && DET_OUVERT && DET_OUVERT.id === t.id) {
+          await exporterExcel(t.lab, DET_OUVERT.cols, DET_OUVERT.lignes);
+        } else {
+          const tb = getRoot().querySelector('#dash-tiroir [data-role="corps"] table.dmini');
+          if (tb) { const x = lignesDuTableau(tb); await exporterExcel(t.lab + ' synthese', x.cols, x.lignes); }
+        }
+      } catch (e) { console.warn('[dashboard] export Excel', e); }
+      btn.disabled = false; btn.innerHTML = lib;
+    }
 
     // --- petites visualisations des tuiles ---------------------------------------
     // r : anneau fait / objectif (orange si en retard sur le rythme attendu) ;
@@ -2184,15 +2412,17 @@ OD.define('dashboard', {
     const pctSerie = (A, a, b) => serie(A, x => pct(x[a], x[b]) || 0);
 
     // --- fabriques de tableaux réutilisées --------------------------------------
-    function tabVendeurs(A, cols, tri, filtre) {
-      return tableau([COLS_V_BASE].concat(cols), A.vendeurs.filter(filtre || (() => true)).sort(tri));
+    // v67 : totA (l'agrégat) ajoute une dernière ligne « Total » (l.tot), égale à la tuile.
+    const ligneTotal = totA => totA ? [Object.assign({}, totA.prod, { tot: true, nom: 'Total' })] : [];
+    function tabVendeurs(A, cols, tri, filtre, totA) {
+      return tableau([COLS_V_BASE].concat(cols), A.vendeurs.filter(filtre || (() => true)).sort(tri).concat(ligneTotal(totA)));
     }
-    function tabEntites(A, cols, tri, filtre) {
+    function tabEntites(A, cols, tri, filtre, totA) {
       const n = niveauEntites();
       return tableau([{ t: n === 'site' ? 'Site' : 'Affaire', v: l => esc(l.nom) }].concat(cols),
-        parEntite(A, n).filter(filtre || (() => true)).sort(tri));
+        parEntite(A, n).filter(filtre || (() => true)).sort(tri).concat(ligneTotal(totA)));
     }
-    function tabParNiveau(A, cols, tri, filtre) { return parEntiteOuVendeur() ? tabEntites(A, cols, tri, filtre) : tabVendeurs(A, cols, tri, filtre); }
+    function tabParNiveau(A, cols, tri, filtre, totA) { return parEntiteOuVendeur() ? tabEntites(A, cols, tri, filtre, totA) : tabVendeurs(A, cols, tri, filtre, totA); }
 
     // --- le catalogue -------------------------------------------------------------
     // Chaque indicateur : d (domaine), fam, lab, desc (une phrase pour le catalogue),
@@ -2202,7 +2432,8 @@ OD.define('dashboard', {
       const U = DOMS[d].code;
       return { id: d + '_cdes', d, fam: 'Production', lab: 'Commandes ' + U, desc: 'Commandes ' + U + ' du mois contre l’objectif.',
         val: A => fmt(A.prod.cdes), u: A => A.prod.obj_cdes > 0 ? '/ ' + fmt(A.prod.obj_cdes) : '',
-        sub: A => A.prod.obj_cdes > 0 ? ('objectif ' + fmt(A.prod.obj_cdes) + ' · ' + ecart(A.prod.cdes, A.prod.obj_cdes)) : 'pas d’objectif posé',
+        sub: A => { const o = num(A.prod.obj_cdes), c = num(A.prod.cdes);
+          return o > 0 ? (c >= o ? 'objectif ' + fmt(o) + ' atteint' : 'reste ' + fmt(o - c) + ' pour l’objectif de ' + fmt(o)) : 'pas d’objectif posé'; },
         ton: A => A.prod.obj_cdes > 0 && A.prod.cdes < A.prod.obj_cdes ? 'baisse' : 'hausse',
         viz: A => A.prod.obj_cdes > 0 ? { r: [A.prod.cdes, A.prod.obj_cdes, estMoisEnCours() ? prorataMois() : 1] } : { s: serie(A, x => x.cdes) },
         titre: estChef() ? 'Commandes ' + U + ' : qui décroche, et de combien' : 'Vos commandes ' + U + ' du mois',
@@ -2229,9 +2460,13 @@ OD.define('dashboard', {
         viz: A => ({ s: serie(A, x => x.cdes) }),
         titre: 'Le rythme ' + U + ' du mois',
         ctx: A => 'Commandes ' + U + ' du mois moins celles attendues à date (objectif au prorata des jours ouvrés, lundi à samedi).',
-        vue: A => tabParNiveau(A, [{ t: 'Cdes', v: l => fmt(l.cdes) }, { t: 'Attendues', v: l => fmt(Math.round(num(l.obj_cdes) * prorataMois())) },
-            { t: 'Écart', v: l => ecart(l.cdes, Math.round(num(l.obj_cdes) * prorataMois())) }],
-          (a, b) => (num(a.cdes) - num(a.obj_cdes) * prorataMois()) - (num(b.cdes) - num(b.obj_cdes) * prorataMois()), l => num(l.obj_cdes) > 0),
+        // v67 : tous ceux qui ont commandé ou ont un objectif, et une ligne de total
+        // égale à la tuile (avant, les commandes sans objectif n'apparaissaient pas).
+        vue: A => tabParNiveau(A, [{ t: 'Cdes', v: l => fmt(l.cdes) }, { t: 'Objectif', v: l => num(l.obj_cdes) ? fmt(l.obj_cdes) : null },
+            { t: 'Attendues', v: l => l.tot ? fmt(A.attenduSum) : fmt(Math.round(num(l.obj_cdes) * prorataMois())) },
+            { t: 'Écart', v: l => l.tot ? ecart(A.prod.cdes, A.attenduSum) : ecart(l.cdes, Math.round(num(l.obj_cdes) * prorataMois())) }],
+          (a, b) => a.tot ? 1 : b.tot ? -1 : (num(a.cdes) - num(a.obj_cdes) * prorataMois()) - (num(b.cdes) - num(b.obj_cdes) * prorataMois()),
+          l => l.tot || num(l.obj_cdes) > 0 || num(l.cdes) > 0, A),
         trouve: A => { const e = num(A.prod.cdes) - num(A.attenduSum);
           return e >= 0 ? 'Le périmètre est au rythme, avec <b>' + fmt(e) + '</b> commande' + (e > 1 ? 's' : '') + ' d’avance.'
             : 'Il faut <b>' + fmt(-e) + '</b> commande' + (e < -1 ? 's' : '') + ' ' + U + ' de plus pour revenir au rythme.'; } };
@@ -2445,6 +2680,16 @@ OD.define('dashboard', {
             (a, b) => num(b.rdv_a_venir) - num(a.rdv_a_venir), l => num(l.rdv_a_venir) + num(l.rdv_tenus) > 0)
           : tableau([{ t: '', v: l => l.l }, { t: 'Nombre', v: l => fmt(l.n) }], [{ l: 'À venir', n: A.prod.rdv_a_venir }, { l: 'Tenus sur 30 jours', n: A.prod.rdv_tenus }, { l: 'Soldés', n: A.prod.rdv_soldes }]),
         trouve: A => num(A.prod.rdv_tenus) > 0 ? '<b>' + (pct(A.prod.rdv_soldes, A.prod.rdv_tenus) || 0) + ' %</b> des rendez-vous tenus sont soldés.' : 'Aucun rendez-vous tenu sur les trente derniers jours.' },
+      { id: 'tr_rdvj', d: 'tr', fam: 'Agenda', lab: 'Rendez-vous du jour', nouveau: true, desc: 'Rendez-vous clients d’aujourd’hui, à l’heure.',
+        val: A => { const x = extra('rdvj'); return x ? fmt(filtrerDetail(DET.tr_rdvj, x.lignes, A).length) : '…'; },
+        sub: A => { const x = extra('rdvj'); if (!x) return lecture('rdvj');
+          const L = filtrerDetail(DET.tr_rdvj, x.lignes, A), mn = new Date(), maintenant = mn.getFullYear() + '-' + String(mn.getMonth() + 1).padStart(2, '0') + '-' + String(mn.getDate()).padStart(2, '0') + 'T' + String(mn.getHours()).padStart(2, '0') + ':' + String(mn.getMinutes()).padStart(2, '0');
+          const p = L.filter(l => String(l.debut) >= maintenant);
+          return !L.length ? 'aucun rendez-vous aujourd’hui' : p.length ? 'prochain à ' + hhmm(p[0].debut) + ' · ' + fmt(p.length) + ' à venir' : 'tous passés · ' + fmt(L.filter(l => l.traite).length) + ' soldés'; },
+        titre: estChef() ? 'Les rendez-vous du jour de l’équipe' : 'Vos rendez-vous du jour',
+        ctx: () => 'Rendez-vous clients prévus aujourd’hui (agenda One Data et BACS), hors rendez-vous annulés.',
+        trouve: A => { const x = extra('rdvj'); if (!x) return ''; const L = filtrerDetail(DET.tr_rdvj, x.lignes, A), n = L.filter(l => !l.tel).length;
+          return L.length ? 'Un appel la veille ou le matin même réduit fortement les rendez-vous manqués.' + (n ? ' <b>' + fmt(n) + '</b> client' + (n > 1 ? 's n’ont' : ' n’a') + ' pas de téléphone en fiche.' : '') : ''; } },
       { id: 'tr_attrib', d: 'tr', fam: 'Leads', lab: 'Non attribués', chef: true, desc: 'Leads qui attendent un vendeur.',
         val: A => fmt(A.stock.leads_non_attribues), sub: A => fmt(A.stock.leads_contactes) + ' en cours de traitement',
         ton: A => num(A.stock.leads_non_attribues) > 0 ? 'baisse' : 'hausse',
@@ -2459,13 +2704,18 @@ OD.define('dashboard', {
         titre: TUILES_MARKETING[3].titre, ctx: TUILES_MARKETING[3].ctx, vue: TUILES_MARKETING[3].vue, trouve: TUILES_MARKETING[3].trouve }
     ]; }
     // Les lignes par défaut de chaque rôle (sans choix enregistré).
+    // v67 : un départ court et identique pour tous ; chacun complète par le catalogue.
+    // Les labels VO sont réservés à l'encadrement : le vendeur part de ses commandes VO.
     const DEFAUTS = {
-      vendeur:   { vn: ['vn_cdes', 'vn_fi', 'vn_retard'], vo: ['vo_cdes', 'vo_retard'], tr: ['tr_jamais', 'tr_relance', 'tr_rdv'] },
-      chef:      { vn: ['vn_cdes', 'vn_appro', 'vn_retard', 'vn_stock', 'vn_fi'], vo: ['vo_cdes', 'vo_fact', 'vo_stock', 'vo_fi'], tr: ['tr_jamais', 'tr_relance', 'tr_rdv'] },
-      direction: { vn: ['vn_cdes', 'vn_rythme', 'vn_appro', 'vn_livrer', 'vn_retard', 'vn_stock'], vo: ['vo_cdes', 'vo_fact', 'vo_labels', 'vo_stock', 'vo_tis'], tr: ['tr_trait', 'tr_jamais', 'tr_relance'] },
-      marketing: { vn: ['vn_cdes'], vo: ['vo_cdes'], tr: ['tr_recus', 'tr_trait', 'tr_jamais', 'tr_delai', 'tr_perte', 'tr_attrib'] }
+      vendeur:   { vn: ['vn_cdes', 'vn_appro'], vo: ['vo_cdes', 'vo_appro'], tr: ['tr_jamais', 'tr_rdvj'] },
+      chef:      { vn: ['vn_cdes', 'vn_appro'], vo: ['vo_labels', 'vo_appro'], tr: ['tr_jamais', 'tr_rdvj'] },
+      direction: { vn: ['vn_cdes', 'vn_appro'], vo: ['vo_labels', 'vo_appro'], tr: ['tr_jamais', 'tr_rdvj'] },
+      marketing: { vn: ['vn_cdes', 'vn_appro'], vo: ['vo_labels', 'vo_appro'], tr: ['tr_jamais', 'tr_rdvj'] }
     };
-    function catalogue() { return (CAT || (CAT = construireCatalogue())).filter(k => !k.chef || estChef()); }
+    function catalogue() {
+      if (!CAT) { CAT = construireCatalogue(); CAT.forEach(k => { if (DET[k.id]) k.det = DET[k.id]; }); }
+      return CAT.filter(k => !k.chef || estChef());
+    }
     function kpi(id) { return catalogue().find(k => k.id === id) || null; }
     function lignesDefaut() { const D = DEFAUTS[famille()] || DEFAUTS.chef, c = catalogue();
       const r = {}; Object.keys(DOMS).forEach(d => { r[d] = (D[d] || []).filter(id => c.some(k => k.id === id)); }); return r; }
@@ -2837,6 +3087,7 @@ OD.define('dashboard', {
       const t = kpi(id);   // v66 : tuile du catalogue, lue sur l'agrégat de son domaine
       if (!t || !state.A || state.kpi.edit) return;
       const A = AD(t.d), r = getRoot();
+      if (!auto && state.ouvert !== id) state.vueDet = 'det';
       state.ouvert = id;
       r.querySelectorAll('.dtuile').forEach(b => {
         const on = b.getAttribute('data-id') === id;
@@ -2849,17 +3100,31 @@ OD.define('dashboard', {
       const hote = btn.closest('.kligne');
       if (hote && hote.parentNode) hote.parentNode.insertBefore(zone, hote.nextSibling);
 
-      const corps = t.vue ? t.vue(A) : (t.liste ? '<p class="dnote">Chargement de la liste…</p>' : '');
+      // v67 : le volet montre d'abord le détail réel (les lignes elles-mêmes) ; la
+      // synthèse par vendeur ou site reste à un clic. Les deux s'exportent en Excel.
+      if (!t.det || !t.vue) state.vueDet = t.det ? 'det' : 'syn';
+      const enDet = t.det && state.vueDet === 'det';
+      const liste = !t.det && t.liste;
+      const corps = enDet ? '' : (t.vue ? t.vue(A) : (liste ? '<p class="dnote">Chargement de la liste…</p>' : ''));
+      const XLS = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/></svg>';
+      const barre = '<div class="ddet-barre">'
+        + (t.det && t.vue ? '<div class="ddet-onglets" role="group" aria-label="Affichage">'
+            + '<button type="button" data-vdet="det" aria-pressed="' + enDet + '">Détail</button>'
+            + '<button type="button" data-vdet="syn" aria-pressed="' + !enDet + '">Synthèse</button></div>' : '')
+        + (enDet ? '<span class="ddet-n">lecture…</span>' : '')
+        + '<button type="button" class="dxls" data-role="xls"' + (enDet ? ' disabled' : '') + '>' + XLS + 'Exporter en Excel</button></div>';
       zone.innerHTML = '<div class="dtiroir">'
         + '<button type="button" class="dferme dx" data-role="fermer" aria-label="Refermer">×</button>'
         + '<div><h3>' + esc(t.titre) + '</h3>'
-        + '<p class="ctx">' + esc(typeof t.ctx === 'function' ? t.ctx(A) : (t.ctx || '')) + '</p>'
-        + '<div data-role="corps">' + corps + '</div>'
-        + '<button type="button" class="dferme" data-role="fermer">Refermer</button></div>'
+        + '<p class="ctx">' + esc(typeof t.ctx === 'function' ? t.ctx(A) : (t.ctx || '')) + '</p></div>'
         + '<div>' + trouvaille(t.trouve ? t.trouve(A) : '') + '</div>'
+        + '<div class="ddet">' + barre
+        + (enDet ? '<div data-role="det"><p class="dnote">Chargement du détail…</p></div>' : '<div data-role="corps">' + corps + '</div>')
+        + '<button type="button" class="dferme" data-role="fermer">Refermer</button></div>'
         + '</div>';
 
-      if (t.liste) chargerListe(t, zone);
+      if (enDet) afficherDetail(t, A);
+      else if (liste) chargerListe(t, zone);
       if (!auto) { try { zone.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); } catch (e) { } }
     }
 
@@ -2977,6 +3242,12 @@ OD.define('dashboard', {
 
       const fer = ev.target.closest('[data-role="fermer"]');
       if (fer && r.contains(fer)) { fermer(); return; }
+
+      // v67 : volet de détail : onglet Détail / Synthèse, export Excel.
+      const vd = ev.target.closest('[data-vdet]');
+      if (vd && r.contains(vd)) { state.vueDet = vd.getAttribute('data-vdet'); if (state.ouvert) ouvrir(state.ouvert, true); return; }
+      const xl = ev.target.closest('[data-role="xls"]');
+      if (xl && r.contains(xl)) { if (!xl.disabled) actionExport(xl); return; }
 
       // v58 : le bouton du périmètre ouvre / ferme le menu déroulant.
       const bp = ev.target.closest('[data-role="perim"]');
