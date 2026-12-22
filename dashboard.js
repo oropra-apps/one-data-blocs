@@ -1,5 +1,9 @@
 // ============================================================================
-//  DASHBOARD — module One Data (OD.define)   v68 — PROFIL TEAM COLIN
+//  DASHBOARD — module One Data (OD.define)   v69 — PROFIL TEAM COLIN
+//
+//  v69 (22/12/2026) : ménage de l'en-tête. Plus de bandeau « qui décroche, et
+//    sur quoi » ni de sélecteur VN / VO / VN + VO : les lignes VN, VO et
+//    transverse portent déjà cette lecture ; la page reste sur VN + VO.
 //
 //  v68 (22/12/2026) : la tuile « Rendez-vous du jour » devient « RDV business
 //    (5 j) » : rendez-vous hors livraison, atelier, réunion et absence, de
@@ -3016,7 +3020,6 @@ OD.define('dashboard', {
         + '<span class="dt">' + esc(dateLongue()) + '</span>'
         + (roleLab ? '<span class="drole">' + esc(roleLab) + '</span>' : '')
         + boutonPerimetre()
-        + selecteurUnivers()
         + selecteurMois()
         + (state.j && !state.erreur ? '<button type="button" class="kperso" data-kpi="ouvrir" aria-pressed="' + !!state.kpi.edit + '">'
             + '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg>'
@@ -3027,8 +3030,6 @@ OD.define('dashboard', {
     function squelette() {
       const jeu = [1, 2, 3, 4, 5, 6];
       let h = '<div class="dw">' + enTete(TITRES[famille()] || 'Tableau de bord', '')
-        + '<section class="dband"><div class="d"><div class="q">Chargement</div>'
-        + '<p class="pale" style="color:var(--ink-3)">Lecture du tableau de bord…</p></div></section>'
         + '<div class="dcorps"><div><div class="dfams">'
         + '<section class="dfam" style="grid-column:span 6"><h2><span class="tt">&nbsp;</span></h2>'
         + '<div class="dgrille">'
@@ -3068,7 +3069,7 @@ OD.define('dashboard', {
               + 'celle de ' + esc(MOIS_LONG[state.mois - 1]) + '. Les livraisons, le pipe, les '
               + 'leads et le stock restent, eux, ceux d’aujourd’hui.</div>'
             : '')
-        + bandeau(A)
+        // v69 : plus de bandeau « qui décroche » : les lignes d'indicateurs le remplacent.
         + '<div class="dcorps"><div>' + grilleTuiles()
         + tableauPerimetre() + '</div></div>'
         + pied(A) + piedEdition() + '</div>';
