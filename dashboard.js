@@ -1,5 +1,17 @@
 // ============================================================================
-//  DASHBOARD — module One Data (OD.define)   v65 — PROFIL TEAM COLIN
+//  DASHBOARD — module One Data (OD.define)   v66 — PROFIL TEAM COLIN
+//
+//  v66 (22/12/2026) : INDICATEURS DE TÊTE AU CHOIX DE CHAQUE UTILISATEUR.
+//    Bouton « Mes indicateurs » : l'utilisateur choisit dans un catalogue les
+//    tuiles du haut de son accueil (12 au plus), les ordonne et les change
+//    quand il veut ; « Revenir aux indicateurs de mon rôle » efface son choix.
+//    Catalogue : les tuiles de son rôle, puis, pour l'encadrement, celles des
+//    autres rôles d'encadrement et quatre nouvelles : Commandes VN, Commandes
+//    VO (quel que soit le sélecteur VN / VO), Labels VO (VoP de moins de 15 ans
+//    et de moins de 250 000 km, dash_labels_vo) et Taux de traitement des leads
+//    (contactés / reçus du mois, perf_leads, comme Performances › Leads).
+//    Choix enregistré par utilisateur (dash_kpi_lire / dash_kpi_enregistrer) ;
+//    sans choix, rien ne change.
 //
 //  v65 (03/12/2026) : dans le périmètre, le nom d'un vendeur qui a des leads
 //    jamais contactés devient cliquable : sa liste (client, véhicule,
@@ -480,6 +492,47 @@ OD.define('dashboard', {
 #dash-root .dcb .dbar .ryt{top:-3px;bottom:-3px;width:2px}
 #dash-root .dcb span{font-weight:700;color:var(--bleu-fonce)}
 #dash-root .dcb span i{font-style:normal;font-weight:600;color:var(--ink-3)}
+/* v66 : choix des indicateurs de tête */
+#dash-root .dkpi-btn{border:1px solid var(--line-2);background:var(--card);color:var(--bleu);font:inherit;font-size:11.5px;
+  font-weight:700;border-radius:9px;padding:5px 11px;cursor:pointer;white-space:nowrap}
+#dash-root .dkpi-btn:hover{background:var(--calme-bg)}
+#dash-root .dkpi-voile{position:fixed;inset:0;background:rgba(31,74,133,.28);z-index:9990}
+#dash-root .dkpi{position:fixed;z-index:9991;left:50%;top:50%;transform:translate(-50%,-50%);
+  width:min(880px,calc(100vw - 32px));max-height:calc(100vh - 48px);display:flex;flex-direction:column;
+  background:var(--card);border:1px solid var(--line-2);border-radius:14px;box-shadow:0 12px 40px rgba(31,74,133,.22);color:var(--ink)}
+#dash-root .dkpi > header{padding:16px 20px 8px}
+#dash-root .dkpi > header h2{margin:0;font-size:18px;font-weight:800;color:var(--bleu-fonce)}
+#dash-root .dkpi > header p{margin:4px 0 0;font-size:13px;color:var(--ink-2)}
+#dash-root .dkpi-cols{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.25fr);gap:20px;padding:8px 20px 12px;overflow:auto;flex:1}
+@media (max-width:720px){#dash-root .dkpi-cols{grid-template-columns:minmax(0,1fr)}}
+#dash-root .dkpi h3{font-size:11.5px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:var(--ink-3);margin:6px 0 8px}
+#dash-root .dkpi h4{font-size:12px;font-weight:800;color:var(--bleu);margin:12px 0 6px}
+#dash-root .dkpi-sel{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+#dash-root .dkpi-sel li{display:flex;align-items:center;gap:8px;justify-content:space-between;border:1px solid var(--line-2);
+  border-radius:9px;padding:7px 10px;background:var(--ground)}
+#dash-root .dkpi li b{display:block;font-size:13px;font-weight:800}
+#dash-root .dkpi li small{display:block;font-size:11.5px;color:var(--ink-3);font-weight:600}
+#dash-root .dkpi-act{display:flex;gap:4px;flex:0 0 auto}
+#dash-root .dkpi-act button{width:28px;height:28px;border:1px solid var(--line-2);background:var(--card);border-radius:7px;
+  color:var(--bleu);font:inherit;font-weight:800;cursor:pointer}
+#dash-root .dkpi-act button:disabled{opacity:.35;cursor:default}
+#dash-root .dkpi-cat{list-style:none;margin:0;padding:0;display:grid;gap:6px}
+#dash-root .dkpi-cat button{width:100%;text-align:left;border:1px dashed var(--line-2);background:var(--card);border-radius:9px;
+  padding:7px 10px;font:inherit;color:var(--ink);cursor:pointer}
+#dash-root .dkpi-cat button:hover:not(:disabled){border-style:solid;border-color:var(--bleu);background:var(--calme-bg)}
+#dash-root .dkpi-cat button:disabled{opacity:.45;cursor:default}
+#dash-root .dkpi-cat button b::before{content:"+ ";color:var(--bleu)}
+#dash-root .dkpi-nouv{display:inline-block;margin-left:6px;padding:0 6px;border-radius:999px;background:var(--ok-bg);
+  color:var(--m-vert);font-size:10.5px;font-weight:800;vertical-align:1px}
+#dash-root .dkpi > footer{display:flex;flex-wrap:wrap;align-items:center;gap:10px;padding:12px 20px;border-top:1px solid var(--line)}
+#dash-root .dkpi > footer .esp{flex:1}
+#dash-root .dkpi-lien{border:0;background:none;color:var(--bleu);font:inherit;font-size:12.5px;font-weight:700;
+  text-decoration:underline;text-underline-offset:3px;cursor:pointer;padding:0}
+#dash-root .dkpi-b1{background:var(--bleu);color:#fff;border:0;border-radius:8px;padding:8px 16px;font:inherit;font-weight:800;cursor:pointer}
+#dash-root .dkpi-b1:hover{background:var(--bleu-fonce)}
+#dash-root .dkpi-b2{background:var(--card);color:var(--bleu);border:1px solid var(--bleu);border-radius:8px;padding:7px 14px;
+  font:inherit;font-weight:700;cursor:pointer}
+#dash-root .dkpi-msg{margin:0 20px;color:var(--m-orange);font-size:12.5px;font-weight:700}
 @media (prefers-reduced-motion:reduce){#dash-root *{transition:none!important}}
 `;
     {
@@ -522,8 +575,26 @@ OD.define('dashboard', {
       ouvert: null, plis: {}, busSiteVu: null, chargement: false,
       sel: { level: 'all', key: null, label: 'Tout mon périmètre' },
       erreur: null, listes: {}, avisRepli: null,
-      perimOuvert: false, triEnt: 'ecart', vnvo: 'tout', depli: {}, vleads: null
+      perimOuvert: false, triEnt: 'ecart', vnvo: 'tout', depli: {}, vleads: null,
+      // v66 : indicateurs de tête choisis (null = ceux du rôle), données des tuiles
+      // supplémentaires, liste en cours d'édition.
+      kpi: { choix: null, extra: {}, edit: null, msg: null, enCours: false }
     };
+
+    // v66 : appel RPC générique (même chemin que dash2_lire).
+    async function rpcPost(nom, body) {
+      const jwt = await getUserJwt();
+      if (!jwt) throw new Error('session absente');
+      const res = await fetch(SUPABASE_URL + '/rest/v1/rpc/' + nom, {
+        method: 'POST',
+        headers: { 'apikey': SUPABASE_KEY, 'Authorization': 'Bearer ' + jwt,
+                   'Content-Type': 'application/json' },
+        body: JSON.stringify(body || {})
+      });
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      const t = await res.text();
+      return t ? JSON.parse(t) : null;
+    }
 
     function estMoisEnCours() {
       const d = new Date();
@@ -1919,6 +1990,217 @@ OD.define('dashboard', {
     ];
 
     // =========================================================================
+    //  v66 — LE CATALOGUE DES INDICATEURS DE TÊTE
+    //
+    //  Chaque utilisateur choisit ses tuiles : celles de son rôle, et pour
+    //  l'encadrement celles des autres rôles d'encadrement et les tuiles
+    //  ci-dessous. Une tuile qui demande d'autres données que dash2_lire les
+    //  charge seulement si elle est affichée (extra), puis la page se redessine.
+    // =========================================================================
+    function prodUnivers(u) {
+      const ids = sitesSelection(), dans = ids ? new Set(ids.map(Number)) : null;
+      const o = vide(CH_PROD), par = new Map();
+      ((state.j || {}).vendeurs || []).forEach(l => {
+        if (dans && !dans.has(Number(l.id_site))) return;
+        if (l.vn_vo !== u) return;
+        ajouter(o, l, CH_PROD);
+        const k = String(l.id_user);
+        let v = par.get(k);
+        if (!v) { v = vide(CH_PROD); v.id_user = l.id_user; v.nom = l.nom; par.set(k, v); }
+        if (!v.nom && l.nom) v.nom = l.nom;
+        ajouter(v, l, CH_PROD);
+      });
+      o.vendeurs = Array.from(par.values());
+      return o;
+    }
+    function univExtra() { return state.vnvo === 'VN' || state.vnvo === 'VO' ? state.vnvo : null; }
+    function cleExtra(nom) {
+      const s = sitesSelection();
+      return nom + '|' + state.annee + '|' + state.mois + '|' + (s ? s.join(',') : 'all') + (nom === 'leads' ? '|' + (univExtra() || '') : '');
+    }
+    function extraEtat(nom) { return state.kpi.extra[cleExtra(nom)]; }
+    function extra(nom) {
+      const k = cleExtra(nom), e = state.kpi.extra[k];
+      if (e === undefined) { state.kpi.extra[k] = 'charge'; chargerExtra(nom, k); return null; }
+      return (e === 'charge' || e === 'err') ? null : e;
+    }
+    async function chargerExtra(nom, k) {
+      const s = sitesSelection();
+      try {
+        let r;
+        if (nom === 'labels') {
+          r = await rpcPost('dash_labels_vo', { p_annee: state.annee, p_mois: state.mois, p_sites: s });
+        } else if (nom === 'leads') {
+          const fin = new Date(state.annee, state.mois, 0), auj = new Date();
+          const f = fin > auj ? auj : fin;
+          const ymd = d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+          const j = await rpcPost('perf_leads', { p_deb: ymd(new Date(state.annee, state.mois - 1, 1)), p_fin: ymd(f), p_sites: s, p_univers: univExtra() });
+          r = (j && j.kpi) || {};
+        }
+        state.kpi.extra[k] = r || {};
+      } catch (e) {
+        state.kpi.extra[k] = 'err';
+      }
+      if (state.j && !state.erreur) rendre();
+    }
+    const enLecture = nom => extraEtat(nom) === 'err' ? 'lecture impossible' : 'lecture…';
+
+    function tuileUnivers(u) {
+      return {
+        id: 'k_cdes_' + u.toLowerCase(), fam: 'Production', lab: 'Commandes ' + u, nouveau: true,
+        val: A => fmt(prodUnivers(u).cdes),
+        sub: A => { const p = prodUnivers(u);
+                    return p.obj_cdes > 0 ? ('objectif ' + fmt(p.obj_cdes) + ' · ' + ecart(p.cdes, p.obj_cdes)) : 'pas d’objectif posé'; },
+        ton: A => { const p = prodUnivers(u); return p.obj_cdes > 0 && p.cdes < p.obj_cdes ? 'baisse' : 'hausse'; },
+        titre: 'Commandes ' + u + ' du mois',
+        ctx: A => 'Commandes ' + u + ' gagnées sur le mois choisi, loueurs compris, quel que soit le sélecteur VN / VO. Même règle que la page Performances.',
+        vue: A => famille() === 'vendeur' ? '' : tableau([
+            COLS_V_BASE,
+            { t: 'Cdes', v: l => fmt(l.cdes) },
+            { t: 'Obj.', v: l => l.obj_cdes ? fmt(l.obj_cdes) : null },
+            { t: 'Écart', v: l => l.obj_cdes ? ecart(l.cdes, l.obj_cdes) : null }
+          ], prodUnivers(u).vendeurs.filter(v => num(v.cdes) || num(v.obj_cdes))
+               .sort((a, b) => (num(b.cdes) - num(a.cdes)) || String(a.nom || '').localeCompare(String(b.nom || ''), 'fr'))),
+        trouve: A => {
+          const p = prodUnivers(u), o = num(p.obj_cdes), c = num(p.cdes);
+          if (!o) return 'Aucun objectif ' + u + ' n’est posé sur ce périmètre ce mois-ci.';
+          return c >= o ? 'Objectif ' + u + ' atteint : <b>' + fmt(c) + '</b> commandes pour ' + fmt(o) + '.'
+            : 'Il manque <b>' + fmt(o - c) + '</b> commande' + (o - c > 1 ? 's' : '') + ' ' + u + ' pour atteindre l’objectif.';
+        }
+      };
+    }
+    const TUILES_PLUS = [
+      tuileUnivers('VN'),
+      tuileUnivers('VO'),
+      { id: 'k_labels_vo', fam: 'VO', lab: 'Labels VO', managers: true, nouveau: true,
+        val: A => { const x = extra('labels'); return x ? fmt(x.labels) : '…'; },
+        sub: A => { const x = extra('labels'); return x ? ('sur ' + fmt(x.vop) + ' VO vendus aux particuliers et pros') : enLecture('labels'); },
+        titre: 'Les labels VO du mois',
+        ctx: A => 'VO facturés aux particuliers et aux professionnels (VoP), de moins de 15 ans et de moins de 250 000 km à la date de la facture. Factures VO et fichier véhicules du DMS.',
+        vue: A => {
+          const x = extra('labels');
+          if (!x) return '<p class="dnote">' + (extraEtat('labels') === 'err' ? 'Les labels n’ont pas pu être lus.' : 'Chargement…') + '</p>';
+          return tableau([{ t: 'Site', v: l => esc(l.site || '—') }, { t: 'Labels', v: l => fmt(l.labels) }, { t: 'VoP', v: l => fmt(l.vop) }], x.sites || [])
+            + tableau([{ t: 'Vendeur (DMS)', v: l => esc(l.vendeur || '—') }, { t: 'Labels', v: l => fmt(l.labels) }, { t: 'VoP', v: l => fmt(l.vop) }], x.vendeurs || [],
+                num(x.inconnus) ? fmt(x.inconnus) + ' facture' + (num(x.inconnus) > 1 ? 's' : '') + ' sans âge ou kilométrage connu ne ' + (num(x.inconnus) > 1 ? 'sont' : 'est') + ' pas comptée' + (num(x.inconnus) > 1 ? 's' : '') + '.' : '');
+        },
+        trouve: A => {
+          const x = extra('labels');
+          if (!x || !num(x.vop)) return '';
+          const n = num(x.vop) - num(x.labels) - num(x.inconnus);
+          return n > 0 ? '<b>' + fmt(n) + '</b> VO vendus aux particuliers et pros ne sont pas des labels : plus de 15 ans ou plus de 250 000 km.'
+            : 'Tous les VO vendus aux particuliers et pros ce mois-ci sont des labels.';
+        } },
+      { id: 'k_taux_trait', fam: 'Leads', lab: 'Taux de traitement', managers: true, nouveau: true,
+        val: A => { const x = extra('leads'); return x ? (num(x.recus) ? pct(x.contactes, x.recus) + ' %' : '—') : '…'; },
+        sub: A => { const x = extra('leads'); return x ? (fmt(x.contactes) + ' contactés sur ' + fmt(x.recus) + ' reçus') : enLecture('leads'); },
+        ton: A => { const x = extra('leads'), t = x && num(x.recus) ? pct(x.contactes, x.recus) : null;
+                    return t == null ? null : t >= 90 ? 'hausse' : t < 70 ? 'baisse' : null; },
+        titre: 'Le traitement des leads du mois',
+        ctx: A => 'Part des leads reçus sur le mois choisi qui ont eu un premier contact (appel ou message). Même calcul que Performances › Leads'
+          + (univExtra() ? ', univers ' + univExtra() : '') + '.',
+        vue: A => {
+          const x = extra('leads');
+          if (!x) return '<p class="dnote">' + (extraEtat('leads') === 'err' ? 'Les leads n’ont pas pu être lus.' : 'Chargement…') + '</p>';
+          return tableau([{ t: '', v: l => l.l }, { t: 'Nombre', v: l => l.n }], [
+            { l: 'Reçus', n: fmt(x.recus) },
+            { l: 'Contactés', n: fmt(x.contactes) + ' · ' + pcts(pct(x.contactes, x.recus)) },
+            { l: 'Contactés dans le délai', n: fmt(x.dans_delai) + ' · ' + pcts(pct(x.dans_delai, x.recus)) },
+            { l: 'Encore sans contact', n: fmt(x.en_attente) },
+            { l: 'Délai médian du 1er contact', n: x.mediane != null ? fmt(x.mediane) + ' min' : null }]);
+        },
+        trouve: A => { const x = extra('leads');
+          return x && num(x.en_attente) ? '<b>' + fmt(x.en_attente) + '</b> leads du mois attendent encore un premier contact.' : ''; } }
+    ];
+    function catalogue() {
+      const f = famille(), propres = tuiles();
+      if (f === 'vendeur') return propres.concat(TUILES_PLUS.filter(t => !t.managers));
+      const vus = new Set(propres.map(t => t.id));
+      const autres = [].concat(TUILES_CHEF, TUILES_DIRECTION, TUILES_MARKETING).filter(t => !vus.has(t.id));
+      return propres.concat(TUILES_PLUS, autres);
+    }
+    function jeuActif() {
+      const c = state.kpi.choix;
+      if (!Array.isArray(c) || !c.length) return tuiles();
+      const cat = catalogue();
+      const r = c.map(id => cat.find(t => t.id === id)).filter(Boolean);
+      return r.length ? r : tuiles();
+    }
+    function memesIds(a, b) { return a.length === b.length && a.every((x, i) => x === b[i]); }
+
+    function panneauKpi() {
+      const E = state.kpi.edit;
+      if (!E) return '';
+      const cat = catalogue(), parId = id => cat.find(t => t.id === id);
+      const defaut = new Set(tuiles().map(t => t.id));
+      const plein = E.length >= 12;
+      let h = '<div class="dkpi-voile" data-kpi="annuler"></div>'
+        + '<section class="dkpi" role="dialog" aria-modal="true" aria-label="Mes indicateurs">'
+        + '<header><h2>Mes indicateurs</h2><p>Choisissez et rangez les indicateurs du haut de votre accueil, 12 au plus. Vous pourrez les changer quand vous voudrez.</p></header>'
+        + '<div class="dkpi-cols"><div><h3>Affichés · ' + E.length + '</h3><ol class="dkpi-sel">';
+      E.forEach((id, i) => {
+        const t = parId(id); if (!t) return;
+        h += '<li><span><b>' + esc(t.lab) + '</b><small>' + esc(t.fam) + ' · ' + esc(t.titre || '') + '</small></span><span class="dkpi-act">'
+          + '<button type="button" data-kpi="haut" data-id="' + esc(id) + '"' + (i === 0 ? ' disabled' : '') + ' aria-label="Monter ' + esc(t.lab) + '">↑</button>'
+          + '<button type="button" data-kpi="bas" data-id="' + esc(id) + '"' + (i === E.length - 1 ? ' disabled' : '') + ' aria-label="Descendre ' + esc(t.lab) + '">↓</button>'
+          + '<button type="button" data-kpi="retirer" data-id="' + esc(id) + '"' + (E.length <= 1 ? ' disabled' : '') + ' aria-label="Retirer ' + esc(t.lab) + '">×</button>'
+          + '</span></li>';
+      });
+      h += '</ol></div><div><h3>Catalogue' + (plein ? ' · 12 indicateurs au plus' : '') + '</h3>';
+      const fams = [];
+      cat.filter(t => E.indexOf(t.id) < 0).forEach(t => {
+        let f = fams.find(x => x.nom === t.fam);
+        if (!f) { f = { nom: t.fam, t: [] }; fams.push(f); }
+        f.t.push(t);
+      });
+      if (!fams.length) h += '<p class="dnote">Tous les indicateurs sont affichés.</p>';
+      fams.forEach(f => {
+        h += '<h4>' + esc(f.nom) + '</h4><ul class="dkpi-cat">';
+        f.t.forEach(t => {
+          h += '<li><button type="button" data-kpi="ajouter" data-id="' + esc(t.id) + '"' + (plein ? ' disabled' : '') + '>'
+            + '<b>' + esc(t.lab) + '</b>' + (t.nouveau ? '<span class="dkpi-nouv">nouveau</span>' : '')
+            + '<small>' + esc(t.titre || '') + (defaut.has(t.id) ? ' · indicateur de votre rôle' : '') + '</small></button></li>';
+        });
+        h += '</ul>';
+      });
+      h += '</div></div>'
+        + (state.kpi.msg ? '<p class="dkpi-msg">' + esc(state.kpi.msg) + '</p>' : '')
+        + '<footer><button type="button" class="dkpi-lien" data-kpi="defaut">Revenir aux indicateurs de mon rôle</button><span class="esp"></span>'
+        + '<button type="button" class="dkpi-b2" data-kpi="annuler">Annuler</button>'
+        + '<button type="button" class="dkpi-b1" data-kpi="enregistrer"' + (state.kpi.enCours ? ' disabled' : '') + '>'
+        + (state.kpi.enCours ? 'Enregistrement…' : 'Enregistrer') + '</button></footer></section>';
+      return h;
+    }
+    async function enregistrerKpi(liste) {
+      const ids = liste && !memesIds(liste, tuiles().map(t => t.id)) ? liste : null;
+      state.kpi.enCours = true; state.kpi.msg = null; rendre();
+      try {
+        const r = await rpcPost('dash_kpi_enregistrer', { p_tuiles: ids });
+        state.kpi.choix = Array.isArray(r) && r.length ? r : null;
+        state.kpi.edit = null;
+        if (state.ouvert && !jeuActif().some(t => t.id === state.ouvert)) state.ouvert = null;
+      } catch (e) {
+        state.kpi.msg = 'Le choix n’a pas pu être enregistré. Réessayez dans un instant.';
+      }
+      state.kpi.enCours = false;
+      rendre();
+    }
+    function actionKpi(a, id) {
+      const K = state.kpi;
+      if (a === 'ouvrir') { K.edit = jeuActif().map(t => t.id); K.msg = null; rendre(); return; }
+      if (a === 'annuler') { if (!K.enCours) { K.edit = null; K.msg = null; rendre(); } return; }
+      if (a === 'defaut') { enregistrerKpi(null); return; }
+      if (a === 'enregistrer') { if (K.edit && !K.enCours) enregistrerKpi(K.edit.slice()); return; }
+      if (!K.edit) return;
+      const E = K.edit, i = E.indexOf(id);
+      if (a === 'ajouter' && i < 0 && E.length < 12) E.push(id);
+      else if (a === 'retirer' && i >= 0 && E.length > 1) E.splice(i, 1);
+      else if (a === 'haut' && i > 0) { E.splice(i, 1); E.splice(i - 1, 0, id); }
+      else if (a === 'bas' && i >= 0 && i < E.length - 1) { E.splice(i, 1); E.splice(i + 1, 0, id); }
+      rendre();
+    }
+
+    // =========================================================================
     //  LE BANDEAU — une question par fonction, et le pouls qui va avec
     // =========================================================================
     function bandeau(A) {
@@ -2021,13 +2303,15 @@ OD.define('dashboard', {
         + (roleLab ? '<span class="drole">' + esc(roleLab) + '</span>' : '')
         + boutonPerimetre()
         + selecteurUnivers()
-        + selecteurMois() + '</div>';
+        + selecteurMois()
+        + (state.j && !state.erreur ? '<button type="button" class="dkpi-btn" data-kpi="ouvrir" title="Choisir les indicateurs du haut de votre accueil">Mes indicateurs</button>' : '')
+        + '</div>';
     }
 
     // Les tuiles, groupées par famille, chaque famille occupant autant de
     // colonnes qu'elle a de tuiles.
     function grilleTuiles(A) {
-      const jeu = tuiles();
+      const jeu = jeuActif();   // v66 : choix de l'utilisateur, sinon les tuiles du rôle
       const fams = [];
       jeu.forEach(t => {
         let f = fams.find(x => x.nom === t.fam);
@@ -2101,7 +2385,7 @@ OD.define('dashboard', {
         + bandeau(A)
         + '<div class="dcorps"><div>' + grilleTuiles(A)
         + tableauPerimetre() + '</div></div>'
-        + pied(A) + '</div>';
+        + pied(A) + panneauKpi() + '</div>';
       getRoot().innerHTML = h;
       if (state.ouvert) ouvrir(state.ouvert, true);
       if (state.vleads) chargerLeadsVendeur();
@@ -2125,7 +2409,7 @@ OD.define('dashboard', {
     // doit pas faire défiler : c'est ce qui renvoyait l'écran vers le bas à
     // chaque changement de périmètre.
     function ouvrir(id, auto) {
-      const t = tuiles().find(x => x.id === id);
+      const t = catalogue().find(x => x.id === id);   // v66 : toute tuile du catalogue
       if (!t || !state.A) return;
       const A = state.A, r = getRoot();
       state.ouvert = id;
@@ -2258,6 +2542,14 @@ OD.define('dashboard', {
     getRoot().addEventListener('click', ev => {
       const r = getRoot();
 
+      // v66 : choix des indicateurs de tête.
+      const bk = ev.target.closest('[data-kpi]');
+      if (bk && r.contains(bk)) {
+        if (!bk.disabled) actionKpi(bk.getAttribute('data-kpi'), bk.getAttribute('data-id'));
+        return;
+      }
+      if (state.kpi.edit && ev.target.closest('.dkpi')) return;
+
       const fer = ev.target.closest('[data-role="fermer"]');
       if (fer && r.contains(fer)) { fermer(); return; }
 
@@ -2376,6 +2668,10 @@ OD.define('dashboard', {
 
     // v58 : un clic hors du menu du périmètre le referme, Échap aussi. Un seul
     // écouteur pour la page, qui appelle la fermeture du dernier montage.
+    // v66 : Échap referme aussi le choix des indicateurs (sans enregistrer).
+    window.__dashTcFermerKpi = function () {
+      if (state.kpi.edit && !state.kpi.enCours) { state.kpi.edit = null; state.kpi.msg = null; rendre(); }
+    };
     window.__dashTcFermerPerim = function (cible) {
       if (!state.perimOuvert) return;
       const w = getRoot().querySelector('.dperim-w');
@@ -2390,6 +2686,7 @@ OD.define('dashboard', {
       doc.addEventListener('keydown', ev => {
         if (ev.key !== 'Escape') return;
         try { if (window.__dashTcFermerPerim) window.__dashTcFermerPerim(null); } catch (e) { }
+        try { if (window.__dashTcFermerKpi) window.__dashTcFermerKpi(); } catch (e) { }
       });
     }
 
@@ -2612,6 +2909,10 @@ OD.define('dashboard', {
       state.j = await lireBase();
     } catch (e) {
       state.erreur = e && e.message ? e.message : 'erreur inconnue';
+    }
+    // v66 : indicateurs de tête choisis par l'utilisateur (sans choix : ceux du rôle).
+    if (!state.erreur) {
+      try { const c = await rpcPost('dash_kpi_lire'); state.kpi.choix = Array.isArray(c) && c.length ? c : null; } catch (e) { }
     }
     // Rôle inconnu au montage : dash_lire le donne.
     if (!state.erreur && state.j && num(state.j.role) === 10) { await tableauPlateau(); return; }
