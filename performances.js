@@ -1180,6 +1180,10 @@ OD.define('performances', {
 @media (max-width:900px){ #perf-root .pf-charts{ grid-template-columns:1fr;} }
 
 #perf-root .pf-tree-wrap { width:100%; overflow-x:auto; -webkit-overflow-scrolling:touch; }
+/* v89 : le tableau Périmètre est en bas de page ; la page s'arrêtait sous lui, on ne pouvait
+   pas le remonter en haut de l'écran pour lire le détail des vendeurs. La carte réserve
+   désormais au moins la hauteur de l'écran : elle se remonte sous la barre du haut. */
+#perf-root #pf-tree-card { min-height:calc(100vh - 140px); scroll-margin-top:72px; }
 #perf-root .pf-tree { width:100%; border-collapse:collapse; }
 #perf-root .pf-tree th { font-size:10px; font-weight:600; color:var(--text-mut); text-transform:uppercase; letter-spacing:.4px; padding:8px 10px; background:#f9fbfd; border-bottom:1px solid var(--border); text-align:center; }
 #perf-root .pf-tree th:first-child { text-align:left; }
@@ -4334,7 +4338,7 @@ OD.define('performances', {
       const mC = med(H.filter(x => x.m === moisC).map(x => x.d)), mP = moisP ? med(H.filter(x => x.m === moisP).map(x => x.d)) : null;
       const tuile = (t, v, s, cls, f) => '<div class="ph-tile' + (cls ? ' ' + cls : '') + '"' + (f ? ' data-ph-f="' + f + '" role="button" tabindex="0"' : '') + '><span class="ph-tile-t">' + t + '</span><span class="ph-tile-v">' + v + '</span><span class="ph-tile-s">' + s + '</span></div>';
       h += '<div class="ph-tiles">'
-        + tuile('Stock VO en vente', nf(n), 'véhicules au statut « en stock » dans Planet VO', '', '')
+        + tuile('Stock VO en vente', nf(n), 'en stock dans Planet VO, hors VO destinés aux marchands ; un véhicule transféré ne compte qu\'une fois (fiche avec canal de vente)', '', '')
         + tuile('Photographiés', (pc(ph, n) == null ? '–' : pc(ph, n) + ' %'), nf(ph) + ' véhicules avec au moins une photo', pc(ph, n) >= 90 ? 'ok' : 'warn', 'photo')
         + tuile('Sans photo depuis + de ' + SJ() + ' j', nf(ret), 'à photographier en priorité', ret ? 'crit' : 'ok', 'retard')
         + tuile('Moins de ' + SP() + ' photos', nf(inc), 'annonces à compléter', inc ? 'warn' : 'ok', 'incomplet')
@@ -5986,6 +5990,19 @@ OD.define('performances', {
         + (pr < 1 ? '<div class="ryt" style="left:' + Math.round(pr * 1000) / 10 + '%" title="Rythme attendu à date"></div>' : '') + '</div>'
         + '<span>' + v.toLocaleString('fr-FR') + ' <i>/ ' + o.toLocaleString('fr-FR') + '</i></span></div>';
     }
+    // v89 : jauge compacte (anneau + « fait / objectif ») pour les tableaux larges, comme la
+    // facturation VO : la barre de 220 px par colonne forçait un défilement horizontal.
+    // Vert : objectif atteint ; bleu : au rythme attendu à date ; orange : en retard sur le rythme.
+    function anneauObj(v, o, pr) {
+      if (!(o > 0)) return '<span class="pl-na">pas d\'objectif</span>';
+      const t = v / o, f = Math.min(1, t), att = o * (pr < 1 ? pr : 1);
+      const cl = v >= o ? 'ok' : v >= att - 1e-9 ? 'ry' : 'ret', C = 2 * Math.PI * 8;
+      const tip = v.toLocaleString('fr-FR') + ' sur ' + o.toLocaleString('fr-FR') + ' (' + Math.round(100 * t) + ' %)'
+        + (pr < 1 ? ' · attendu à date ' + Math.round(att).toLocaleString('fr-FR') : '');
+      return '<span class="cg-ann ' + cl + '" title="' + e(tip) + '"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="8" class="fd"/>'
+        + '<circle cx="10" cy="10" r="8" class="av" stroke-dasharray="' + (C * f).toFixed(2) + ' ' + C.toFixed(2) + '" transform="rotate(-90 10 10)"/></svg>'
+        + '<span>' + v.toLocaleString('fr-FR') + ' <i>/ ' + o.toLocaleString('fr-FR') + '</i></span></span>';
+    }
     function ecartRythme(v, O) {
       if (!(O.obj > 0)) return '<span class="pl-na">—</span>';
       const ref = O.pr < 1 ? O.attendu : O.obj, e0 = v - ref;
@@ -6520,7 +6537,7 @@ OD.define('performances', {
       const r = resteVf(nb, obj);
       if (!r) return '<td class="cg-raf"><small>—</small></td>';
       if (r.palier === 100) return '<td class="cg-raf" title="' + e('Encore ' + r.reste + ' pour atteindre 100 % (' + r.cible + ' véhicules)') + '"><b>' + r.reste.toLocaleString('fr-FR') + '</b> <small>→ 100 %</small></td>';
-      if (r.palier === 120) return '<td class="cg-raf p120" title="' + e('100 % atteint ; encore ' + r.reste + ' pour 120 % (' + r.cible + ' véhicules)') + '"><span class="cg-raf-ok">✓ 100 %</span> <b>' + r.reste.toLocaleString('fr-FR') + '</b> <small>→ 120 %</small></td>';
+      if (r.palier === 120) return '<td class="cg-raf p120" title="' + e('100 % atteint ; encore ' + r.reste + ' pour 120 % (' + r.cible + ' véhicules)') + '"><span class="cg-raf-ok">✓</span> <b>' + r.reste.toLocaleString('fr-FR') + '</b> <small>→ 120 %</small></td>';
       return '<td class="cg-raf p120" title="' + e('120 % atteint (' + r.cible + ' véhicules)' + (r.au_dela ? ', ' + r.au_dela + ' au-delà' : '')) + '"><span class="cg-raf-ok">✓ 120 %</span>' + (r.au_dela ? ' <small>+' + r.au_dela.toLocaleString('fr-FR') + '</small>' : '') + '</td>';
     }
     function rendreVoFact() {
@@ -6548,8 +6565,8 @@ OD.define('performances', {
         + '</div>';
       const racine = arbreVf();
       let t = '';
-      const cellules = (S, suf, obj, prr) => '<td class="l">' + (obj > 0 ? barreObj(S['nb_' + suf], obj, prr) : '<b>' + S['nb_' + suf].toLocaleString('fr-FR') + '</b>') + '</td>'
-        + '<td>' + pillVf(S['nb_' + suf], obj) + '</td>' + celluleResteVf(S['nb_' + suf], obj) + '<td>' + pctVf(S['easy_' + suf], S['nb_' + suf]) + '</td><td>' + pctVf(S['credit_' + suf], S['nb_' + suf]) + '</td>'
+      const cellules = (S, suf, obj, prr) => '<td class="l">' + (obj > 0 ? anneauObj(S['nb_' + suf], obj, prr) + ' ' + pillVf(S['nb_' + suf], obj) : '<b>' + S['nb_' + suf].toLocaleString('fr-FR') + '</b>') + '</td>'
+        + celluleResteVf(S['nb_' + suf], obj) + '<td>' + pctVf(S['easy_' + suf], S['nb_' + suf]) + '</td><td>' + pctVf(S['credit_' + suf], S['nb_' + suf]) + '</td>'
         + '<td><b>' + pctVf(S['easy_' + suf] + S['credit_' + suf], S['nb_' + suf]) + '</b></td><td>' + pctVf(S['tis_' + suf], S['nb_' + suf]) + '</td>';
       const ligne = (n, prof) => {
         const S = totVf(n.ids, n.vendeur), pli = n.enfants.length > 0;
@@ -6562,9 +6579,9 @@ OD.define('performances', {
         if (ouv) n.enfants.map(x => ({ x, v: totVf(x.ids, x.vendeur).nb_a })).sort((p, q) => (q.v - p.v) || String(p.x.lab).localeCompare(String(q.x.lab), 'fr')).forEach(z => ligne(z.x, prof + 1));
       };
       ligne(racine, 0);
-      const th = '<th class="l">Nb VH / objectif</th><th>% obj.</th><th title="Ce qui manque pour 100 % de l\'objectif ; une fois 100 % atteint, ce qui manque pour 120 %">Reste à faire</th><th>% Easy</th><th>% crédit</th><th>Pénétr. fin.</th><th>% TIS</th>';
-      h += carte('Par plaque, concession et site', 'Le chevron déplie marques, affaires, sites puis vendeurs (vendeur DBS de la facture ; les objectifs sont fixés par site). Objectifs : Objectifs › VO › Facturation par site.',
-        '<div class="pl-tw"><table class="pl-t cg-sites cg-pert cg-vf"><thead><tr><th></th><th colspan="7" class="cg-vf-g">' + (unMois ? 'Mois' : 'Période') + ' — ' + e(lp) + '</th><th colspan="7" class="cg-vf-g">Année — cumul à fin ' + MOIS_L[m - 1] + '</th></tr><tr><th class="l">Périmètre</th>' + th + th + '</tr></thead><tbody>' + t + '</tbody></table></div>');
+      const th = '<th class="l" title="Véhicules facturés / objectif, et pourcentage de l\'objectif">VH / obj.</th><th title="Ce qui manque pour 100 % de l\'objectif ; une fois 100 % atteint, ce qui manque pour 120 %">Reste à faire</th><th>% Easy</th><th>% crédit</th><th title="Pénétration financement : Easy + crédit">% fin.</th><th>% TIS</th>';
+      h += carte('Par plaque, concession et site', 'Le chevron déplie marques, affaires, sites puis vendeurs (vendeur DBS de la facture ; les objectifs sont fixés par site). Anneau : vert = objectif atteint, bleu = au rythme attendu à date, orange = en retard. Objectifs : Objectifs › VO › Facturation par site.',
+        '<div class="pl-tw"><table class="pl-t cg-sites cg-pert cg-vf"><thead><tr><th></th><th colspan="6" class="cg-vf-g">' + (unMois ? 'Mois' : 'Période') + ' — ' + e(lp) + '</th><th colspan="6" class="cg-vf-g">Année — cumul à fin ' + MOIS_L[m - 1] + '</th></tr><tr><th class="l">Périmètre</th>' + th + th + '</tr></thead><tbody>' + t + '</tbody></table></div>');
       h += '<p class="pl-note pied">Factures VO du DMS (avoirs exclus), datées à la facture ; dernière facture reçue le ' + e(dateFr(dataVf.maj)) + '. Une facture = une vente. Attendu à date : objectif de chaque mois au prorata de ses jours ouvrés. Reste à faire : ce qui manque pour 100 % de l\'objectif ; une fois 100 % atteint, ce qui manque pour 120 % (arrondi au véhicule supérieur). Règle de comptage : ' + e((REGLES_VF.find(x => x[0] === F.regle) || REGLES_VF[0])[2]) + ' Easy = LOA ; pénétration financement = Easy + crédit. TIS : VIN présent dans les justificatifs TIS VO du portail Toyota.</p>';
       return h;
     }
@@ -7697,6 +7714,16 @@ OD.define('performances', {
 .cg-rouge{color:#c0524f}
 .cg-vert{color:#00997f}
 .cg-obj{display:flex;align-items:center;gap:10px;min-width:220px}
+.cg-ann{display:inline-flex;align-items:center;gap:6px;font-variant-numeric:tabular-nums}
+.cg-ann svg{width:20px;height:20px;flex:0 0 20px}
+.cg-ann .fd{fill:none;stroke:#eef4fc;stroke-width:3.5}
+.cg-ann .av{fill:none;stroke:#2a5ea9;stroke-width:3.5;stroke-linecap:round}
+.cg-ann.ok .av{stroke:#00997f}.cg-ann.ret .av{stroke:#d2941f}
+.cg-ann span{font-weight:800;color:#1F4A85;white-space:nowrap}
+.cg-ann span i{font-style:normal;font-weight:600;color:#8b99b0}
+.cg-vf td,.cg-vf th{padding-left:6px;padding-right:6px}
+.cg-vf td.l:not(:first-child),.cg-vf th.l:not(:first-child){min-width:0}
+.cg-vf .pl-pill{margin-left:2px}
 .cg-obj .cg-bar{flex:1;position:relative;height:8px;border-radius:5px;background:#eef4fc;min-width:110px}
 .cg-obj .cg-bar .f{position:absolute;left:0;top:0;bottom:0;border-radius:5px;background:#2a5ea9}
 .cg-obj .cg-bar .f.ok{background:#00997f}
