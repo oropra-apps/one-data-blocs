@@ -531,7 +531,8 @@ OD.define('dashboard', {
 #dash-root .ktuile .pl{position:absolute;top:9px;right:9px;width:18px;height:18px;border-radius:50%;background:var(--calme-bg);color:var(--ink-3);
   font-size:12px;font-weight:800;line-height:18px;text-align:center}
 #dash-root .ktuile[aria-expanded="true"] .pl{background:var(--kc);color:#fff}
-#dash-root .kligne.edit .ktuile{cursor:grab;animation:kfrem .32s ease-in-out infinite alternate}
+#dash-root .kligne.edit .ktuile{cursor:grab;padding-bottom:38px;animation:kfrem .32s ease-in-out infinite alternate}
+#dash-root .kligne.edit .ktuile .lab{padding-right:28px}
 #dash-root .kligne.edit .ktuile:nth-child(2n){animation-delay:.16s}
 @keyframes kfrem{from{transform:rotate(-.35deg)}to{transform:rotate(.35deg)}}
 #dash-root .ktuile.ksaisie{opacity:.4}
