@@ -521,6 +521,7 @@ OD.define('dashboard', {
   padding:7px 10px;font:inherit;color:var(--ink);cursor:pointer}
 #dash-root .dkpi-cat button:hover:not(:disabled){border-style:solid;border-color:var(--bleu);background:var(--calme-bg)}
 #dash-root .dkpi-cat button:disabled{opacity:.45;cursor:default}
+#dash-root .dkpi-cat b{display:inline}
 #dash-root .dkpi-cat button b::before{content:"+ ";color:var(--bleu)}
 #dash-root .dkpi-nouv{display:inline-block;margin-left:6px;padding:0 6px;border-radius:999px;background:var(--ok-bg);
   color:var(--m-vert);font-size:10.5px;font-weight:800;vertical-align:1px}
