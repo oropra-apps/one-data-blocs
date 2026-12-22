@@ -2249,7 +2249,8 @@ OD.define('dashboard', {
                VEND, SITE, { t: 'Client', k: 'client', ty: 'txt' }, TEL, { t: 'Source', k: 'source', ty: 'txt' }, VEH,
                { t: '', k: null, h: l => l.id_lead ? '<button type="button" class="dlead" data-lead="' + esc(l.id_lead) + '">Ouvrir</button>' : null }],
       rdv:    [{ t: 'Rendez-vous', k: 'debut', ty: 'dt' }, VEND, SITE, CLIENT, TEL, { t: 'Type', k: 'type', ty: 'txt' },
-               { t: 'Commentaire', k: 'commentaire', ty: 'txt' }, { t: 'Soldé', k: 'traite', ty: 'bool' }]
+               { t: 'Commentaire', k: 'commentaire', ty: 'txt' }, { t: 'Soldé', k: 'traite', ty: 'bool' },
+               { t: 'Annulé', k: 'annule', ty: 'bool', h: l => l.annule ? '<span class="mauvais">annulé</span>' : null }]
     };
     // Indicateur du catalogue → détail. f : prod (production du mois), etat (état du jour), site.
     const DET = {
