@@ -1,6 +1,11 @@
 // ============================================================================
 //  DASHBOARD — module One Data (OD.define)   v69 — PROFIL TEAM COLIN
 //
+//  v70 (22/12/2026, ticket #82) : le périmètre choisi dans le menu est retenu
+//    sur l'appareil et repris à l'ouverture suivante, au lieu d'être remplacé
+//    par le site de la barre du haut. La barre impose encore son site quand
+//    on y change réellement de site.
+//
 //  v69 (22/12/2026) : ménage de l'en-tête. Plus de bandeau « qui décroche, et
 //    sur quoi » ni de sélecteur VN / VO / VN + VO : les lignes VN, VO et
 //    transverse portent déjà cette lecture ; la page reste sur VN + VO.
@@ -746,6 +751,34 @@ OD.define('dashboard', {
       state.sel = { level: 'site', key: Number(id),
                     label: (s && s.nom) || ('Site ' + id) };
     }
+    // v70 : le dernier périmètre choisi à la main, retenu sur l'appareil.
+    const CLE_PERIM = 'od-dash-perimetre';
+    function stockage() {
+      try { return ((window.wwLib && wwLib.getFrontWindow && wwLib.getFrontWindow()) || window).localStorage; }
+      catch (e) { return null; }
+    }
+    function memoriserSel() {
+      try { const ls = stockage(); if (ls) ls.setItem(CLE_PERIM, JSON.stringify(state.sel)); } catch (e) { }
+    }
+    // Rend le choix retenu s'il désigne encore quelque chose du périmètre, sinon null.
+    function selMemorisee() {
+      let s = null;
+      try { const ls = stockage(); s = ls ? JSON.parse(ls.getItem(CLE_PERIM) || 'null') : null; } catch (e) { return null; }
+      if (!s || typeof s !== 'object' || !s.level) return null;
+      if (s.level === 'all') return { level: 'all', key: null, label: 'Tout mon périmètre' };
+      const per = ((state.j || {}).perimetre || []);
+      const ok = per.some(x => {
+        const m = x.reseau || '__sans', a = x.affaire || '__sans';
+        if (s.level === 'site') return Number(x.id_site) === Number(s.key);
+        if (s.level === 'reseau') return m === s.key;
+        if (s.level === 'ra') return m + '|' + a === s.key;
+        if (s.level === 'affaire') return a === s.key;
+        return false;
+      });
+      if (!ok) return null;
+      return { level: s.level, key: s.level === 'site' ? Number(s.key) : s.key, label: String(s.label || '') };
+    }
+    let selRestauree = false;
 
     // --- bus de site ---------------------------------------------------------
     function siteBus() {
@@ -770,7 +803,8 @@ OD.define('dashboard', {
         const id = b.getSiteId ? b.getSiteId() : null;
         if (id != null) {
           state.busSiteVu = Number(id);
-          if (String(id) !== String(siteSelection())) { poserSite(Number(id)); rendre(); }
+          // v70 : un périmètre retenu l'emporte sur le site que la barre porte déjà.
+          if (!selRestauree && String(id) !== String(siteSelection())) { poserSite(Number(id)); rendre(); }
         }
       } catch (e) { }
       if (window.__dashTcBusBound) return;
@@ -3366,6 +3400,7 @@ OD.define('dashboard', {
               lab = tr.getAttribute('data-lab');
         if (!lv) return;
         state.sel = { level: lv, key: lv === 'site' ? Number(k) : k, label: lab };
+        memoriserSel();
         // La barre du haut ne sait porter qu'un site : on ne lui pousse que ça.
         if (lv === 'site') pousserAuBus(Number(k));
         state.perimOuvert = false;
@@ -3625,7 +3660,12 @@ OD.define('dashboard', {
     // Rôle inconnu au montage : dash_lire le donne.
     if (!state.erreur && state.j && num(state.j.role) === 10) { await tableauPlateau(); return; }
     if (!state.erreur && state.j && num(state.j.role) === 12) { pagePreparateur(); return; }
-    if (!state.erreur && siteInitial != null) {
+    // v70 : le périmètre retenu d'abord ; à défaut, le site de la barre du haut.
+    if (!state.erreur && state.j && (state.j.perimetre || []).length > 1) {
+      const m = selMemorisee();
+      if (m) { state.sel = m; selRestauree = true; }
+    }
+    if (!state.erreur && siteInitial != null && !selRestauree) {
       const per = (state.j.perimetre || []);
       if (per.length > 1 && per.some(x => Number(x.id_site) === siteInitial)) poserSite(siteInitial);
     }
