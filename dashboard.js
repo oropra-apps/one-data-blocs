@@ -1,17 +1,19 @@
 // ============================================================================
 //  DASHBOARD — module One Data (OD.define)   v66 — PROFIL TEAM COLIN
 //
-//  v66 (22/12/2026) : INDICATEURS DE TÊTE AU CHOIX DE CHAQUE UTILISATEUR.
-//    Bouton « Mes indicateurs » : l'utilisateur choisit dans un catalogue les
-//    tuiles du haut de son accueil (12 au plus), les ordonne et les change
-//    quand il veut ; « Revenir aux indicateurs de mon rôle » efface son choix.
-//    Catalogue : les tuiles de son rôle, puis, pour l'encadrement, celles des
-//    autres rôles d'encadrement et quatre nouvelles : Commandes VN, Commandes
-//    VO (quel que soit le sélecteur VN / VO), Labels VO (VoP de moins de 15 ans
-//    et de moins de 250 000 km, dash_labels_vo) et Taux de traitement des leads
-//    (contactés / reçus du mois, perf_leads, comme Performances › Leads).
-//    Choix enregistré par utilisateur (dash_kpi_lire / dash_kpi_enregistrer) ;
-//    sans choix, rien ne change.
+//  v66 (22/12/2026) : INDICATEURS DE TÊTE EN TROIS LIGNES, AU CHOIX DE CHAQUE
+//    UTILISATEUR. Une ligne VN, une ligne VO, une ligne transverse (leads,
+//    agenda, affaires), six tuiles au plus chacune, lues sur l'agrégat de leur
+//    univers quel que soit le sélecteur VN / VO. « Personnaliser mes
+//    indicateurs » passe la page en mode édition : tuiles à retirer ou à
+//    déplacer (flèches ou glisser-déposer), catalogue par domaine (VN, VO,
+//    transverse) avec l'aperçu de chaque indicateur, recherche et familles,
+//    « Revenir aux indicateurs de mon rôle ». Nouveaux indicateurs : AMC VN
+//    (cg_vn_suivi), Facturation VO et TIS VO (perf_facturation_vo_periode),
+//    Labels VO (dash_labels_vo), VO sans photo (vo_photos_reporting), taux de
+//    traitement et contact dans le délai (perf_leads). Choix enregistré par
+//    utilisateur (dash_kpi_lire / dash_kpi_enregistrer) ; sans choix, les
+//    lignes par défaut du rôle.
 //
 //  v65 (03/12/2026) : dans le périmètre, le nom d'un vendeur qui a des leads
 //    jamais contactés devient cliquable : sa liste (client, véhicule,
@@ -492,49 +494,128 @@ OD.define('dashboard', {
 #dash-root .dcb .dbar .ryt{top:-3px;bottom:-3px;width:2px}
 #dash-root .dcb span{font-weight:700;color:var(--bleu-fonce)}
 #dash-root .dcb span i{font-style:normal;font-weight:600;color:var(--ink-3)}
-/* v66 : choix des indicateurs de tête */
-#dash-root .dkpi-btn{border:1px solid var(--line-2);background:var(--card);color:var(--bleu);font:inherit;font-size:11.5px;
-  font-weight:700;border-radius:9px;padding:5px 11px;cursor:pointer;white-space:nowrap}
-#dash-root .dkpi-btn:hover{background:var(--calme-bg)}
-#dash-root .dkpi-voile{position:fixed;inset:0;background:rgba(31,74,133,.28);z-index:9990}
-#dash-root .dkpi{position:fixed;z-index:9991;left:50%;top:50%;transform:translate(-50%,-50%);
-  width:min(880px,calc(100vw - 32px));max-height:calc(100vh - 48px);display:flex;flex-direction:column;
-  background:var(--card);border:1px solid var(--line-2);border-radius:14px;box-shadow:0 12px 40px rgba(31,74,133,.22);color:var(--ink)}
-#dash-root .dkpi > header{padding:16px 20px 8px}
-#dash-root .dkpi > header h2{margin:0;font-size:18px;font-weight:800;color:var(--bleu-fonce)}
-#dash-root .dkpi > header p{margin:4px 0 0;font-size:13px;color:var(--ink-2)}
-#dash-root .dkpi-cols{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.25fr);gap:20px;padding:8px 20px 12px;overflow:auto;flex:1}
-@media (max-width:720px){#dash-root .dkpi-cols{grid-template-columns:minmax(0,1fr)}}
-#dash-root .dkpi h3{font-size:11.5px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:var(--ink-3);margin:6px 0 8px}
-#dash-root .dkpi h4{font-size:12px;font-weight:800;color:var(--bleu);margin:12px 0 6px}
-#dash-root .dkpi-sel{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
-#dash-root .dkpi-sel li{display:flex;align-items:center;gap:8px;justify-content:space-between;border:1px solid var(--line-2);
-  border-radius:9px;padding:7px 10px;background:var(--ground)}
-#dash-root .dkpi li b{display:block;font-size:13px;font-weight:800}
-#dash-root .dkpi li small{display:block;font-size:11.5px;color:var(--ink-3);font-weight:600}
-#dash-root .dkpi-act{display:flex;gap:4px;flex:0 0 auto}
-#dash-root .dkpi-act button{width:28px;height:28px;border:1px solid var(--line-2);background:var(--card);border-radius:7px;
-  color:var(--bleu);font:inherit;font-weight:800;cursor:pointer}
-#dash-root .dkpi-act button:disabled{opacity:.35;cursor:default}
-#dash-root .dkpi-cat{list-style:none;margin:0;padding:0;display:grid;gap:6px}
-#dash-root .dkpi-cat button{width:100%;text-align:left;border:1px dashed var(--line-2);background:var(--card);border-radius:9px;
-  padding:7px 10px;font:inherit;color:var(--ink);cursor:pointer}
-#dash-root .dkpi-cat button:hover:not(:disabled){border-style:solid;border-color:var(--bleu);background:var(--calme-bg)}
-#dash-root .dkpi-cat button:disabled{opacity:.45;cursor:default}
-#dash-root .dkpi-cat b{display:inline}
-#dash-root .dkpi-cat button b::before{content:"+ ";color:var(--bleu)}
-#dash-root .dkpi-nouv{display:inline-block;margin-left:6px;padding:0 6px;border-radius:999px;background:var(--ok-bg);
-  color:var(--m-vert);font-size:10.5px;font-weight:800;vertical-align:1px}
-#dash-root .dkpi > footer{display:flex;flex-wrap:wrap;align-items:center;gap:10px;padding:12px 20px;border-top:1px solid var(--line)}
-#dash-root .dkpi > footer .esp{flex:1}
-#dash-root .dkpi-lien{border:0;background:none;color:var(--bleu);font:inherit;font-size:12.5px;font-weight:700;
-  text-decoration:underline;text-underline-offset:3px;cursor:pointer;padding:0}
-#dash-root .dkpi-b1{background:var(--bleu);color:#fff;border:0;border-radius:8px;padding:8px 16px;font:inherit;font-weight:800;cursor:pointer}
-#dash-root .dkpi-b1:hover{background:var(--bleu-fonce)}
-#dash-root .dkpi-b2{background:var(--card);color:var(--bleu);border:1px solid var(--bleu);border-radius:8px;padding:7px 14px;
-  font:inherit;font-weight:700;cursor:pointer}
-#dash-root .dkpi-msg{margin:0 20px;color:var(--m-orange);font-size:12.5px;font-weight:700}
-@media (prefers-reduced-motion:reduce){#dash-root *{transition:none!important}}
+/* v66 : trois lignes d'indicateurs (VN, VO, transverse) et leur catalogue */
+#dash-root{--kvn-p:#e3f5f0;--kvn-e:#085041;--kvo-p:#fef3dc;--kvo-e:#6b4500;--ktr-p:#e8eff9;--ktr-e:#1F4A85;--kalerte:#c0524f}
+#dash-root .kperso{display:inline-flex;align-items:center;gap:7px;min-height:34px;padding:0 13px;border-radius:9px;border:1.5px solid var(--bleu);
+  background:var(--card);color:var(--bleu);font:inherit;font-size:12.5px;font-weight:800;cursor:pointer;white-space:nowrap}
+#dash-root .kperso svg{width:16px;height:16px}
+#dash-root .kperso[aria-pressed="true"]{background:var(--bleu);color:#fff}
+#dash-root .klignes{display:flex;flex-direction:column;gap:12px}
+#dash-root .kligne{display:grid;grid-template-columns:136px minmax(0,1fr);gap:12px;align-items:stretch;border-radius:14px;padding:12px;
+  background:var(--card);border:1px solid var(--line);transition:box-shadow .2s,border-color .2s}
+#dash-root .kligne[data-d="vn"],#dash-root [data-d="vn"]{--kc:var(--vert);--kp:var(--kvn-p);--ke:var(--kvn-e)}
+#dash-root .kligne[data-d="vo"],#dash-root [data-d="vo"]{--kc:var(--orange);--kp:var(--kvo-p);--ke:var(--kvo-e)}
+#dash-root .kligne[data-d="tr"],#dash-root [data-d="tr"]{--kc:var(--bleu);--kp:var(--ktr-p);--ke:var(--ktr-e)}
+#dash-root .kligne.edit{border:1.5px dashed var(--line-2)}
+#dash-root .kligne.active{border:2px solid var(--kc);box-shadow:0 0 0 4px var(--kp)}
+#dash-root .kltete{display:flex;flex-direction:column;justify-content:center;gap:5px;padding:10px 13px;border-radius:11px;background:var(--kp);
+  color:var(--ke);border:0;text-align:left;font:inherit;cursor:default}
+#dash-root .kligne.edit .kltete{cursor:pointer}
+#dash-root .kltete .code{font-size:22px;font-weight:800;line-height:1}
+#dash-root .kltete .nom{font-size:12.5px;font-weight:700;line-height:1.2}
+#dash-root .kltete .cpt{font-size:12px;font-weight:800;opacity:.85}
+#dash-root .ktuiles{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:9px}
+@media (max-width:1180px){#dash-root .ktuiles{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media (max-width:640px){#dash-root .kligne{grid-template-columns:minmax(0,1fr)}#dash-root .kltete{flex-direction:row;align-items:center;gap:10px}
+  #dash-root .ktuiles{grid-template-columns:repeat(2,minmax(0,1fr))}}
+#dash-root .ktuile{position:relative;display:flex;flex-direction:column;gap:3px;min-height:108px;padding:11px 12px 10px;border:1px solid var(--line);
+  border-radius:11px;background:var(--card);box-shadow:inset 3px 0 0 var(--kc);text-align:left;color:var(--ink);min-width:0}
+#dash-root .ktuile.dtuile{cursor:pointer}
+#dash-root .ktuile.dtuile:hover,#dash-root .ktuile.dtuile:focus-visible{box-shadow:inset 4px 0 0 var(--kc),0 0 0 2px var(--kp);outline:none}
+#dash-root .ktuile.dtuile[aria-expanded="true"]{box-shadow:inset 4px 0 0 var(--kc),0 0 0 2px var(--kc)}
+#dash-root .ktuile .lab{font-size:12px;font-weight:700;letter-spacing:0;text-transform:none;color:var(--ink-2);line-height:1.25;padding-right:22px;min-height:0}
+#dash-root .ktuile .val{display:flex;align-items:center;gap:7px;font-size:24px;font-weight:800;line-height:1.05;color:var(--ink);font-variant-numeric:tabular-nums}
+#dash-root .ktuile .val small{font-size:13.5px;color:var(--ink-3);font-weight:700}
+#dash-root .ktuile .c{font-size:11.5px;font-weight:600;line-height:1.3;margin-top:0}
+#dash-root .ktuile .kviz{margin-top:auto;padding-top:4px}
+#dash-root .ktuile .pl{position:absolute;top:9px;right:9px;width:18px;height:18px;border-radius:50%;background:var(--calme-bg);color:var(--ink-3);
+  font-size:12px;font-weight:800;line-height:18px;text-align:center}
+#dash-root .ktuile[aria-expanded="true"] .pl{background:var(--kc);color:#fff}
+#dash-root .kligne.edit .ktuile{cursor:grab;animation:kfrem .32s ease-in-out infinite alternate}
+#dash-root .kligne.edit .ktuile:nth-child(2n){animation-delay:.16s}
+@keyframes kfrem{from{transform:rotate(-.35deg)}to{transform:rotate(.35deg)}}
+#dash-root .ktuile.ksaisie{opacity:.4}
+#dash-root .ktuile.kcible{outline:2px dashed var(--kc);outline-offset:3px}
+#dash-root .kx{position:absolute;top:6px;right:6px;width:26px;height:26px;border-radius:50%;border:0;background:var(--line);color:var(--ink-2);
+  font:inherit;font-weight:800;cursor:pointer;display:grid;place-items:center;line-height:1}
+#dash-root .kx:hover{background:var(--kalerte);color:#fff}
+#dash-root .kdep{position:absolute;bottom:6px;right:6px;display:flex;gap:2px}
+#dash-root .kdep button{width:26px;height:26px;border:1px solid var(--line-2);background:var(--card);border-radius:7px;color:var(--bleu);font:inherit;font-weight:800;cursor:pointer;padding:0}
+#dash-root .kdep button:disabled{opacity:.3;cursor:default}
+#dash-root .kvide{border:2px dashed var(--line-2);border-radius:11px;min-height:108px;display:grid;place-items:center;color:var(--ink-3);font:inherit;
+  font-weight:700;font-size:13px;background:none;cursor:pointer;text-align:center;padding:8px}
+#dash-root .kvide:hover{border-color:var(--kc);color:var(--ke);background:var(--kp)}
+#dash-root .kvide b{display:block;font-size:22px;line-height:1}
+#dash-root .kring{width:28px;height:28px;flex:none}
+#dash-root .kring .f{fill:none;stroke:var(--line);stroke-width:4}
+#dash-root .kring .a{fill:none;stroke:var(--kc);stroke-width:4;stroke-linecap:round}
+#dash-root .kring.ret .a{stroke:var(--kalerte)}
+#dash-root .kjauge{height:6px;border-radius:4px;background:var(--line);overflow:hidden}
+#dash-root .kjauge i{display:block;height:100%;border-radius:4px;background:var(--kc)}
+#dash-root .kspark{display:flex;align-items:flex-end;gap:2px;height:22px}
+#dash-root .kspark i{flex:1;border-radius:2px 2px 0 0;background:var(--kc);opacity:.5}
+#dash-root .kspark i:last-child{opacity:1}
+#dash-root .kcat{margin-top:16px;border-radius:16px;background:var(--card);border:1px solid var(--line);box-shadow:0 10px 28px rgba(31,74,133,.14);overflow:hidden}
+#dash-root .kcat-t{display:flex;flex-wrap:wrap;align-items:center;gap:10px 16px;padding:16px 18px 12px;border-bottom:1px solid var(--line)}
+#dash-root .kcat-t h2{margin:0;font-size:20px;font-weight:800;line-height:1.1;color:var(--bleu-fonce)}
+#dash-root .kcat-t p{margin:2px 0 0;font-size:13px;color:var(--ink-2);font-weight:600}
+#dash-root .kong{display:flex;gap:7px;flex-wrap:wrap;margin-left:auto}
+#dash-root .kong button{display:inline-flex;align-items:center;gap:8px;min-height:42px;padding:0 15px;border-radius:11px;border:1.5px solid var(--line-2);
+  background:var(--card);font:inherit;font-weight:800;font-size:14px;color:var(--ink-2);cursor:pointer}
+#dash-root .kong button .pt{width:11px;height:11px;border-radius:3px;background:var(--kc)}
+#dash-root .kong button .n{font-size:12px;padding:1px 8px;border-radius:999px;background:var(--line);color:var(--ink-2)}
+#dash-root .kong button[aria-selected="true"]{background:var(--kp);border-color:var(--kc);color:var(--ke)}
+#dash-root .kong button[aria-selected="true"] .n{background:var(--kc);color:#fff}
+#dash-root .kong button[data-d="vo"][aria-selected="true"] .n{color:#4a3100}
+#dash-root .koutils{display:flex;flex-wrap:wrap;gap:9px;align-items:center;padding:12px 18px}
+#dash-root .koutils input{flex:1 1 220px;max-width:320px;min-height:42px;border:1.5px solid var(--line-2);border-radius:10px;padding:0 13px;background:var(--card);
+  font:inherit;font-size:15px;color:var(--ink)}
+#dash-root .kfam{display:flex;flex-wrap:wrap;gap:6px}
+#dash-root .kfam button{min-height:34px;padding:0 12px;border-radius:999px;border:1.5px solid var(--line-2);background:var(--card);font:inherit;font-size:13px;font-weight:700;color:var(--ink-2);cursor:pointer}
+#dash-root .kfam button[aria-pressed="true"]{background:var(--bleu-fonce);border-color:var(--bleu-fonce);color:#fff}
+#dash-root .kinfo{margin:0 18px 4px;font-size:13px;font-weight:700;color:var(--ke);background:var(--kp);border-radius:9px;padding:8px 11px}
+#dash-root .kgrille{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:11px;padding:10px 18px 20px}
+#dash-root .kfiche{position:relative;display:flex;flex-direction:column;gap:7px;text-align:left;border:1.5px solid var(--line);border-radius:13px;background:var(--card);
+  padding:13px;cursor:pointer;font:inherit;color:var(--ink);transition:border-color .15s,transform .15s}
+#dash-root .kfiche:hover{border-color:var(--kc);transform:translateY(-1px)}
+#dash-root .kfiche .kap{display:flex;align-items:center;gap:11px;border-radius:10px;background:var(--kp);padding:11px;min-height:64px}
+#dash-root .kfiche .kap .v{font-size:23px;font-weight:800;color:var(--ke);line-height:1;font-variant-numeric:tabular-nums;white-space:nowrap}
+#dash-root .kfiche .kap .v small{font-size:13px;opacity:.75}
+#dash-root .kfiche .kap .kviz{flex:1;min-width:0}
+#dash-root .kfiche h3{margin:2px 0 0;font-size:15px;font-weight:800;line-height:1.2}
+#dash-root .kfiche p{margin:0;font-size:13px;color:var(--ink-2);line-height:1.4}
+#dash-root .kpied{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:auto;padding-top:3px}
+#dash-root .kpied .kf{font-size:12px;font-weight:700;color:var(--ink-3)}
+#dash-root .ketat{display:inline-flex;align-items:center;gap:6px;min-height:30px;padding:0 12px;border-radius:999px;font-size:12.5px;font-weight:800;background:var(--kc);color:#fff}
+#dash-root .kfiche[data-d="vo"] .ketat{color:#4a3100}
+#dash-root .kfiche.pris{border-color:var(--kc);background:var(--kp)}
+#dash-root .kfiche.pris .kap{background:var(--card)}
+#dash-root .kfiche.pris .ketat{background:var(--card);color:var(--kalerte);border:1.5px solid var(--kalerte)}
+#dash-root .kfiche.pris .ketat i{display:inline-grid;place-items:center;width:17px;height:17px;border-radius:50%;background:var(--kalerte);color:#fff;font-style:normal;font-size:12px;line-height:1}
+#dash-root .kfiche.pris:hover .ketat{background:var(--kalerte);color:#fff}
+#dash-root .kfiche.pris:hover .ketat i{background:#fff;color:var(--kalerte)}
+#dash-root .kfiche.plein{opacity:.5;cursor:not-allowed}
+#dash-root .knouv{position:absolute;top:9px;right:9px;font-size:11px;font-weight:800;padding:2px 8px;border-radius:999px;background:var(--card);color:var(--ke);border:1px solid var(--kc)}
+#dash-root .kaucun{grid-column:1/-1;color:var(--ink-3);font-weight:700;padding:18px 0;text-align:center}
+#dash-root .kpied-ed{position:fixed;left:0;right:0;bottom:0;z-index:9000;background:var(--card);border-top:1px solid var(--line-2);
+  box-shadow:0 -8px 24px rgba(31,74,133,.12);display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;
+  padding:11px max(16px,4vw) calc(11px + env(safe-area-inset-bottom,0px))}
+#dash-root .kpied-ed .kres{display:flex;gap:10px;flex-wrap:wrap;font-size:13.5px;font-weight:700;color:var(--ink-2)}
+#dash-root .kpied-ed .kres span{display:inline-flex;align-items:center;gap:6px}
+#dash-root .kpied-ed .kres i{width:10px;height:10px;border-radius:3px;display:inline-block;background:var(--kc)}
+#dash-root .kpied-ed .esp{flex:1}
+#dash-root .kmsg{color:var(--kalerte);font-size:13px;font-weight:700}
+#dash-root .klien{border:0;background:none;color:var(--bleu);font:inherit;font-weight:700;font-size:13.5px;text-decoration:underline;text-underline-offset:3px;cursor:pointer;min-height:42px;padding:0 4px}
+#dash-root .kb1,#dash-root .kb2{min-height:42px;padding:0 18px;border-radius:10px;font:inherit;font-weight:800;font-size:14.5px;cursor:pointer}
+#dash-root .kb2{border:1.5px solid var(--bleu);background:var(--card);color:var(--bleu)}
+#dash-root .kb1{border:0;background:var(--bleu);color:#fff}
+#dash-root .kb1:hover{background:var(--bleu-fonce)}
+#dash-root .kb1:disabled{opacity:.6;cursor:default}
+#dash-root .ktoast{position:fixed;left:50%;bottom:84px;transform:translateX(-50%);background:var(--bleu-fonce);color:#fff;font-weight:700;font-size:13.5px;
+  padding:10px 17px;border-radius:10px;z-index:9001;box-shadow:0 10px 28px rgba(31,74,133,.2)}
+#dash-root .ktoast[hidden]{display:none}
+#dash-root .dw.kedit{padding-bottom:84px}
+@media (prefers-reduced-motion:reduce){#dash-root *{transition:none!important;animation:none!important}}
 `;
     {
       const old = doc.getElementById('dash-tc-css'); if (old) old.remove();
@@ -579,7 +660,7 @@ OD.define('dashboard', {
       perimOuvert: false, triEnt: 'ecart', vnvo: 'tout', depli: {}, vleads: null,
       // v66 : indicateurs de tête choisis (null = ceux du rôle), données des tuiles
       // supplémentaires, liste en cours d'édition.
-      kpi: { choix: null, extra: {}, edit: null, msg: null, enCours: false }
+      kpi: { choix: null, extra: {}, edit: null, msg: null, enCours: false, dom: 'vn', fam: '', q: '' }
     };
 
     // v66 : appel RPC générique (même chemin que dash2_lire).
@@ -768,11 +849,12 @@ OD.define('dashboard', {
     function vide(champs) { const o = {}; champs.forEach(c => o[c] = 0); return o; }
     function ajouter(o, l, champs) { champs.forEach(c => o[c] += num(l[c])); return o; }
 
-    function agreger(j, ids) {
+    function agreger(j, ids, uForce) {
       const dans = ids ? new Set(ids.map(Number)) : null;
       // v60 : univers VN / VO. Une ligne '*' (leads, pipe, rendez-vous) reste
       // toujours ; une ligne typée ne reste que si elle est de l'univers choisi.
-      const uv = state.vnvo === 'VN' || state.vnvo === 'VO' ? state.vnvo : null;
+      // v66 : uForce ('VN', 'VO' ou null = tout) pour les lignes d'indicateurs ; sinon le sélecteur.
+      const uv = uForce !== undefined ? uForce : (state.vnvo === 'VN' || state.vnvo === 'VO' ? state.vnvo : null);
       const okSite = (s, l) => (!dans || dans.has(Number(s)))
         && (!uv || !l || !l.vn_vo || l.vn_vo === '*' || l.vn_vo === uv);
 
@@ -1991,33 +2073,35 @@ OD.define('dashboard', {
     ];
 
     // =========================================================================
-    //  v66 — LE CATALOGUE DES INDICATEURS DE TÊTE
+    //  v66 — LES INDICATEURS DE TÊTE : TROIS LIGNES, TROIS CATALOGUES
     //
-    //  Chaque utilisateur choisit ses tuiles : celles de son rôle, et pour
-    //  l'encadrement celles des autres rôles d'encadrement et les tuiles
-    //  ci-dessous. Une tuile qui demande d'autres données que dash2_lire les
-    //  charge seulement si elle est affichée (extra), puis la page se redessine.
+    //  Une ligne VN, une ligne VO, une ligne transverse (leads, agenda,
+    //  affaires), six tuiles au plus chacune. Chaque utilisateur compose ses
+    //  lignes dans le catalogue de chaque domaine ; sans choix enregistré, il
+    //  voit les lignes par défaut de son rôle. Une tuile VN ou VO lit
+    //  l'agrégat de son univers (agreger(..., 'VN' | 'VO')) quel que soit le
+    //  sélecteur VN / VO de la page ; une tuile transverse lit tout.
+    //  Les tuiles qui demandent d'autres données que dash2_lire les chargent
+    //  seulement si elles sont affichées (extra), puis la page se redessine.
     // =========================================================================
-    function prodUnivers(u) {
-      const ids = sitesSelection(), dans = ids ? new Set(ids.map(Number)) : null;
-      const o = vide(CH_PROD), par = new Map();
-      ((state.j || {}).vendeurs || []).forEach(l => {
-        if (dans && !dans.has(Number(l.id_site))) return;
-        if (l.vn_vo !== u) return;
-        ajouter(o, l, CH_PROD);
-        const k = String(l.id_user);
-        let v = par.get(k);
-        if (!v) { v = vide(CH_PROD); v.id_user = l.id_user; v.nom = l.nom; par.set(k, v); }
-        if (!v.nom && l.nom) v.nom = l.nom;
-        ajouter(v, l, CH_PROD);
-      });
-      o.vendeurs = Array.from(par.values());
-      return o;
+    const DOMS = {
+      vn: { code: 'VN', nom: 'Véhicules neufs', u: 'VN' },
+      vo: { code: 'VO', nom: 'Véhicules d’occasion', u: 'VO' },
+      tr: { code: 'Transverse', nom: 'Leads, agenda, affaires', u: null }
+    };
+    const MAXL = 6;
+    let CACHE_A = {};
+    function AD(d) {
+      const k = d + '|' + (sitesSelection() || []).join(',');
+      return CACHE_A[k] || (CACHE_A[k] = agreger(state.j, sitesSelection(), DOMS[d].u));
     }
-    function univExtra() { return state.vnvo === 'VN' || state.vnvo === 'VO' ? state.vnvo : null; }
+    const estChef = () => famille() !== 'vendeur';
+    const parEntiteOuVendeur = () => famille() === 'direction';
+
+    // --- données complémentaires, chargées à la demande -----------------------
     function cleExtra(nom) {
       const s = sitesSelection();
-      return nom + '|' + state.annee + '|' + state.mois + '|' + (s ? s.join(',') : 'all') + (nom === 'leads' ? '|' + (univExtra() || '') : '');
+      return nom + '|' + state.annee + '|' + state.mois + '|' + (s ? s.join(',') : 'all');
     }
     function extraEtat(nom) { return state.kpi.extra[cleExtra(nom)]; }
     function extra(nom) {
@@ -2025,18 +2109,47 @@ OD.define('dashboard', {
       if (e === undefined) { state.kpi.extra[k] = 'charge'; chargerExtra(nom, k); return null; }
       return (e === 'charge' || e === 'err') ? null : e;
     }
+    const ymdL = d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
     async function chargerExtra(nom, k) {
-      const s = sitesSelection();
+      const s = sitesSelection(), a = state.annee, m = state.mois;
+      const d0 = new Date(a, m - 1, 1), fm = new Date(a, m, 0), auj = new Date();
       try {
         let r;
-        if (nom === 'labels') {
-          r = await rpcPost('dash_labels_vo', { p_annee: state.annee, p_mois: state.mois, p_sites: s });
-        } else if (nom === 'leads') {
-          const fin = new Date(state.annee, state.mois, 0), auj = new Date();
-          const f = fin > auj ? auj : fin;
-          const ymd = d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
-          const j = await rpcPost('perf_leads', { p_deb: ymd(new Date(state.annee, state.mois - 1, 1)), p_fin: ymd(f), p_sites: s, p_univers: univExtra() });
+        if (nom === 'labels') r = await rpcPost('dash_labels_vo', { p_annee: a, p_mois: m, p_sites: s });
+        else if (nom === 'leads') {
+          const j = await rpcPost('perf_leads', { p_deb: ymdL(d0), p_fin: ymdL(fm > auj ? auj : fm), p_sites: s, p_univers: null });
           r = (j && j.kpi) || {};
+        } else if (nom === 'fact') {
+          const j = await rpcPost('perf_facturation_vo_periode', { p_deb: ymdL(d0), p_fin: ymdL(fm), p_regle: 'vop' });
+          const ok = x => !s || s.indexOf(Number(x.id_site)) >= 0;
+          const t = { nb: 0, obj: 0, att: 0, easy: 0, credit: 0, tis: 0, sites: {} };
+          const site = id => t.sites[id] || (t.sites[id] = { id_site: id, nb: 0, obj: 0, tis: 0 });
+          ((j && j.lignes) || []).filter(ok).forEach(l => {
+            t.nb += num(l.nb_m); t.easy += num(l.easy_m); t.credit += num(l.credit_m); t.tis += num(l.tis_m);
+            site(l.id_site).nb += num(l.nb_m); site(l.id_site).tis += num(l.tis_m);
+          });
+          ((j && j.objectifs) || []).filter(ok).forEach(o => { t.obj += num(o.obj_m); site(o.id_site).obj += num(o.obj_m); });
+          t.cible_tis = num(j && j.cible_tis);
+          t.noms = {}; ((j && j.sites) || []).forEach(x => { t.noms[x.id_site] = x.site; });
+          r = t;
+        } else if (nom === 'photos') {
+          const j = await rpcPost('vo_photos_reporting', {});
+          const L = ((j && j.lignes) || []).filter(l => !s || s.indexOf(Number(l.id_site)) >= 0);
+          const sj = num(j && j.seuil_jours) || 15;
+          const t = { n: L.length, sans: 0, retard: 0, seuil: sj, sites: {} };
+          L.forEach(l => {
+            const x = t.sites[l.id_site] || (t.sites[l.id_site] = { id_site: l.id_site, n: 0, sans: 0, retard: 0 });
+            x.n++;
+            if (num(l.nb) === 0) { t.sans++; x.sans++; if (num(l.jours) > sj) { t.retard++; x.retard++; } }
+          });
+          t.noms = {}; ((j && j.sites) || []).forEach(x => { t.noms[x.id_site] = x.site; });
+          r = t;
+        } else if (nom === 'amc') {
+          const j = await rpcPost('cg_vn_suivi', { p_annee: a, p_mois: m });
+          const aff = new Set(((state.j || {}).perimetre || []).filter(p => !s || s.indexOf(Number(p.id_site)) >= 0)
+            .map(p => String(p.id_affaire)));
+          const C = ((j && j.concessions) || []).filter(c => !s || aff.has(String(c.id_affaire)) || !aff.size);
+          r = { amc: C.reduce((x, c) => x + num(c.amc), 0), obj: C.reduce((x, c) => x + num(c.obj_amc), 0), concessions: C, maj: j && j.amc_maj };
         }
         state.kpi.extra[k] = r || {};
       } catch (e) {
@@ -2044,162 +2157,500 @@ OD.define('dashboard', {
       }
       if (state.j && !state.erreur) rendre();
     }
-    const enLecture = nom => extraEtat(nom) === 'err' ? 'lecture impossible' : 'lecture…';
+    const lecture = nom => extraEtat(nom) === 'err' ? 'lecture impossible' : 'lecture…';
+    const chargeVue = nom => '<p class="dnote">' + (extraEtat(nom) === 'err' ? 'Ces chiffres n’ont pas pu être lus.' : 'Chargement…') + '</p>';
 
-    function tuileUnivers(u) {
-      return {
-        id: 'k_cdes_' + u.toLowerCase(), fam: 'Production', lab: 'Commandes ' + u, nouveau: true,
-        val: A => fmt(prodUnivers(u).cdes),
-        sub: A => { const p = prodUnivers(u);
-                    return p.obj_cdes > 0 ? ('objectif ' + fmt(p.obj_cdes) + ' · ' + ecart(p.cdes, p.obj_cdes)) : 'pas d’objectif posé'; },
-        ton: A => { const p = prodUnivers(u); return p.obj_cdes > 0 && p.cdes < p.obj_cdes ? 'baisse' : 'hausse'; },
-        titre: 'Commandes ' + u + ' du mois',
-        ctx: A => 'Commandes ' + u + ' gagnées sur le mois choisi, loueurs compris, quel que soit le sélecteur VN / VO. Même règle que la page Performances.',
-        vue: A => famille() === 'vendeur' ? '' : tableau([
-            COLS_V_BASE,
-            { t: 'Cdes', v: l => fmt(l.cdes) },
-            { t: 'Obj.', v: l => l.obj_cdes ? fmt(l.obj_cdes) : null },
-            { t: 'Écart', v: l => l.obj_cdes ? ecart(l.cdes, l.obj_cdes) : null }
-          ], prodUnivers(u).vendeurs.filter(v => num(v.cdes) || num(v.obj_cdes))
-               .sort((a, b) => (num(b.cdes) - num(a.cdes)) || String(a.nom || '').localeCompare(String(b.nom || ''), 'fr'))),
-        trouve: A => {
-          const p = prodUnivers(u), o = num(p.obj_cdes), c = num(p.cdes);
-          if (!o) return 'Aucun objectif ' + u + ' n’est posé sur ce périmètre ce mois-ci.';
-          return c >= o ? 'Objectif ' + u + ' atteint : <b>' + fmt(c) + '</b> commandes pour ' + fmt(o) + '.'
-            : 'Il manque <b>' + fmt(o - c) + '</b> commande' + (o - c > 1 ? 's' : '') + ' ' + u + ' pour atteindre l’objectif.';
-        }
-      };
+    // --- petites visualisations des tuiles ---------------------------------------
+    // r : anneau fait / objectif (orange si en retard sur le rythme attendu) ;
+    // p : jauge en % ; s : douze mois en petites barres.
+    function vizHtml(v) {
+      if (!v) return '';
+      if (v.r) {
+        const f = num(v.r[0]), o = num(v.r[1]), pr = v.r[2] == null ? 1 : v.r[2];
+        if (!(o > 0)) return '';
+        const C = 2 * Math.PI * 12, t = Math.min(1, f / o), ret = f < o * pr - 1e-9;
+        return '<svg class="kring' + (ret ? ' ret' : '') + '" viewBox="0 0 30 30" aria-hidden="true"><circle class="f" cx="15" cy="15" r="12"/>'
+          + '<circle class="a" cx="15" cy="15" r="12" stroke-dasharray="' + (C * t).toFixed(1) + ' ' + C.toFixed(1) + '" transform="rotate(-90 15 15)"/></svg>';
+      }
+      if (v.p != null) return '<div class="kjauge" aria-hidden="true"><i style="width:' + Math.max(0, Math.min(100, num(v.p))) + '%"></i></div>';
+      if (v.s && v.s.length > 1) {
+        const m = Math.max.apply(null, v.s.map(num).concat([1]));
+        return '<div class="kspark" aria-hidden="true">' + v.s.map(x => '<i style="height:' + Math.max(10, Math.round(100 * num(x) / m)) + '%"></i>').join('') + '</div>';
+      }
+      return '';
     }
-    const TUILES_PLUS = [
-      tuileUnivers('VN'),
-      tuileUnivers('VO'),
-      { id: 'k_labels_vo', fam: 'VO', lab: 'Labels VO', managers: true, nouveau: true,
-        val: A => { const x = extra('labels'); return x ? fmt(x.labels) : '…'; },
-        sub: A => { const x = extra('labels'); return x ? ('sur ' + fmt(x.vop) + ' VO vendus aux particuliers et pros') : enLecture('labels'); },
+    const serie = (A, f) => (A.serie || []).map(f);
+    const pctSerie = (A, a, b) => serie(A, x => pct(x[a], x[b]) || 0);
+
+    // --- fabriques de tableaux réutilisées --------------------------------------
+    function tabVendeurs(A, cols, tri, filtre) {
+      return tableau([COLS_V_BASE].concat(cols), A.vendeurs.filter(filtre || (() => true)).sort(tri));
+    }
+    function tabEntites(A, cols, tri, filtre) {
+      const n = niveauEntites();
+      return tableau([{ t: n === 'site' ? 'Site' : 'Affaire', v: l => esc(l.nom) }].concat(cols),
+        parEntite(A, n).filter(filtre || (() => true)).sort(tri));
+    }
+    function tabParNiveau(A, cols, tri, filtre) { return parEntiteOuVendeur() ? tabEntites(A, cols, tri, filtre) : tabVendeurs(A, cols, tri, filtre); }
+
+    // --- le catalogue -------------------------------------------------------------
+    // Chaque indicateur : d (domaine), fam, lab, desc (une phrase pour le catalogue),
+    // val, u (« / objectif »), sub, ton, viz, et le volet (titre, ctx, vue ou liste, trouve).
+    // chef : réservé à l'encadrement.
+    function kCommandes(d) {
+      const U = DOMS[d].code;
+      return { id: d + '_cdes', d, fam: 'Production', lab: 'Commandes ' + U, desc: 'Commandes ' + U + ' du mois contre l’objectif.',
+        val: A => fmt(A.prod.cdes), u: A => A.prod.obj_cdes > 0 ? '/ ' + fmt(A.prod.obj_cdes) : '',
+        sub: A => A.prod.obj_cdes > 0 ? ('objectif ' + fmt(A.prod.obj_cdes) + ' · ' + ecart(A.prod.cdes, A.prod.obj_cdes)) : 'pas d’objectif posé',
+        ton: A => A.prod.obj_cdes > 0 && A.prod.cdes < A.prod.obj_cdes ? 'baisse' : 'hausse',
+        viz: A => A.prod.obj_cdes > 0 ? { r: [A.prod.cdes, A.prod.obj_cdes, estMoisEnCours() ? prorataMois() : 1] } : { s: serie(A, x => x.cdes) },
+        titre: estChef() ? 'Commandes ' + U + ' : qui décroche, et de combien' : 'Vos commandes ' + U + ' du mois',
+        ctx: A => 'Commandes ' + U + ' gagnées sur le mois choisi, loueurs compris'
+          + (estChef() ? ', classées par écart à l’objectif.' : '. L’objectif est le vôtre.'),
+        vue: A => !estChef() ? serieHtml(A, 'cdes', 'Vos commandes ' + U)
+          : tabParNiveau(A, [{ t: 'Cdes', v: l => fmt(l.cdes) }, { t: 'Obj.', v: l => l.obj_cdes ? fmt(l.obj_cdes) : null },
+              { t: 'Écart', v: l => l.obj_cdes ? ecart(l.cdes, l.obj_cdes) : null }, { t: 'Financ.', v: l => pcts(pct(l.fi, l.hors_loueurs)) }],
+            (a, b) => (num(a.obj_cdes) ? a.cdes - a.obj_cdes : 9999) - (num(b.obj_cdes) ? b.cdes - b.obj_cdes : 9999),
+            l => num(l.cdes) + num(l.obj_cdes) > 0) + serieHtml(A, 'cdes', 'Commandes ' + U),
+        trouve: A => {
+          const o = num(A.prod.obj_cdes), c = num(A.prod.cdes);
+          if (!o) return 'Aucun objectif ' + U + ' n’est posé sur ce périmètre ce mois-ci.';
+          return c >= o ? 'Objectif ' + U + ' atteint : <b>' + fmt(c) + '</b> commandes pour ' + fmt(o) + '.'
+            : 'Il manque <b>' + fmt(o - c) + '</b> commande' + (o - c > 1 ? 's' : '') + ' ' + U + ' pour atteindre l’objectif.';
+        } };
+    }
+    function kRythme(d) {
+      const U = DOMS[d].code;
+      return { id: d + '_rythme', d, fam: 'Production', lab: 'Écart au rythme ' + U, desc: 'Commandes du mois moins celles attendues à date.',
+        val: A => { const e = num(A.prod.cdes) - num(A.attenduSum); return (e > 0 ? '+' : e < 0 ? '−' : '') + fmt(Math.abs(e)); },
+        sub: A => fmt(A.attenduSum) + ' attendues à date',
+        ton: A => num(A.prod.cdes) < num(A.attenduSum) ? 'baisse' : 'hausse',
+        viz: A => ({ s: serie(A, x => x.cdes) }),
+        titre: 'Le rythme ' + U + ' du mois',
+        ctx: A => 'Commandes ' + U + ' du mois moins celles attendues à date (objectif au prorata des jours ouvrés, lundi à samedi).',
+        vue: A => tabParNiveau(A, [{ t: 'Cdes', v: l => fmt(l.cdes) }, { t: 'Attendues', v: l => fmt(Math.round(num(l.obj_cdes) * prorataMois())) },
+            { t: 'Écart', v: l => ecart(l.cdes, Math.round(num(l.obj_cdes) * prorataMois())) }],
+          (a, b) => (num(a.cdes) - num(a.obj_cdes) * prorataMois()) - (num(b.cdes) - num(b.obj_cdes) * prorataMois()), l => num(l.obj_cdes) > 0),
+        trouve: A => { const e = num(A.prod.cdes) - num(A.attenduSum);
+          return e >= 0 ? 'Le périmètre est au rythme, avec <b>' + fmt(e) + '</b> commande' + (e > 1 ? 's' : '') + ' d’avance.'
+            : 'Il faut <b>' + fmt(-e) + '</b> commande' + (e < -1 ? 's' : '') + ' ' + U + ' de plus pour revenir au rythme.'; } };
+    }
+    function kAppro(d) {
+      const U = DOMS[d].code;
+      return { id: d + '_appro', d, fam: 'Production', lab: 'À approuver ' + U, desc: 'Commandes BACS ' + U + ' qui attendent une approbation.',
+        val: A => fmt(A.prod.appro_n), sub: A => fmtEur(A.prod.appro_m) + ' · créées depuis 30 j',
+        ton: A => num(A.prod.appro_n) > 0 ? 'baisse' : null,
+        titre: 'Les commandes ' + U + ' qui attendent une approbation',
+        ctx: A => 'Commandes BACS ' + U + ' en attente d’approbation, créées depuis 30 jours, hors variantes d’une affaire déjà transmise.',
+        vue: A => tabParNiveau(A, [{ t: 'À approuver', v: l => fmt(l.appro_n), cl: l => num(l.appro_n) > 0 ? 'mauvais' : '' },
+            { t: 'Montant', v: l => fmtEur(l.appro_m) }], (a, b) => num(b.appro_n) - num(a.appro_n), l => num(l.appro_n) > 0),
+        trouve: A => num(A.prod.appro_n) > 0 ? '<b>' + fmt(A.prod.appro_n) + '</b> commande' + (A.prod.appro_n > 1 ? 's' : '') + ' ' + U
+          + ' (' + fmtEur(A.prod.appro_m) + ') attend' + (A.prod.appro_n > 1 ? 'ent' : '') + ' une signature : c’est la production la plus proche.'
+          : 'Aucune commande ' + U + ' récente n’attend d’approbation.' };
+    }
+    function kLivrer(d) {
+      const U = DOMS[d].code;
+      return { id: d + '_livrer', d, fam: 'Livraisons', lab: U + ' à livrer', desc: 'Commandes ' + U + ' signées et transmises, voiture pas encore livrée.',
+        val: A => fmt(A.prod.livr_attente), sub: A => fmt(A.prod.livr_semaine) + ' cette semaine · ' + fmtEur(A.prod.livr_montant),
+        titre: 'Les commandes ' + U + ' à livrer',
+        ctx: A => 'Commandes ' + U + ' signées et transmises, voiture pas encore livrée (hors commandes déjà facturées au DMS ou de plus de six mois).',
+        vue: A => tabParNiveau(A, [{ t: 'À livrer', v: l => fmt(l.livr_attente) }, { t: 'Cette semaine', v: l => fmt(l.livr_semaine) },
+            { t: 'Sous 30 j', v: l => fmt(l.livr_mois30) }, { t: 'En retard', v: l => fmt(l.livr_retard), cl: l => num(l.livr_retard) > 0 ? 'mauvais' : '' },
+            { t: 'À clôturer', v: l => fmt(l.livr_a_cloturer) }], (a, b) => num(b.livr_attente) - num(a.livr_attente),
+          l => num(l.livr_attente) + num(l.livr_a_cloturer) > 0) + (estChef() ? entonnoirHtml(A.stock) : ''),
+        trouve: A => num(A.prod.livr_a_cloturer) > 0 ? '<b>' + fmt(A.prod.livr_a_cloturer) + '</b> dossiers ' + U
+          + ' sont à clôturer dans BACS : déjà facturés au DMS, créés il y a plus de six mois ou en retard de plus de trois mois.'
+          : '<b>' + fmt(A.prod.livr_attente) + '</b> commandes ' + U + ' à livrer, dont ' + fmt(A.prod.livr_semaine) + ' cette semaine.' };
+    }
+    function kRetard(d) {
+      const U = DOMS[d].code;
+      return { id: d + '_retard', d, fam: 'Livraisons', lab: 'Livraisons ' + U + ' en retard', desc: 'Livraisons ' + U + ' dont la date promise est passée.',
+        val: A => fmt(A.prod.livr_retard), sub: A => fmt(A.prod.livr_semaine) + ' prévues cette semaine',
+        ton: A => num(A.prod.livr_retard) > 0 ? 'baisse' : 'hausse',
+        titre: 'Les livraisons ' + U + ' en retard',
+        ctx: A => 'Commandes ' + U + ' à livrer dont la date limite est passée.',
+        vue: A => tabParNiveau(A, [{ t: 'En retard', v: l => fmt(l.livr_retard), cl: l => num(l.livr_retard) > 0 ? 'mauvais' : '' },
+            { t: 'Cette semaine', v: l => fmt(l.livr_semaine) }, { t: 'À livrer', v: l => fmt(l.livr_attente) }],
+          (a, b) => num(b.livr_retard) - num(a.livr_retard), l => num(l.livr_retard) + num(l.livr_semaine) > 0),
+        trouve: A => num(A.prod.livr_retard) > 0 ? '<b>' + fmt(A.prod.livr_retard) + '</b> clients ' + U
+          + ' attendent une voiture promise à une date dépassée : à appeler avant qu’ils ne le fassent.' : 'Aucune livraison ' + U + ' en retard.' };
+    }
+    function kStock(d) {
+      const U = DOMS[d].code, p = d === 'vn' ? 'vn_' : 'vo_';
+      return { id: d + '_stock', d, fam: 'Stock', lab: 'Stock ' + U + ' > 90 j', chef: true, desc: (d === 'vn' ? 'Véhicules neufs' : 'VO') + ' en parc depuis plus de trois mois.',
+        val: A => fmt(A.stock[p + '90']), sub: A => 'sur ' + fmt(A.stock[p + 'n']) + ' en parc · ' + fmtEur(A.stock[p + 'dormant']),
+        ton: A => num(A.stock[p + '90']) > 0 ? 'baisse' : null,
+        viz: A => ({ p: pct(A.stock[p + '90'], A.stock[p + 'n']) || 0 }),
+        titre: 'Le stock ' + U + ' immobilisé',
+        ctx: A => 'Par site : le parc ' + U + ', ce qui y est depuis plus de trois mois, et la valeur qui dort.' + (d === 'vo' ? ' L’âge du VO se compte depuis l’achat.' : ''),
+        vue: A => tableau([{ t: 'Site', v: l => esc(l.nom) }, { t: 'En parc', v: l => fmt(l[p + 'n']) },
+            { t: '> 90 j', v: l => fmt(l[p + '90']), cl: l => num(l[p + '90']) > 0 ? 'mauvais' : '' }, { t: '> 180 j', v: l => fmt(l[p + '180']) },
+            { t: 'Dormant', v: l => fmtEur(l[p + 'dormant']) }], A.sites.filter(s => num(s[p + 'n']) > 0).sort((a, b) => num(b[p + 'dormant']) - num(a[p + 'dormant'])),
+          'Âge moyen du parc ' + U + ' : ' + ((d === 'vn' ? A.vn_age : A.vo_age) == null ? '—' : (d === 'vn' ? A.vn_age : A.vo_age) + ' j') + '.'),
+        trouve: A => num(A.stock[p + 'dormant']) > 0 ? '<b>' + fmtEur(A.stock[p + 'dormant']) + '</b> de ' + U
+          + ' dorment depuis plus de trois mois : c’est là que se trouve la marge de manœuvre commerciale.' : 'Aucun ' + U + ' immobilisé depuis plus de trois mois.' };
+    }
+    function kTaux(d, cle, lab, num_, den, desc, fam, seuil) {
+      const U = DOMS[d].code;
+      return { id: d + '_' + cle, d, fam: fam || 'Leviers', lab: lab + ' ' + U, desc,
+        val: A => { const t = pct(A.prod[num_], A.prod[den]); return t == null ? '—' : t + ' %'; },
+        sub: A => fmt(A.prod[num_]) + ' sur ' + fmt(A.prod[den]) + (den === 'hors_loueurs' ? ' hors loueurs' : ' commandes'),
+        ton: A => { const t = pct(A.prod[num_], A.prod[den]); return seuil && t != null && t < seuil ? 'baisse' : null; },
+        viz: A => ({ p: pct(A.prod[num_], A.prod[den]) || 0 }),
+        titre: lab + ' ' + U + (estChef() ? ', par ' + (parEntiteOuVendeur() ? 'entité' : 'vendeur') : ''),
+        ctx: A => desc,
+        vue: A => estChef() ? tabParNiveau(A, [{ t: den === 'hors_loueurs' ? 'Hors loueurs' : 'Cdes', v: l => fmt(l[den]) }, { t: lab, v: l => fmt(l[num_]) },
+            { t: 'Taux', v: l => pcts(pct(l[num_], l[den])), cl: l => { const t = pct(l[num_], l[den]); return seuil && t != null && t < seuil ? 'mauvais' : ''; } }],
+            (a, b) => (pct(a[num_], a[den]) || 0) - (pct(b[num_], b[den]) || 0), l => num(l[den]) > 0)
+          : tableau([{ t: '', v: l => l.l }, { t: 'Taux', v: l => l.n }], serie(A, x => ({ l: MOIS_COURT[Number(String(x.mois).slice(5, 7)) - 1], n: pcts(pct(x[num_], x[den])) }))),
+        trouve: A => { const t = pct(A.prod[num_], A.prod[den]); return t == null ? 'Pas encore de commande ' + U + ' ce mois-ci.' : lab + ' ' + U + ' : <b>' + t + ' %</b> ce mois-ci.'; } };
+    }
+
+    let CAT = null;
+    function construireCatalogue() { return [
+      kCommandes('vn'), kRythme('vn'), kAppro('vn'), kLivrer('vn'), kRetard('vn'), kStock('vn'),
+      kTaux('vn', 'fi', 'Financement', 'fi', 'hors_loueurs', 'Part des commandes VN hors loueurs assorties d’un financement.', 'Leviers', 30),
+      kTaux('vn', 'loa', 'Part LOA', 'loa', 'hors_loueurs', 'Part des commandes VN hors loueurs en location avec option d’achat.'),
+      kTaux('vn', 'reprise', 'Reprises', 'reprise', 'cdes', 'Part des commandes VN avec une reprise.'),
+      { id: 'vn_amc', d: 'vn', fam: 'Production', lab: 'AMC VN', chef: true, nouveau: true, desc: 'Livraisons officielles du constructeur contre l’objectif AMC.',
+        val: () => { const x = extra('amc'); return x ? fmt(x.amc) : '…'; },
+        u: () => { const x = extra('amc'); return x && x.obj > 0 ? '/ ' + fmt(x.obj) : ''; },
+        sub: () => { const x = extra('amc'); return x ? (x.obj > 0 ? pcts(pct(x.amc, x.obj)) + ' de l’objectif AMC' : 'pas d’objectif AMC') : lecture('amc'); },
+        ton: () => { const x = extra('amc'); return x && x.obj > 0 && x.amc < x.obj ? 'baisse' : null; },
+        viz: () => { const x = extra('amc'); return x && x.obj > 0 ? { r: [x.amc, x.obj, estMoisEnCours() ? prorataMois() : 1] } : null; },
+        titre: 'Les AMC du mois, par concession',
+        ctx: () => 'Livraisons officielles publiées par le constructeur (AMC), contre l’objectif AMC de la concession. Elles se comptent à la concession, pas au site.',
+        vue: () => { const x = extra('amc'); if (!x) return chargeVue('amc');
+          return tableau([{ t: 'Concession', v: l => esc(l.libelle || '—') }, { t: 'AMC', v: l => fmt(l.amc) }, { t: 'Objectif', v: l => fmt(l.obj_amc) },
+            { t: '%', v: l => pcts(pct(l.amc, l.obj_amc)) }], x.concessions || []); },
+        trouve: () => { const x = extra('amc'); if (!x || !x.obj) return '';
+          return x.amc >= x.obj ? 'Objectif AMC atteint.' : 'Il manque <b>' + fmt(x.obj - x.amc) + '</b> AMC pour l’objectif du mois.'; } },
+
+      kCommandes('vo'), kRythme('vo'), kAppro('vo'), kLivrer('vo'), kRetard('vo'), kStock('vo'),
+      kTaux('vo', 'fi', 'Financement', 'fi', 'hors_loueurs', 'Part des commandes VO assorties d’un financement.', 'Leviers', 30),
+      kTaux('vo', 'reprise', 'Reprises', 'reprise', 'cdes', 'Part des commandes VO avec une reprise.'),
+      { id: 'vo_fact', d: 'vo', fam: 'Production', lab: 'Facturation VO', chef: true, nouveau: true, desc: 'VO facturés aux particuliers et pros contre l’objectif.',
+        val: () => { const x = extra('fact'); return x ? fmt(x.nb) : '…'; },
+        u: () => { const x = extra('fact'); return x && x.obj > 0 ? '/ ' + fmt(x.obj) : ''; },
+        sub: () => { const x = extra('fact'); if (!x) return lecture('fact'); if (!(x.obj > 0)) return 'pas d’objectif saisi';
+          const r = Math.ceil(x.obj) - x.nb; return pcts(pct(x.nb, x.obj)) + (r > 0 ? ' · reste ' + fmt(r) + ' pour 100 %' : ' · objectif atteint'); },
+        ton: () => { const x = extra('fact'); return x && x.obj > 0 ? (x.nb >= x.obj ? 'hausse' : 'baisse') : null; },
+        viz: () => { const x = extra('fact'); return x && x.obj > 0 ? { r: [x.nb, x.obj, estMoisEnCours() ? prorataMois() : 1] } : null; },
+        titre: 'La facturation VO du mois, par site',
+        ctx: () => 'VO facturés aux particuliers et aux professionnels (VoP) contre l’objectif du site (Objectifs › VO › Facturation par site). Même calcul que Reporting › Facturation VO.',
+        vue: () => { const x = extra('fact'); if (!x) return chargeVue('fact');
+          return tableau([{ t: 'Site', v: l => esc(x.noms[l.id_site] || ('Site ' + l.id_site)) }, { t: 'Facturés', v: l => fmt(l.nb) },
+            { t: 'Objectif', v: l => l.obj ? fmt(l.obj) : null }, { t: '%', v: l => l.obj ? pcts(pct(l.nb, l.obj)) : null }],
+            Object.values(x.sites).sort((a, b) => b.nb - a.nb)); },
+        trouve: () => { const x = extra('fact'); if (!x || !(x.obj > 0)) return '';
+          const r = Math.ceil(x.obj) - x.nb; return r > 0 ? 'Encore <b>' + fmt(r) + '</b> VO à facturer pour atteindre l’objectif du mois.' : 'Objectif de facturation VO atteint.'; } },
+      { id: 'vo_labels', d: 'vo', fam: 'Production', lab: 'Labels VO', chef: true, nouveau: true, desc: 'VoP de moins de 15 ans et de moins de 250 000 km.',
+        val: () => { const x = extra('labels'); return x ? fmt(x.labels) : '…'; },
+        sub: () => { const x = extra('labels'); return x ? 'sur ' + fmt(x.vop) + ' VO vendus aux particuliers et pros' : lecture('labels'); },
+        viz: () => { const x = extra('labels'); return x && num(x.vop) ? { p: pct(x.labels, x.vop) } : null; },
         titre: 'Les labels VO du mois',
-        ctx: A => 'VO facturés aux particuliers et aux professionnels (VoP), de moins de 15 ans et de moins de 250 000 km à la date de la facture. Factures VO et fichier véhicules du DMS.',
-        vue: A => {
-          const x = extra('labels');
-          if (!x) return '<p class="dnote">' + (extraEtat('labels') === 'err' ? 'Les labels n’ont pas pu être lus.' : 'Chargement…') + '</p>';
+        ctx: () => 'VO facturés aux particuliers et aux professionnels (VoP), de moins de 15 ans et de moins de 250 000 km à la date de la facture. Factures VO et fichier véhicules du DMS.',
+        vue: () => { const x = extra('labels'); if (!x) return chargeVue('labels');
           return tableau([{ t: 'Site', v: l => esc(l.site || '—') }, { t: 'Labels', v: l => fmt(l.labels) }, { t: 'VoP', v: l => fmt(l.vop) }], x.sites || [])
             + tableau([{ t: 'Vendeur (DMS)', v: l => esc(l.vendeur || '—') }, { t: 'Labels', v: l => fmt(l.labels) }, { t: 'VoP', v: l => fmt(l.vop) }], x.vendeurs || [],
-                num(x.inconnus) ? fmt(x.inconnus) + ' facture' + (num(x.inconnus) > 1 ? 's' : '') + ' sans âge ou kilométrage connu ne ' + (num(x.inconnus) > 1 ? 'sont' : 'est') + ' pas comptée' + (num(x.inconnus) > 1 ? 's' : '') + '.' : '');
-        },
-        trouve: A => {
-          const x = extra('labels');
-          if (!x || !num(x.vop)) return '';
+              num(x.inconnus) ? fmt(x.inconnus) + ' facture(s) sans âge ou kilométrage connu ne sont pas comptées.' : ''); },
+        trouve: () => { const x = extra('labels'); if (!x || !num(x.vop)) return '';
           const n = num(x.vop) - num(x.labels) - num(x.inconnus);
           return n > 0 ? '<b>' + fmt(n) + '</b> VO vendus aux particuliers et pros ne sont pas des labels : plus de 15 ans ou plus de 250 000 km.'
-            : 'Tous les VO vendus aux particuliers et pros ce mois-ci sont des labels.';
-        } },
-      { id: 'k_taux_trait', fam: 'Leads', lab: 'Taux de traitement', managers: true, nouveau: true,
-        val: A => { const x = extra('leads'); return x ? (num(x.recus) ? pct(x.contactes, x.recus) + ' %' : '—') : '…'; },
-        sub: A => { const x = extra('leads'); return x ? (fmt(x.contactes) + ' contactés sur ' + fmt(x.recus) + ' reçus') : enLecture('leads'); },
-        ton: A => { const x = extra('leads'), t = x && num(x.recus) ? pct(x.contactes, x.recus) : null;
-                    return t == null ? null : t >= 90 ? 'hausse' : t < 70 ? 'baisse' : null; },
-        titre: 'Le traitement des leads du mois',
-        ctx: A => 'Part des leads reçus sur le mois choisi qui ont eu un premier contact (appel ou message). Même calcul que Performances › Leads'
-          + (univExtra() ? ', univers ' + univExtra() : '') + '.',
-        vue: A => {
-          const x = extra('leads');
-          if (!x) return '<p class="dnote">' + (extraEtat('leads') === 'err' ? 'Les leads n’ont pas pu être lus.' : 'Chargement…') + '</p>';
-          return tableau([{ t: '', v: l => l.l }, { t: 'Nombre', v: l => l.n }], [
-            { l: 'Reçus', n: fmt(x.recus) },
-            { l: 'Contactés', n: fmt(x.contactes) + ' · ' + pcts(pct(x.contactes, x.recus)) },
-            { l: 'Contactés dans le délai', n: fmt(x.dans_delai) + ' · ' + pcts(pct(x.dans_delai, x.recus)) },
-            { l: 'Encore sans contact', n: fmt(x.en_attente) },
-            { l: 'Délai médian du 1er contact', n: x.mediane != null ? fmt(x.mediane) + ' min' : null }]);
-        },
-        trouve: A => { const x = extra('leads');
-          return x && num(x.en_attente) ? '<b>' + fmt(x.en_attente) + '</b> leads du mois attendent encore un premier contact.' : ''; } }
-    ];
-    function catalogue() {
-      const f = famille(), propres = tuiles();
-      if (f === 'vendeur') return propres.concat(TUILES_PLUS.filter(t => !t.managers));
-      const vus = new Set(propres.map(t => t.id));
-      const autres = [].concat(TUILES_CHEF, TUILES_DIRECTION, TUILES_MARKETING).filter(t => !vus.has(t.id));
-      return propres.concat(TUILES_PLUS, autres);
-    }
-    function jeuActif() {
-      const c = state.kpi.choix;
-      if (!Array.isArray(c) || !c.length) return tuiles();
-      const cat = catalogue();
-      const r = c.map(id => cat.find(t => t.id === id)).filter(Boolean);
-      return r.length ? r : tuiles();
-    }
-    function memesIds(a, b) { return a.length === b.length && a.every((x, i) => x === b[i]); }
+            : 'Tous les VO vendus aux particuliers et pros ce mois-ci sont des labels.'; } },
+      { id: 'vo_tis', d: 'vo', fam: 'Leviers', lab: 'TIS VO', chef: true, nouveau: true, desc: 'Part des VO facturés avec le contrat TIS de Toyota.',
+        val: () => { const x = extra('fact'); return x ? (x.nb ? pct(x.tis, x.nb) + ' %' : '—') : '…'; },
+        sub: () => { const x = extra('fact'); return x ? (x.cible_tis ? 'cible ' + x.cible_tis + ' % · ' : '') + fmt(x.tis) + ' sur ' + fmt(x.nb) : lecture('fact'); },
+        ton: () => { const x = extra('fact'); return x && x.nb && x.cible_tis ? (pct(x.tis, x.nb) >= x.cible_tis ? 'hausse' : 'baisse') : null; },
+        viz: () => { const x = extra('fact'); return x && x.nb ? { p: pct(x.tis, x.nb) } : null; },
+        titre: 'Le TIS VO du mois, par site',
+        ctx: () => 'Part des VO facturés aux particuliers et pros dont le VIN figure dans les justificatifs TIS de Toyota.',
+        vue: () => { const x = extra('fact'); if (!x) return chargeVue('fact');
+          return tableau([{ t: 'Site', v: l => esc(x.noms[l.id_site] || ('Site ' + l.id_site)) }, { t: 'Facturés', v: l => fmt(l.nb) }, { t: 'TIS', v: l => fmt(l.tis) },
+            { t: '%', v: l => pcts(pct(l.tis, l.nb)) }], Object.values(x.sites).filter(l => l.nb > 0).sort((a, b) => (pct(a.tis, a.nb) || 0) - (pct(b.tis, b.nb) || 0))); },
+        trouve: () => '' },
+      { id: 'vo_photos', d: 'vo', fam: 'Stock', lab: 'VO sans photo', chef: true, nouveau: true, desc: 'VO en vente sans photo dans Planet VO, hors marchands.',
+        val: () => { const x = extra('photos'); return x ? fmt(x.sans) : '…'; },
+        sub: () => { const x = extra('photos'); return x ? fmt(x.retard) + ' en retard (plus de ' + x.seuil + ' jours) · ' + fmt(x.n) + ' en vente' : lecture('photos'); },
+        ton: () => { const x = extra('photos'); return x && x.retard > 0 ? 'baisse' : null; },
+        viz: () => { const x = extra('photos'); return x && x.n ? { p: pct(x.sans, x.n) } : null; },
+        titre: 'Les VO en vente sans photo',
+        ctx: () => 'Stock VO en vente dans Planet VO, hors VO destinés aux marchands ; un véhicule transféré ne compte qu’une fois. Le détail est dans Reporting › Photos VO.',
+        vue: () => { const x = extra('photos'); if (!x) return chargeVue('photos');
+          return tableau([{ t: 'Site', v: l => esc(x.noms[l.id_site] || ('Site ' + l.id_site)) }, { t: 'En vente', v: l => fmt(l.n) }, { t: 'Sans photo', v: l => fmt(l.sans) },
+            { t: 'En retard', v: l => fmt(l.retard), cl: l => l.retard > 0 ? 'mauvais' : '' }], Object.values(x.sites).sort((a, b) => b.sans - a.sans)); },
+        trouve: () => { const x = extra('photos'); return x && x.retard ? '<b>' + fmt(x.retard) + '</b> VO attendent leurs photos depuis plus de ' + x.seuil + ' jours : sans photo, l’annonce ne vend pas.' : ''; } },
 
-    function panneauKpi() {
-      const E = state.kpi.edit;
-      if (!E) return '';
-      const cat = catalogue(), parId = id => cat.find(t => t.id === id);
-      const defaut = new Set(tuiles().map(t => t.id));
-      const plein = E.length >= 12;
-      let h = '<div class="dkpi-voile" data-kpi="annuler"></div>'
-        + '<section class="dkpi" role="dialog" aria-modal="true" aria-label="Mes indicateurs">'
-        + '<header><h2>Mes indicateurs</h2><p>Choisissez et rangez les indicateurs du haut de votre accueil, 12 au plus. Vous pourrez les changer quand vous voudrez.</p></header>'
-        + '<div class="dkpi-cols"><div><h3>Affichés · ' + E.length + '</h3><ol class="dkpi-sel">';
-      E.forEach((id, i) => {
-        const t = parId(id); if (!t) return;
-        h += '<li><span><b>' + esc(t.lab) + '</b><small>' + esc(t.fam) + ' · ' + esc(t.titre || '') + '</small></span><span class="dkpi-act">'
-          + '<button type="button" data-kpi="haut" data-id="' + esc(id) + '"' + (i === 0 ? ' disabled' : '') + ' aria-label="Monter ' + esc(t.lab) + '">↑</button>'
-          + '<button type="button" data-kpi="bas" data-id="' + esc(id) + '"' + (i === E.length - 1 ? ' disabled' : '') + ' aria-label="Descendre ' + esc(t.lab) + '">↓</button>'
-          + '<button type="button" data-kpi="retirer" data-id="' + esc(id) + '"' + (E.length <= 1 ? ' disabled' : '') + ' aria-label="Retirer ' + esc(t.lab) + '">×</button>'
-          + '</span></li>';
-      });
-      h += '</ol></div><div><h3>Catalogue' + (plein ? ' · 12 indicateurs au plus' : '') + '</h3>';
-      const fams = [];
-      cat.filter(t => E.indexOf(t.id) < 0).forEach(t => {
-        let f = fams.find(x => x.nom === t.fam);
-        if (!f) { f = { nom: t.fam, t: [] }; fams.push(f); }
-        f.t.push(t);
-      });
-      if (!fams.length) h += '<p class="dnote">Tous les indicateurs sont affichés.</p>';
-      fams.forEach(f => {
-        h += '<h4>' + esc(f.nom) + '</h4><ul class="dkpi-cat">';
-        f.t.forEach(t => {
-          h += '<li><button type="button" data-kpi="ajouter" data-id="' + esc(t.id) + '"' + (plein ? ' disabled' : '') + '>'
-            + '<b>' + esc(t.lab) + '</b>' + (t.nouveau ? '<span class="dkpi-nouv">nouveau</span>' : '')
-            + '<small>' + esc(t.titre || '') + (defaut.has(t.id) ? ' · indicateur de votre rôle' : '') + '</small></button></li>';
-        });
-        h += '</ul>';
-      });
-      h += '</div></div>'
-        + (state.kpi.msg ? '<p class="dkpi-msg">' + esc(state.kpi.msg) + '</p>' : '')
-        + '<footer><button type="button" class="dkpi-lien" data-kpi="defaut">Revenir aux indicateurs de mon rôle</button><span class="esp"></span>'
-        + '<button type="button" class="dkpi-b2" data-kpi="annuler">Annuler</button>'
-        + '<button type="button" class="dkpi-b1" data-kpi="enregistrer"' + (state.kpi.enCours ? ' disabled' : '') + '>'
-        + (state.kpi.enCours ? 'Enregistrement…' : 'Enregistrer') + '</button></footer></section>';
-      return h;
+      { id: 'tr_trait', d: 'tr', fam: 'Leads', lab: 'Taux de traitement', chef: true, nouveau: true, desc: 'Leads reçus du mois qui ont eu un premier contact.',
+        val: () => { const x = extra('leads'); return x ? (num(x.recus) ? pct(x.contactes, x.recus) + ' %' : '—') : '…'; },
+        sub: () => { const x = extra('leads'); return x ? fmt(x.contactes) + ' contactés sur ' + fmt(x.recus) + ' reçus' : lecture('leads'); },
+        ton: () => { const x = extra('leads'), t = x && num(x.recus) ? pct(x.contactes, x.recus) : null; return t == null ? null : t >= 90 ? 'hausse' : t < 70 ? 'baisse' : null; },
+        viz: () => { const x = extra('leads'); return x && num(x.recus) ? { p: pct(x.contactes, x.recus) } : null; },
+        titre: 'Le traitement des leads du mois',
+        ctx: () => 'Part des leads reçus sur le mois choisi qui ont eu un premier contact (appel ou message). Même calcul que Performances › Leads.',
+        vue: () => { const x = extra('leads'); if (!x) return chargeVue('leads');
+          return tableau([{ t: '', v: l => l.l }, { t: 'Nombre', v: l => l.n }], [
+            { l: 'Reçus', n: fmt(x.recus) }, { l: 'Contactés', n: fmt(x.contactes) + ' · ' + pcts(pct(x.contactes, x.recus)) },
+            { l: 'Contactés dans le délai', n: fmt(x.dans_delai) + ' · ' + pcts(pct(x.dans_delai, x.recus)) },
+            { l: 'Encore sans contact', n: fmt(x.en_attente) }, { l: 'Délai médian du 1er contact', n: x.mediane != null ? fmt(x.mediane) + ' min' : null }]); },
+        trouve: () => { const x = extra('leads'); return x && num(x.en_attente) ? '<b>' + fmt(x.en_attente) + '</b> leads du mois attendent encore un premier contact.' : ''; } },
+      { id: 'tr_dans', d: 'tr', fam: 'Leads', lab: 'Contactés dans le délai', chef: true, nouveau: true, desc: 'Leads contactés dans le délai de leur source.',
+        val: () => { const x = extra('leads'); return x ? (num(x.recus) ? pct(x.dans_delai, x.recus) + ' %' : '—') : '…'; },
+        sub: () => { const x = extra('leads'); return x ? fmt(x.dans_delai) + ' sur ' + fmt(x.recus) + ' reçus' : lecture('leads'); },
+        ton: () => { const x = extra('leads'), t = x && num(x.recus) ? pct(x.dans_delai, x.recus) : null; return t == null ? null : t >= 80 ? 'hausse' : t < 50 ? 'baisse' : null; },
+        viz: () => { const x = extra('leads'); return x && num(x.recus) ? { p: pct(x.dans_delai, x.recus) } : null; },
+        titre: 'Les leads contactés à temps',
+        ctx: () => 'Part des leads reçus du mois contactés dans le délai de leur source. Un lead jamais contacté compte comme hors délai.',
+        vue: () => { const x = extra('leads'); if (!x) return chargeVue('leads');
+          return tableau([{ t: '', v: l => l.l }, { t: 'Nombre', v: l => l.n }], [{ l: 'Reçus', n: fmt(x.recus) },
+            { l: 'Dans le délai', n: fmt(x.dans_delai) }, { l: 'Hors délai ou sans contact', n: fmt(num(x.recus) - num(x.dans_delai)) }]); },
+        trouve: () => '' },
+      { id: 'tr_delai', d: 'tr', fam: 'Leads', lab: 'Délai du 1er contact', chef: true, desc: 'Temps médian entre l’arrivée du lead et le premier contact.',
+        val: () => { const x = extra('leads'); return x ? (x.mediane != null ? fmt(x.mediane) + ' min' : '—') : '…'; },
+        sub: () => { const x = extra('leads'); return x ? 'médiane du mois · ' + fmt(x.contactes) + ' contactés' : lecture('leads'); },
+        titre: 'En combien de temps on rappelle',
+        ctx: A => 'Médiane du mois (Performances › Leads), et la distribution du délai sur les leads mesurés.',
+        vue: () => { const A = AD('tr'); return tableau([{ t: 'Délai', v: l => l.lab }, { t: 'Leads', v: l => fmt(l.n) }, { t: 'Part', v: l => pcts(pct(l.n, A.stock.delai_n)) }],
+            TRANCHES.map(t => ({ lab: t.lab, n: num(A.stock[t.k]) }))); },
+        trouve: () => { const A = AD('tr'), p = pct(num(A.stock.d_24h) + num(A.stock.d_plus), A.stock.delai_n);
+          return p == null ? '' : '<b>' + p + ' %</b> des leads sont rappelés au-delà de quatre heures.'; } },
+      { id: 'tr_jamais', d: 'tr', fam: 'Leads', lab: 'Jamais contactés', desc: 'Leads attribués sans aucun premier contact.',
+        val: A => fmt(A.prod.leads_jamais), sub: A => fmt(A.prod.leads_jamais_48h) + ' depuis plus de 48 h',
+        ton: A => num(A.prod.leads_jamais) > 0 ? 'baisse' : 'hausse',
+        titre: estChef() ? 'Les leads qui dorment, par vendeur' : 'Les leads que vous n’avez pas encore appelés',
+        ctx: A => 'Leads attribués sans aucun premier contact. Au-delà de 48 heures, le client a déjà appelé ailleurs.',
+        liste: famille() === 'vendeur' ? 'leads_jamais' : null,
+        vue: famille() === 'vendeur' ? null : A => tabVendeurs(A, [{ t: 'Jamais appelés', v: l => fmt(l.leads_jamais) },
+            { t: '> 48 h', v: l => fmt(l.leads_jamais_48h), cl: l => l.leads_jamais_48h > 0 ? 'mauvais' : '' },
+            { t: 'Plus ancien', v: l => l.leads_plus_vieux_h ? (l.leads_plus_vieux_h < 48 ? l.leads_plus_vieux_h + ' h' : Math.round(l.leads_plus_vieux_h / 24) + ' j') : null }],
+          (a, b) => num(b.leads_jamais) - num(a.leads_jamais), l => num(l.leads_jamais) > 0),
+        trouve: A => num(A.prod.leads_jamais) === 0 ? 'Aucun lead en attente de premier appel.'
+          : 'Appelez d’abord les plus anciens : un lead rappelé au-delà de 24 heures se perd deux fois plus souvent.' },
+      { id: 'tr_relance', d: 'tr', fam: 'Affaires', lab: 'Affaires à relancer', desc: 'Affaires ouvertes depuis plus de sept jours sans commande.',
+        val: A => fmt(num(A.prod.pipe_a_relancer) + num(A.prod.pipe_froides)), sub: A => fmt(A.prod.pipe_froides) + ' froides (plus de 30 j)',
+        ton: A => num(A.prod.pipe_froides) > 0 ? 'baisse' : null,
+        titre: estChef() ? 'Le portefeuille de chacun' : 'Vos affaires sorties de la fenêtre',
+        ctx: A => 'Affaires ouvertes sans commande. Au-delà de sept jours elles sont à relancer, au-delà de trente elles sont froides.',
+        liste: famille() === 'vendeur' ? 'relance' : null,
+        vue: famille() === 'vendeur' ? null : A => tabVendeurs(A, [{ t: 'Ouvertes', v: l => fmt(l.pipe_affaires) }, { t: 'À relancer', v: l => fmt(l.pipe_a_relancer) },
+            { t: 'Froides', v: l => fmt(l.pipe_froides), cl: l => l.pipe_froides > 0 ? 'mauvais' : '' }],
+          (a, b) => num(b.pipe_froides) - num(a.pipe_froides), l => num(l.pipe_affaires) > 0),
+        trouve: A => num(A.prod.pipe_froides) > 0 ? '<b>' + fmt(A.prod.pipe_froides) + '</b> affaires ont plus de trente jours : elles ne se rattrapent plus toutes seules.' : 'Le portefeuille est à jour.' },
+      { id: 'tr_rdv', d: 'tr', fam: 'Agenda', lab: 'Rendez-vous à venir', desc: 'Rendez-vous programmés, et ceux tenus sur 30 jours.',
+        val: A => fmt(A.prod.rdv_a_venir), sub: A => fmt(A.prod.rdv_tenus) + ' tenus sur 30 j',
+        titre: estChef() ? 'Les rendez-vous de l’équipe' : 'Vos rendez-vous',
+        ctx: A => 'Rendez-vous programmés, et ceux des trente derniers jours, soldés ou non.',
+        vue: A => estChef() ? tabVendeurs(A, [{ t: 'À venir', v: l => fmt(l.rdv_a_venir) }, { t: 'Tenus 30 j', v: l => fmt(l.rdv_tenus) }, { t: 'Soldés', v: l => fmt(l.rdv_soldes) }],
+            (a, b) => num(b.rdv_a_venir) - num(a.rdv_a_venir), l => num(l.rdv_a_venir) + num(l.rdv_tenus) > 0)
+          : tableau([{ t: '', v: l => l.l }, { t: 'Nombre', v: l => fmt(l.n) }], [{ l: 'À venir', n: A.prod.rdv_a_venir }, { l: 'Tenus sur 30 jours', n: A.prod.rdv_tenus }, { l: 'Soldés', n: A.prod.rdv_soldes }]),
+        trouve: A => num(A.prod.rdv_tenus) > 0 ? '<b>' + (pct(A.prod.rdv_soldes, A.prod.rdv_tenus) || 0) + ' %</b> des rendez-vous tenus sont soldés.' : 'Aucun rendez-vous tenu sur les trente derniers jours.' },
+      { id: 'tr_attrib', d: 'tr', fam: 'Leads', lab: 'Non attribués', chef: true, desc: 'Leads qui attendent un vendeur.',
+        val: A => fmt(A.stock.leads_non_attribues), sub: A => fmt(A.stock.leads_contactes) + ' en cours de traitement',
+        ton: A => num(A.stock.leads_non_attribues) > 0 ? 'baisse' : 'hausse',
+        titre: TUILES_MARKETING[4].titre, ctx: TUILES_MARKETING[4].ctx, vue: TUILES_MARKETING[4].vue, trouve: TUILES_MARKETING[4].trouve },
+      { id: 'tr_recus', d: 'tr', fam: 'Leads', lab: 'Leads reçus (30 j)', chef: true, desc: 'Leads reçus sur trente jours, par source.',
+        val: A => fmt(A.stock.leads_recus_30j), sub: A => fmt(A.stock.leads_total) + ' depuis janvier',
+        titre: TUILES_MARKETING[0].titre, ctx: TUILES_MARKETING[0].ctx, vue: TUILES_MARKETING[0].vue, trouve: TUILES_MARKETING[0].trouve },
+      { id: 'tr_perte', d: 'tr', fam: 'Leads', lab: 'Taux de perte', chef: true, desc: 'Part des leads perdus, par source.',
+        val: A => pcts(pct(A.stock.leads_perdus, A.stock.leads_total)), sub: A => fmt(A.stock.leads_perdus) + ' perdus sur ' + fmt(A.stock.leads_total),
+        ton: A => { const p = pct(A.stock.leads_perdus, A.stock.leads_total); return p != null && p >= 25 ? 'baisse' : null; },
+        viz: A => ({ p: pct(A.stock.leads_perdus, A.stock.leads_total) || 0 }),
+        titre: TUILES_MARKETING[3].titre, ctx: TUILES_MARKETING[3].ctx, vue: TUILES_MARKETING[3].vue, trouve: TUILES_MARKETING[3].trouve }
+    ]; }
+    // Les lignes par défaut de chaque rôle (sans choix enregistré).
+    const DEFAUTS = {
+      vendeur:   { vn: ['vn_cdes', 'vn_fi', 'vn_retard'], vo: ['vo_cdes', 'vo_retard'], tr: ['tr_jamais', 'tr_relance', 'tr_rdv'] },
+      chef:      { vn: ['vn_cdes', 'vn_appro', 'vn_retard', 'vn_stock', 'vn_fi'], vo: ['vo_cdes', 'vo_fact', 'vo_stock', 'vo_fi'], tr: ['tr_jamais', 'tr_relance', 'tr_rdv'] },
+      direction: { vn: ['vn_cdes', 'vn_rythme', 'vn_appro', 'vn_livrer', 'vn_retard', 'vn_stock'], vo: ['vo_cdes', 'vo_fact', 'vo_labels', 'vo_stock', 'vo_tis'], tr: ['tr_trait', 'tr_jamais', 'tr_relance'] },
+      marketing: { vn: ['vn_cdes'], vo: ['vo_cdes'], tr: ['tr_recus', 'tr_trait', 'tr_jamais', 'tr_delai', 'tr_perte', 'tr_attrib'] }
+    };
+    function catalogue() { return (CAT || (CAT = construireCatalogue())).filter(k => !k.chef || estChef()); }
+    function kpi(id) { return catalogue().find(k => k.id === id) || null; }
+    function lignesDefaut() { const D = DEFAUTS[famille()] || DEFAUTS.chef, c = catalogue();
+      const r = {}; Object.keys(DOMS).forEach(d => { r[d] = (D[d] || []).filter(id => c.some(k => k.id === id)); }); return r; }
+    function lignesDe(liste) {
+      const r = { vn: [], vo: [], tr: [] };
+      (liste || []).forEach(id => { const k = kpi(id); if (k && r[k.d].length < MAXL && r[k.d].indexOf(id) < 0) r[k.d].push(id); });
+      return r;
     }
-    async function enregistrerKpi(liste) {
-      const ids = liste && !memesIds(liste, tuiles().map(t => t.id)) ? liste : null;
-      state.kpi.enCours = true; state.kpi.msg = null; rendre();
+    function lignesActives() {
+      if (state.kpi.edit) return state.kpi.edit;
+      const c = state.kpi.choix;
+      if (Array.isArray(c) && c.length) { const r = lignesDe(c); if (r.vn.length + r.vo.length + r.tr.length) return r; }
+      return lignesDefaut();
+    }
+    const aplatir = L => [].concat(L.vn, L.vo, L.tr);
+    const memeListe = (a, b) => a.length === b.length && a.every((x, i) => x === b[i]);
+
+    // --- rendu d'une tuile et des trois lignes -----------------------------------
+    function tuileHtml(k, i, n) {
+      const A = AD(k.d), ed = !!state.kpi.edit;
+      const val = k.val(A), u = k.u ? k.u(A) : '', ton = k.ton ? k.ton(A) : null;
+      const v = k.viz ? k.viz(A) : null, anneau = !!(v && v.r);
+      const vz = vizHtml(v);
+      return '<div class="ktuile' + (ed ? '' : ' dtuile') + '" data-id="' + esc(k.id) + '" data-d="' + k.d + '"'
+        + (ed ? ' draggable="true"' : ' role="button" tabindex="0" aria-expanded="' + (state.ouvert === k.id) + '"') + '>'
+        + '<span class="lab">' + esc(k.lab) + '</span>'
+        + '<span class="val">' + (anneau ? vz : '') + val + (u ? ' <small>' + esc(u) + '</small>' : '') + '</span>'
+        + (k.sub ? '<span class="c ' + (ton || 'plat') + '">' + k.sub(A) + '</span>' : '')
+        + (!anneau && vz ? '<span class="kviz">' + vz + '</span>' : '')
+        + (ed ? '<button type="button" class="kx" data-kpi="retirer" data-id="' + esc(k.id) + '" aria-label="Retirer ' + esc(k.lab) + '">×</button>'
+            + '<span class="kdep"><button type="button" data-kpi="gauche" data-id="' + esc(k.id) + '"' + (i === 0 ? ' disabled' : '') + ' aria-label="Déplacer à gauche">‹</button>'
+            + '<button type="button" data-kpi="droite" data-id="' + esc(k.id) + '"' + (i === n - 1 ? ' disabled' : '') + ' aria-label="Déplacer à droite">›</button></span>'
+          : '<span class="pl" aria-hidden="true">' + (state.ouvert === k.id ? '−' : '+') + '</span>')
+        + '</div>';
+    }
+    function grilleTuiles() {
+      const L = lignesActives(), ed = !!state.kpi.edit;
+      let h = '<section class="klignes" aria-label="Indicateurs de tête">';
+      Object.keys(DOMS).forEach(d => {
+        const ids = L[d];
+        if (!ed && !ids.length) return;
+        h += '<div class="kligne' + (ed ? ' edit' : '') + (ed && state.kpi.dom === d ? ' active' : '') + '" data-d="' + d + '">'
+          + '<button type="button" class="kltete"' + (ed ? ' data-kpi="domaine" data-d="' + d + '"' : ' tabindex="-1"') + '>'
+          + '<span class="code">' + DOMS[d].code + '</span><span class="nom">' + DOMS[d].nom + '</span>'
+          + (ed ? '<span class="cpt">' + ids.length + ' / ' + MAXL + '</span>' : '') + '</button>'
+          + '<div class="ktuiles" data-zone="' + d + '">'
+          + ids.map((id, i) => tuileHtml(kpi(id), i, ids.length)).join('')
+          + (ed ? Array.from({ length: MAXL - ids.length }, () => '<button type="button" class="kvide" data-kpi="domaine" data-d="' + d + '"><span><b>+</b>Ajouter</span></button>').join('') : '')
+          + '</div></div>';
+      });
+      return h + '</section>' + (ed ? catalogueHtml() : '') + '<div id="dash-tiroir"></div>';
+    }
+    function catalogueHtml() {
+      const K = state.kpi, d = K.dom, L = K.edit[d], plein = L.length >= MAXL;
+      const tous = catalogue().filter(k => k.d === d);
+      const fams = tous.map(k => k.fam).filter((f, i, a) => a.indexOf(f) === i);
+      if (K.fam && fams.indexOf(K.fam) < 0) K.fam = '';
+      const q = (K.q || '').trim().toLowerCase();
+      const vus = tous.filter(k => (!K.fam || k.fam === K.fam) && (!q || (k.lab + ' ' + k.desc + ' ' + k.fam).toLowerCase().indexOf(q) >= 0));
+      return '<section class="kcat" data-d="' + d + '" aria-label="Catalogue des indicateurs">'
+        + '<div class="kcat-t"><div><h2>Catalogue</h2><p>Touchez un indicateur pour l’ajouter à la ligne, ou glissez-le à sa place. Six par ligne au plus.</p></div>'
+        + '<div class="kong" role="tablist" aria-label="Domaines">' + Object.keys(DOMS).map(x =>
+            '<button type="button" role="tab" data-kpi="domaine" data-d="' + x + '" aria-selected="' + (x === d) + '"><span class="pt"></span>'
+            + DOMS[x].code + ' <span class="n">' + K.edit[x].length + '</span></button>').join('') + '</div></div>'
+        + '<div class="koutils"><input id="kq" type="search" placeholder="Chercher un indicateur" aria-label="Chercher un indicateur" value="' + esc(K.q || '') + '">'
+        + '<div class="kfam" role="group" aria-label="Familles">' + [''].concat(fams).map(f =>
+            '<button type="button" data-kpi="famille" data-f="' + esc(f) + '" aria-pressed="' + ((K.fam || '') === f) + '">' + esc(f || 'Toutes') + '</button>').join('') + '</div></div>'
+        + '<p class="kinfo">' + (plein ? 'La ligne ' + DOMS[d].code + ' est complète : retirez un indicateur pour en ajouter un autre.'
+            : 'Ligne ' + DOMS[d].code + ' : ' + L.length + ' indicateur' + (L.length > 1 ? 's' : '') + ' sur ' + MAXL + '. Ajoutez, enlevez ou glissez pour ranger.') + '</p>'
+        + '<div class="kgrille">' + (vus.length ? vus.map(k => {
+            const pris = L.indexOf(k.id) >= 0, A = AD(d), v = k.viz ? k.viz(A) : null, u = k.u ? k.u(A) : '';
+            return '<button type="button" class="kfiche' + (pris ? ' pris' : '') + (plein && !pris ? ' plein' : '') + '" data-kpi="basculer" data-id="' + esc(k.id) + '"'
+              + ' draggable="' + !pris + '" aria-pressed="' + pris + '" aria-label="' + esc((pris ? 'Enlever ' : 'Ajouter ') + k.lab) + '">'
+              + (k.nouveau ? '<span class="knouv">nouveau</span>' : '')
+              + '<span class="kap"><span class="v">' + k.val(A) + (u ? '<small> ' + esc(u) + '</small>' : '') + '</span><span class="kviz">' + vizHtml(v) + '</span></span>'
+              + '<h3>' + esc(k.lab) + '</h3><p>' + esc(k.desc) + '</p>'
+              + '<span class="kpied"><span class="kf">' + esc(k.fam) + '</span><span class="ketat">' + (pris ? '<i aria-hidden="true">×</i>Enlever' : '+ Ajouter') + '</span></span></button>';
+          }).join('') : '<p class="kaucun">Aucun indicateur ne correspond.</p>') + '</div></section>';
+    }
+    function piedEdition() {
+      const K = state.kpi;
+      if (!K.edit) return '';
+      return '<div class="kpied-ed"><div class="kres">' + Object.keys(DOMS).map(d => '<span><i data-d="' + d + '"></i>' + DOMS[d].code + ' ' + K.edit[d].length + '</span>').join('') + '</div>'
+        + (K.msg ? '<span class="kmsg">' + esc(K.msg) + '</span>' : '') + '<span class="esp"></span>'
+        + '<button type="button" class="klien" data-kpi="defaut">Revenir aux indicateurs de mon rôle</button>'
+        + '<button type="button" class="kb2" data-kpi="annuler">Annuler</button>'
+        + '<button type="button" class="kb1" data-kpi="enregistrer"' + (K.enCours ? ' disabled' : '') + '>' + (K.enCours ? 'Enregistrement…' : 'Enregistrer') + '</button></div>';
+    }
+    function toastKpi(t) {
+      const r = getRoot(); let el = r.querySelector('.ktoast');
+      if (!el) { el = doc.createElement('div'); el.className = 'ktoast'; el.setAttribute('role', 'status'); r.appendChild(el); }
+      el.textContent = t; el.hidden = false;
+      clearTimeout(toastKpi.t); toastKpi.t = setTimeout(() => { el.hidden = true; }, 2800);
+    }
+
+    // --- édition -------------------------------------------------------------------
+    async function enregistrerKpi(L) {
+      const K = state.kpi, liste = L ? aplatir(L) : null;
+      const ids = liste && !memeListe(liste, aplatir(lignesDefaut())) ? liste : null;
+      K.enCours = true; K.msg = null; rendre();
       try {
         const r = await rpcPost('dash_kpi_enregistrer', { p_tuiles: ids });
-        state.kpi.choix = Array.isArray(r) && r.length ? r : null;
-        state.kpi.edit = null;
-        if (state.ouvert && !jeuActif().some(t => t.id === state.ouvert)) state.ouvert = null;
+        K.choix = Array.isArray(r) && r.length ? r : null;
+        K.edit = null;
+        if (state.ouvert && aplatir(lignesActives()).indexOf(state.ouvert) < 0) state.ouvert = null;
+        K.enCours = false; rendre();
+        toastKpi(ids ? 'Vos indicateurs sont enregistrés.' : 'Vous retrouvez les indicateurs de votre rôle.');
+        return;
       } catch (e) {
-        state.kpi.msg = 'Le choix n’a pas pu être enregistré. Réessayez dans un instant.';
+        K.msg = 'Le choix n’a pas pu être enregistré. Réessayez dans un instant.';
       }
-      state.kpi.enCours = false;
-      rendre();
+      K.enCours = false; rendre();
     }
-    function actionKpi(a, id) {
-      const K = state.kpi;
-      if (a === 'ouvrir') { K.edit = jeuActif().map(t => t.id); K.msg = null; rendre(); return; }
-      if (a === 'annuler') { if (!K.enCours) { K.edit = null; K.msg = null; rendre(); } return; }
-      if (a === 'defaut') { enregistrerKpi(null); return; }
-      if (a === 'enregistrer') { if (K.edit && !K.enCours) enregistrerKpi(K.edit.slice()); return; }
+    function placer(id, d, avantId) {
+      const L = state.kpi.edit[d], i = L.indexOf(id);
+      if (i >= 0) L.splice(i, 1);
+      else if (L.length >= MAXL) { toastKpi('La ligne ' + DOMS[d].code + ' est complète.'); return false; }
+      const j = avantId ? L.indexOf(avantId) : -1;
+      if (j >= 0) L.splice(j, 0, id); else L.push(id);
+      return true;
+    }
+    function actionKpi(a, b) {
+      const K = state.kpi, id = b.getAttribute('data-id');
+      if (a === 'ouvrir') {
+        if (K.edit) { enregistrerKpi(K.edit); return; }
+        const L = lignesActives(); K.edit = { vn: L.vn.slice(), vo: L.vo.slice(), tr: L.tr.slice() };
+        K.dom = K.dom || 'vn'; K.fam = ''; K.q = ''; K.msg = null; state.ouvert = null; rendre(); return;
+      }
       if (!K.edit) return;
-      const E = K.edit, i = E.indexOf(id);
-      if (a === 'ajouter' && i < 0 && E.length < 12) E.push(id);
-      else if (a === 'retirer' && i >= 0 && E.length > 1) E.splice(i, 1);
-      else if (a === 'haut' && i > 0) { E.splice(i, 1); E.splice(i - 1, 0, id); }
-      else if (a === 'bas' && i >= 0 && i < E.length - 1) { E.splice(i, 1); E.splice(i + 1, 0, id); }
+      if (a === 'annuler') { if (!K.enCours) { K.edit = null; K.msg = null; rendre(); } return; }
+      if (a === 'enregistrer') { if (!K.enCours) enregistrerKpi(K.edit); return; }
+      if (a === 'defaut') { K.edit = lignesDefaut(); rendre(); toastKpi('Indicateurs de votre rôle rétablis : enregistrez pour confirmer.'); return; }
+      if (a === 'domaine') {
+        K.dom = b.getAttribute('data-d'); K.fam = ''; rendre();
+        if (b.classList.contains('kvide') || b.classList.contains('kltete')) {
+          const c = getRoot().querySelector('.kcat'); try { if (c) c.scrollIntoView({ behavior: 'smooth', block: 'start' }); } catch (e) { }
+        }
+        return;
+      }
+      if (a === 'famille') { K.fam = b.getAttribute('data-f') || ''; rendre(); return; }
+      const k = kpi(id); if (!k) return;
+      const L = K.edit[k.d], i = L.indexOf(id);
+      if (a === 'basculer') { if (i >= 0) L.splice(i, 1); else placer(id, k.d); }
+      else if (a === 'retirer' && i >= 0) { L.splice(i, 1); K.dom = k.d; }
+      else if (a === 'gauche' && i > 0) { L.splice(i, 1); L.splice(i - 1, 0, id); }
+      else if (a === 'droite' && i >= 0 && i < L.length - 1) { L.splice(i, 1); L.splice(i + 1, 0, id); }
       rendre();
     }
+    // Glisser-déposer : une tuile se range dans sa ligne ; une fiche du catalogue se dépose
+    // dans la ligne de son domaine.
+    let GLISSE = null;
+    getRoot().addEventListener('dragstart', e => {
+      const t = e.target.closest && e.target.closest('.ktuile[draggable="true"], .kfiche[draggable="true"]');
+      if (!t || !state.kpi.edit) return;
+      const k = kpi(t.getAttribute('data-id')); if (!k) return;
+      GLISSE = k; t.classList.add('ksaisie');
+      try { e.dataTransfer.setData('text/plain', k.id); e.dataTransfer.effectAllowed = 'move'; } catch (x) { }
+    });
+    getRoot().addEventListener('dragend', () => { GLISSE = null; getRoot().querySelectorAll('.ksaisie,.kcible').forEach(x => x.classList.remove('ksaisie', 'kcible')); });
+    getRoot().addEventListener('dragover', e => {
+      if (!GLISSE) return;
+      const z = e.target.closest && e.target.closest('.ktuiles'); if (!z || z.getAttribute('data-zone') !== GLISSE.d) return;
+      e.preventDefault();
+      getRoot().querySelectorAll('.kcible').forEach(x => x.classList.remove('kcible'));
+      const t = e.target.closest('.ktuile'); if (t && t.getAttribute('data-id') !== GLISSE.id) t.classList.add('kcible');
+    });
+    getRoot().addEventListener('drop', e => {
+      if (!GLISSE) return;
+      const z = e.target.closest && e.target.closest('.ktuiles'); if (!z || z.getAttribute('data-zone') !== GLISSE.d) return;
+      e.preventDefault();
+      const t = e.target.closest('.ktuile');
+      placer(GLISSE.id, GLISSE.d, t ? t.getAttribute('data-id') : null);
+      state.kpi.dom = GLISSE.d; GLISSE = null; rendre();
+    });
+    getRoot().addEventListener('input', e => {
+      if (e.target && e.target.id === 'kq' && state.kpi.edit) {
+        state.kpi.q = e.target.value;
+        const pos = e.target.selectionStart; rendre();
+        const n = getRoot().querySelector('#kq'); if (n) { n.focus(); try { n.setSelectionRange(pos, pos); } catch (x) { } }
+      }
+    });
+    getRoot().addEventListener('keydown', e => {
+      if ((e.key === 'Enter' || e.key === ' ') && e.target && e.target.classList && e.target.classList.contains('dtuile') && e.target.getAttribute('data-id')) {
+        e.preventDefault(); basculer(e.target.getAttribute('data-id'));
+      }
+    });
 
     // =========================================================================
     //  LE BANDEAU — une question par fonction, et le pouls qui va avec
@@ -2305,39 +2756,10 @@ OD.define('dashboard', {
         + boutonPerimetre()
         + selecteurUnivers()
         + selecteurMois()
-        + (state.j && !state.erreur ? '<button type="button" class="dkpi-btn" data-kpi="ouvrir" title="Choisir les indicateurs du haut de votre accueil">Mes indicateurs</button>' : '')
+        + (state.j && !state.erreur ? '<button type="button" class="kperso" data-kpi="ouvrir" aria-pressed="' + !!state.kpi.edit + '">'
+            + '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg>'
+            + (state.kpi.edit ? 'Terminer' : 'Personnaliser mes indicateurs') + '</button>' : '')
         + '</div>';
-    }
-
-    // Les tuiles, groupées par famille, chaque famille occupant autant de
-    // colonnes qu'elle a de tuiles.
-    function grilleTuiles(A) {
-      const jeu = jeuActif();   // v66 : choix de l'utilisateur, sinon les tuiles du rôle
-      const fams = [];
-      jeu.forEach(t => {
-        let f = fams.find(x => x.nom === t.fam);
-        if (!f) { f = { nom: t.fam, t: [] }; fams.push(f); }
-        f.t.push(t);
-      });
-      let h = '<div class="dfams">';
-      fams.forEach(f => {
-        h += '<section class="dfam' + (f.t.length <= 2 ? ' etroite' : '') + '"'
-          + ' style="grid-column:span ' + Math.min(f.t.length, 6) + '">'
-          + '<h2><span class="tt">' + esc(f.nom) + '</span></h2><div class="dgrille">';
-        f.t.forEach(t => {
-          const ton = t.ton ? t.ton(A) : null;
-          h += '<button type="button" class="dtuile" data-id="' + esc(t.id) + '"'
-            + ' aria-expanded="' + (state.ouvert === t.id) + '">'
-            + '<span class="pl">' + (state.ouvert === t.id ? '−' : '+') + '</span>'
-            + '<span class="lab">' + esc(t.lab) + '</span>'
-            + '<span class="v">' + t.val(A) + '</span>'
-            + (t.sub ? '<span class="c ' + (ton || 'plat') + '">' + t.sub(A) + '</span>' : '')
-            + '</button>';
-        });
-        h += '</div></section>';
-      });
-      h += '<div id="dash-tiroir"></div></div>';
-      return h;
     }
 
     function squelette() {
@@ -2372,10 +2794,11 @@ OD.define('dashboard', {
         return;
       }
       if (!state.j) { squelette(); return; }
+      CACHE_A = {};   // v66 : agrégats par domaine (VN, VO, transverse) recalculés à chaque rendu
       const A = agreger(state.j, sitesSelection());
       state.A = A;
       const roleLab = NOM_ROLE[num(state.j.role)] || '';
-      const h = '<div class="dw">'
+      const h = '<div class="dw' + (state.kpi.edit ? ' kedit' : '') + '">'
         + enTete(TITRES[famille()] || 'Tableau de bord', roleLab)
         + (state.avisRepli
             ? '<div class="davis">Aucune commande n’a encore été passée en '
@@ -2384,9 +2807,9 @@ OD.define('dashboard', {
               + 'leads et le stock restent, eux, ceux d’aujourd’hui.</div>'
             : '')
         + bandeau(A)
-        + '<div class="dcorps"><div>' + grilleTuiles(A)
+        + '<div class="dcorps"><div>' + grilleTuiles()
         + tableauPerimetre() + '</div></div>'
-        + pied(A) + panneauKpi() + '</div>';
+        + pied(A) + piedEdition() + '</div>';
       getRoot().innerHTML = h;
       if (state.ouvert) ouvrir(state.ouvert, true);
       if (state.vleads) chargerLeadsVendeur();
@@ -2410,9 +2833,9 @@ OD.define('dashboard', {
     // doit pas faire défiler : c'est ce qui renvoyait l'écran vers le bas à
     // chaque changement de périmètre.
     function ouvrir(id, auto) {
-      const t = catalogue().find(x => x.id === id);   // v66 : toute tuile du catalogue
-      if (!t || !state.A) return;
-      const A = state.A, r = getRoot();
+      const t = kpi(id);   // v66 : tuile du catalogue, lue sur l'agrégat de son domaine
+      if (!t || !state.A || state.kpi.edit) return;
+      const A = AD(t.d), r = getRoot();
       state.ouvert = id;
       r.querySelectorAll('.dtuile').forEach(b => {
         const on = b.getAttribute('data-id') === id;
@@ -2422,7 +2845,7 @@ OD.define('dashboard', {
       const zone = r.querySelector('#dash-tiroir');
       const btn = r.querySelector('.dtuile[data-id="' + id + '"]');
       if (!zone || !btn) return;
-      const hote = btn.closest('.dfam');
+      const hote = btn.closest('.kligne');
       if (hote && hote.parentNode) hote.parentNode.insertBefore(zone, hote.nextSibling);
 
       const corps = t.vue ? t.vue(A) : (t.liste ? '<p class="dnote">Chargement de la liste…</p>' : '');
@@ -2546,10 +2969,10 @@ OD.define('dashboard', {
       // v66 : choix des indicateurs de tête.
       const bk = ev.target.closest('[data-kpi]');
       if (bk && r.contains(bk)) {
-        if (!bk.disabled) actionKpi(bk.getAttribute('data-kpi'), bk.getAttribute('data-id'));
+        if (!bk.disabled) actionKpi(bk.getAttribute('data-kpi'), bk);
         return;
       }
-      if (state.kpi.edit && ev.target.closest('.dkpi')) return;
+      if (state.kpi.edit && ev.target.closest('.kcat, .klignes, .kpied-ed')) return;
 
       const fer = ev.target.closest('[data-role="fermer"]');
       if (fer && r.contains(fer)) { fermer(); return; }
