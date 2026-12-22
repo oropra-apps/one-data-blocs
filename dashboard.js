@@ -1,5 +1,10 @@
 // ============================================================================
-//  DASHBOARD — module One Data (OD.define)   v67 — PROFIL TEAM COLIN
+//  DASHBOARD — module One Data (OD.define)   v68 — PROFIL TEAM COLIN
+//
+//  v68 (22/12/2026) : la tuile « Rendez-vous du jour » devient « RDV business
+//    (5 j) » : rendez-vous hors livraison, atelier, réunion et absence, de
+//    maintenant à la fin du cinquième jour ouvré (lundi à samedi), dash_detail
+//    bloc rdv_5j.
 //
 //  v67 (22/12/2026) : DÉTAIL RÉEL ET EXPORT EXCEL. Le volet d'un indicateur
 //    montre les lignes elles-mêmes (commandes, factures VO, véhicules en stock,
@@ -2175,7 +2180,7 @@ OD.define('dashboard', {
           t.noms = {}; ((j && j.sites) || []).forEach(x => { t.noms[x.id_site] = x.site; });
           r = t;
         } else if (nom === 'rdvj') {
-          r = { lignes: await lireDetail('rdv_jour', null) };
+          r = { lignes: await lireDetail('rdv_5j', null) };
         } else if (nom === 'amc') {
           const j = await rpcPost('cg_vn_suivi', { p_annee: a, p_mois: m });
           const aff = new Set(((state.j || {}).perimetre || []).filter(p => !s || s.indexOf(Number(p.id_site)) >= 0)
@@ -2266,7 +2271,7 @@ OD.define('dashboard', {
       vo_fact: { k: 'fact_vo', f: 'site', c: 'fact_vo', syn: true }, vo_labels: { k: 'fact_vo', f: 'site', c: 'fact_vo', syn: true },
       vo_tis: { k: 'fact_vo', f: 'site', c: 'fact_vo', syn: true },
       tr_jamais: { k: 'leads_jamais', f: 'etat', c: 'leads', syn: true }, tr_rdv: { k: 'rdv_venir', f: 'etat', c: 'rdv', syn: true },
-      tr_rdvj: { k: 'rdv_jour', f: 'etat', c: 'rdv' }
+      tr_rdvj: { k: 'rdv_5j', f: 'etat', c: 'rdv' }
     };
     function celluleDet(c, l) {
       if (c.h) return c.h(l);
@@ -2681,16 +2686,21 @@ OD.define('dashboard', {
             (a, b) => num(b.rdv_a_venir) - num(a.rdv_a_venir), l => num(l.rdv_a_venir) + num(l.rdv_tenus) > 0)
           : tableau([{ t: '', v: l => l.l }, { t: 'Nombre', v: l => fmt(l.n) }], [{ l: 'À venir', n: A.prod.rdv_a_venir }, { l: 'Tenus sur 30 jours', n: A.prod.rdv_tenus }, { l: 'Soldés', n: A.prod.rdv_soldes }]),
         trouve: A => num(A.prod.rdv_tenus) > 0 ? '<b>' + (pct(A.prod.rdv_soldes, A.prod.rdv_tenus) || 0) + ' %</b> des rendez-vous tenus sont soldés.' : 'Aucun rendez-vous tenu sur les trente derniers jours.' },
-      { id: 'tr_rdvj', d: 'tr', fam: 'Agenda', lab: 'Rendez-vous du jour', nouveau: true, desc: 'Rendez-vous clients d’aujourd’hui, à l’heure.',
+      // v68 : rendez-vous business (ni livraison, ni atelier, ni réunion) des cinq prochains jours ouvrés.
+      { id: 'tr_rdvj', d: 'tr', fam: 'Agenda', lab: 'RDV business (5 j)', nouveau: true,
+        desc: 'Rendez-vous clients hors livraison des cinq prochains jours ouvrés (lundi à samedi).',
         val: A => { const x = extra('rdvj'); return x ? fmt(filtrerDetail(DET.tr_rdvj, x.lignes, A).length) : '…'; },
         sub: A => { const x = extra('rdvj'); if (!x) return lecture('rdvj');
-          const L = filtrerDetail(DET.tr_rdvj, x.lignes, A), mn = new Date(), maintenant = mn.getFullYear() + '-' + String(mn.getMonth() + 1).padStart(2, '0') + '-' + String(mn.getDate()).padStart(2, '0') + 'T' + String(mn.getHours()).padStart(2, '0') + ':' + String(mn.getMinutes()).padStart(2, '0');
-          const p = L.filter(l => String(l.debut) >= maintenant);
-          return !L.length ? 'aucun rendez-vous aujourd’hui' : p.length ? 'prochain à ' + hhmm(p[0].debut) + ' · ' + fmt(p.length) + ' à venir' : 'tous passés · ' + fmt(L.filter(l => l.traite).length) + ' soldés'; },
-        titre: estChef() ? 'Les rendez-vous du jour de l’équipe' : 'Vos rendez-vous du jour',
-        ctx: () => 'Rendez-vous clients prévus aujourd’hui (agenda One Data et BACS), hors rendez-vous annulés.',
+          const L = filtrerDetail(DET.tr_rdvj, x.lignes, A), d = new Date(),
+                auj = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+          if (!L.length) return 'aucun d’ici cinq jours ouvrés';
+          const nj = L.filter(l => String(l.debut).slice(0, 10) === auj).length;
+          return fmt(nj) + ' aujourd’hui · prochain ' + (String(L[0].debut).slice(0, 10) === auj ? 'à ' : 'le ' + jjmmaa(L[0].debut).slice(0, 5) + ' à ') + hhmm(L[0].debut); },
+        titre: estChef() ? 'Les rendez-vous business de l’équipe' : 'Vos rendez-vous business',
+        ctx: () => 'Rendez-vous clients des cinq prochains jours ouvrés, du lundi au samedi, aujourd’hui compris : RDV physiques et téléphoniques, prospection, relances, expositions, visites. Livraisons, atelier, réunions et absences exclus, comme les rendez-vous annulés.',
         trouve: A => { const x = extra('rdvj'); if (!x) return ''; const L = filtrerDetail(DET.tr_rdvj, x.lignes, A), n = L.filter(l => !l.tel).length;
-          return L.length ? 'Un appel la veille ou le matin même réduit fortement les rendez-vous manqués.' + (n ? ' <b>' + fmt(n) + '</b> client' + (n > 1 ? 's n’ont' : ' n’a') + ' pas de téléphone en fiche.' : '') : ''; } },
+          return L.length ? 'Confirmer chaque rendez-vous la veille par un appel ou un SMS réduit fortement les rendez-vous manqués.'
+            + (n ? ' <b>' + fmt(n) + '</b> client' + (n > 1 ? 's n’ont' : ' n’a') + ' pas de téléphone en fiche.' : '') : ''; } },
       { id: 'tr_attrib', d: 'tr', fam: 'Leads', lab: 'Non attribués', chef: true, desc: 'Leads qui attendent un vendeur.',
         val: A => fmt(A.stock.leads_non_attribues), sub: A => fmt(A.stock.leads_contactes) + ' en cours de traitement',
         ton: A => num(A.stock.leads_non_attribues) > 0 ? 'baisse' : 'hausse',
