@@ -145,3 +145,7 @@ vo-atelier    = teamcolin
 # Appelle vo_alcopa_liste et vo_alcopa_vehicule (20261223170000_vo_alcopa).
 # Fermé par app_settings.vo_alcopa : seuls les comptes listés le voient.
 vo-alcopa     = teamcolin
+
+# One Stock v1 (23/12/2026) : la page unique, qui accueille vo-atelier et vo-alcopa.
+# N'affiche que les écrans ouverts au compte (vo_atelier_droits, vo_alcopa_droits).
+one-stock     = teamcolin
