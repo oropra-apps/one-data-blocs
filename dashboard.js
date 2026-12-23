@@ -1,6 +1,12 @@
 // ============================================================================
 //  DASHBOARD — module One Data (OD.define)   v69 — PROFIL TEAM COLIN
 //
+//  v71 (23/12/2026, ticket #84) : nouvel indicateur VN « Facturation VN hors
+//    grands comptes » (encadrement) : factures VN du DMS du mois, VD compris,
+//    sans les vendeurs grands comptes ni les cessions internes au groupe
+//    (perf_facturation_vn_periode). Volet par site et par vendeur, détail des
+//    factures et export Excel.
+//
 //  v70 (22/12/2026, ticket #82) : le périmètre choisi dans le menu est retenu
 //    sur l'appareil et repris à l'ouverture suivante, au lieu d'être remplacé
 //    par le site de la barre du haut. La barre impose encore son site quand
@@ -2205,6 +2211,24 @@ OD.define('dashboard', {
           t.cible_tis = num(j && j.cible_tis);
           t.noms = {}; ((j && j.sites) || []).forEach(x => { t.noms[x.id_site] = x.site; });
           r = t;
+        } else if (nom === 'factvn') {
+          const j = await rpcPost('perf_facturation_vn_periode', { p_deb: ymdL(d0), p_fin: ymdL(fm) });
+          const ok = x => !s || s.indexOf(Number(x.id_site)) >= 0;
+          const t = { nb: 0, loueurs: 0, gc: 0, internes: 0, sites: {}, vendeurs: {} };
+          const site = id => t.sites[id] || (t.sites[id] = { id_site: id, nb: 0, loueurs: 0, gc: 0, internes: 0 });
+          ((j && j.lignes) || []).filter(ok).forEach(l => {
+            t.nb += num(l.nb); t.loueurs += num(l.loueurs);
+            site(l.id_site).nb += num(l.nb); site(l.id_site).loueurs += num(l.loueurs);
+            const v = t.vendeurs[l.vendeur] || (t.vendeurs[l.vendeur] = { vendeur: l.vendeur, nb: 0, loueurs: 0 });
+            v.nb += num(l.nb); v.loueurs += num(l.loueurs);
+          });
+          ((j && j.exclus) || []).filter(ok).forEach(x => {
+            t.gc += num(x.grands_comptes); t.internes += num(x.internes);
+            site(x.id_site).gc += num(x.grands_comptes); site(x.id_site).internes += num(x.internes);
+          });
+          t.noms = {}; ((j && j.sites) || []).forEach(x => { t.noms[x.id_site] = x.site; });
+          t.maj = j && j.maj;
+          r = t;
         } else if (nom === 'photos') {
           const j = await rpcPost('vo_photos_reporting', {});
           const L = ((j && j.lignes) || []).filter(l => !s || s.indexOf(Number(l.id_site)) >= 0);
@@ -2248,6 +2272,13 @@ OD.define('dashboard', {
     }
     function lireDetail(k, u) {
       const c = cleDet(k, u);
+      if (!state.det[c] && k === 'fact_vn') {
+        // v71 : les factures VN viennent de perf_facturation_vn_periode, réduites aux sites choisis.
+        const s = sitesSelection(), d0 = new Date(state.annee, state.mois - 1, 1), fm = new Date(state.annee, state.mois, 0);
+        state.det[c] = rpcPost('perf_facturation_vn_periode', { p_deb: ymdL(d0), p_fin: ymdL(fm) })
+          .then(j => ((j && j.factures) || []).filter(l => !s || s.indexOf(Number(l.id_site)) >= 0));
+        state.det[c].catch(() => { delete state.det[c]; });
+      }
       if (!state.det[c]) {
         state.det[c] = rpcPost('dash_detail', { p_kpi: k, p_annee: state.annee, p_mois: state.mois,
                                                 p_sites: sitesSelection(), p_univers: u || null })
@@ -2287,6 +2318,9 @@ OD.define('dashboard', {
                { t: 'Client', k: 'client', ty: 'txt' }, VEH, { t: 'VIN', k: 'vin', ty: 'txt' }, { t: '1re MEC', k: 'mec', ty: 'date' }, { t: 'Km', k: 'km', ty: 'nb' },
                { t: 'Label', k: 'label', ty: 'bool', h: l => l.label == null ? '<span class="pale">inconnu</span>' : '<span class="dlab ' + (l.label ? 'oui">label' : 'non">non') + '</span>' },
                { t: 'Financement', k: 'financement', ty: 'txt' }, { t: 'Montant HT', k: 'montant_ht', ty: 'eur' }],
+      fact_vn:[{ t: 'Facturé le', k: 'date', ty: 'date' }, { t: 'N° facture', k: 'no_facture', ty: 'txt' }, SITE, { t: 'Vendeur (DMS)', k: 'vendeur', ty: 'txt' },
+               { t: 'Client', k: 'client', ty: 'txt' }, { t: 'Loueur', k: 'loueur', ty: 'bool' }, VEH, { t: 'VIN', k: 'vin', ty: 'txt' },
+               { t: 'Financement', k: 'financement', ty: 'txt' }, { t: 'Montant HT', k: 'montant_ht', ty: 'eur' }],
       leads:  [{ t: 'Reçu le', k: 'recu_le', ty: 'dt' }, { t: 'Attente', k: 'heures', ty: 'nb', h: l => { const hh = num(l.heures);
                  return '<span class="' + (hh > 48 ? 'mauvais' : '') + '">' + (hh < 48 ? fmt(hh) + ' h' : fmt(Math.round(hh / 24)) + ' j') + '</span>'; } },
                VEND, SITE, { t: 'Client', k: 'client', ty: 'txt' }, TEL, { t: 'Source', k: 'source', ty: 'txt' }, VEH,
@@ -2307,7 +2341,7 @@ OD.define('dashboard', {
       vn_retard: { k: 'retard', u: 'VN', f: 'etat', c: 'livrer' }, vo_retard: { k: 'retard', u: 'VO', f: 'etat', c: 'livrer' },
       vn_stock: { k: 'stock90', u: 'VN', f: 'site', c: 'stockVN', syn: true }, vo_stock: { k: 'stock90', u: 'VO', f: 'site', c: 'stockVO', syn: true },
       vo_fact: { k: 'fact_vo', f: 'site', c: 'fact_vo', syn: true }, vo_labels: { k: 'fact_vo', f: 'site', c: 'fact_vo', syn: true },
-      vo_tis: { k: 'fact_vo', f: 'site', c: 'fact_vo', syn: true },
+      vo_tis: { k: 'fact_vo', f: 'site', c: 'fact_vo', syn: true }, vn_fact: { k: 'fact_vn', f: 'site', c: 'fact_vn', syn: true },
       tr_jamais: { k: 'leads_jamais', f: 'etat', c: 'leads', syn: true }, tr_rdv: { k: 'rdv_venir', f: 'etat', c: 'rdv', syn: true },
       tr_rdvj: { k: 'rdv_5j', f: 'etat', c: 'rdv' }
     };
@@ -2605,6 +2639,24 @@ OD.define('dashboard', {
             { t: '%', v: l => pcts(pct(l.amc, l.obj_amc)) }], x.concessions || []); },
         trouve: () => { const x = extra('amc'); if (!x || !x.obj) return '';
           return x.amc >= x.obj ? 'Objectif AMC atteint.' : 'Il manque <b>' + fmt(x.obj - x.amc) + '</b> AMC pour l’objectif du mois.'; } },
+      // v71 (ticket #84) : facturation VN des vendeurs hall et PME.
+      { id: 'vn_fact', d: 'vn', fam: 'Production', lab: 'Facturation VN hors grands comptes', chef: true, nouveau: true,
+        desc: 'VN facturés du mois (VD compris), sans les vendeurs grands comptes.',
+        val: () => { const x = extra('factvn'); return x ? fmt(x.nb) : '…'; },
+        sub: () => { const x = extra('factvn'); return x ? 'dont ' + fmt(x.loueurs) + ' à des loueurs · ' + fmt(x.gc) + ' grands comptes à part' : lecture('factvn'); },
+        titre: 'La facturation VN hors grands comptes, par site et par vendeur',
+        ctx: () => { const x = extra('factvn');
+          return 'Factures VN du DMS sur le mois choisi, VD compris, avoirs exclus. Ne comptent pas : les factures des vendeurs grands comptes'
+            + (x ? ' (' + fmt(x.gc) + ')' : '') + ' et les cessions entre sites du groupe' + (x ? ' (' + fmt(x.internes) + ')' : '') + '.'
+            + (x && x.maj ? ' Dernière facture reçue du DMS : ' + jjmmaa(x.maj) + '.' : ''); },
+        vue: () => { const x = extra('factvn'); if (!x) return chargeVue('factvn');
+          const S = Object.values(x.sites).filter(l => l.nb + l.gc + l.internes > 0).sort((a, b) => b.nb - a.nb);
+          return tableau([{ t: 'Site', v: l => l.tot ? 'Total' : esc(x.noms[l.id_site] || ('Site ' + l.id_site)) }, { t: 'Facturés', v: l => fmt(l.nb) },
+              { t: 'Dont loueurs', v: l => fmt(l.loueurs) }, { t: 'Grands comptes (exclus)', v: l => fmt(l.gc) }],
+              S.concat(S.length > 1 ? [{ tot: true, nb: x.nb, loueurs: x.loueurs, gc: x.gc }] : []))
+            + tableau([{ t: 'Vendeur (DMS)', v: l => esc(l.vendeur) }, { t: 'Facturés', v: l => fmt(l.nb) }, { t: 'Dont loueurs', v: l => fmt(l.loueurs) }],
+              Object.values(x.vendeurs).sort((a, b) => b.nb - a.nb)); },
+        trouve: () => { const x = extra('factvn'); return x && x.nb ? '<b>' + fmt(x.nb) + '</b> VN facturés ce mois-ci par les vendeurs hors grands comptes.' : ''; } },
 
       kCommandes('vo'), kRythme('vo'), kAppro('vo'), kLivrer('vo'), kRetard('vo'), kStock('vo'),
       kTaux('vo', 'fi', 'Financement', 'fi', 'hors_loueurs', 'Part des commandes VO assorties d’un financement.', 'Leviers', 30),
