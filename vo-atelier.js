@@ -1,5 +1,6 @@
 // ============================================================================
-//  ATELIER VO — module One Data (OD.define)  v4
+//  ATELIER VO — module One Data (OD.define)  v5
+//  v5 (23/12/2026) : les démos (statut DBS) ont leur propre liste.
 //  v4 (23/12/2026) : couleurs de la charte seulement (bleus, vert, orange, texte bleu).
 //  v3 (23/12/2026) : dans l'éditeur WeWeb, pas de renvoi à l'accueil.
 //  v2 (23/12/2026) : aucune trace de l'écran pour un compte sans accès.
@@ -141,7 +142,7 @@ textarea.voa-ch2{min-height:190px;line-height:1.5;resize:vertical}
     }
     function restes(l) {
       if (l.commande) return '<span class="voa-p v">Commande en cours</span>';
-      const p = [], r = l.reste;
+      const p = l.demo ? ['<span class="voa-p">Démo</span>'] : [], r = l.reste;
       if (r.preparation) { const n = l.etapes.filter(e => e.statut !== 'fait' && e.statut !== 'sans_objet').length; p.push('<span class="voa-p">' + ico('prep') + plur(n, 'étape', 'étapes') + '</span>'); }
       if (r.photos) p.push('<span class="voa-p">' + ico('photo') + (l.nb_photos ? plur(l.nb_photos, 'photo', 'photos') : 'Aucune photo') + '</span>');
       if (r.prix) p.push('<span class="voa-p j">' + ico('prix') + (l.prix_propose ? 'Prix à valider' : l.prix == null ? 'Sans prix' : 'Prix à revoir') + '</span>');
@@ -166,13 +167,13 @@ textarea.voa-ch2{min-height:190px;line-height:1.5;resize:vertical}
       S.vu = true;
       const c = d.compteurs, foc = doc.activeElement && doc.activeElement.id === 'voa-q' ? doc.activeElement.selectionStart : null;
       const pages = Math.max(1, Math.ceil(d.total / d.par_page));
-      const titre = S.file === 'tous' ? 'Tous les VO à vendre' : S.file === 'hors_ligne' ? 'VO sans annonce en ligne' : CHAINE.find(x => x[0] === S.file)[1];
+      const titre = S.file === 'tous' ? 'Tous les VO à vendre' : S.file === 'hors_ligne' ? 'VO sans annonce en ligne' : S.file === 'demo' ? 'Démos, pas encore en annonce' : CHAINE.find(x => x[0] === S.file)[1];
       anchor.innerHTML = '<div class="voa"><div class="voa-h"><h1>Atelier VO</h1>'
         + '<label class="voa-in q">' + ico('loupe') + '<input id="voa-q" type="search" placeholder="Plaque, modèle, n° de police" aria-label="Rechercher un véhicule" value="' + esc(S.q) + '"></label>'
         + '<label class="voa-in"><select id="voa-site" aria-label="Site"><option value="">Tous les sites</option>' + d.sites.map(s => '<option value="' + esc(s.id) + '"' + (String(s.id) === String(S.site) ? ' selected' : '') + '>' + esc(s.nom) + ' (' + s.n + ')</option>').join('') + '</select></label></div>'
         + (c.hors_ligne && S.file !== 'hors_ligne' ? '<button type="button" class="voa-al" data-f="hors_ligne"><b>' + nb(c.hors_ligne) + '</b><span>VO à vendre ' + (c.hors_ligne > 1 ? 'n’ont' : 'n’a') + ' aucune annonce en ligne</span><u>Voir la liste</u></button>' : '')
         + '<nav class="voa-ch" aria-label="Étapes">' + CHAINE.map(x => '<button type="button" data-f="' + x[0] + '" class="' + (S.file === x[0] ? 'on ' : '') + (x[0] === 'en_ligne' ? 'fin' : '') + '" aria-pressed="' + (S.file === x[0]) + '"><b>' + nb(c[x[0]]) + '</b><span>' + ico(x[2]) + x[1] + '</span></button>').join('') + '</nav>'
-        + '<div class="voa-su"><span>' + titre + ' : ' + nb(d.total) + (S.charge ? ' · mise à jour…' : '') + '</span>' + (S.file !== 'tous' ? '<button type="button" class="voa-lk" data-f="tous">Tout afficher</button>' : '') + '</div>'
+        + '<div class="voa-su"><span>' + titre + ' : ' + nb(d.total) + (S.charge ? ' · mise à jour…' : '') + '</span>' + '<span>' + (c.demo && S.file !== 'demo' ? '<button type="button" class="voa-lk" data-f="demo">Voir les démos (' + nb(c.demo) + ')</button>' : '') + (S.file !== 'tous' ? '<button type="button" class="voa-lk" data-f="tous">Tout afficher</button>' : '') + '</span></div>'
         + (d.lignes.length ? '<div class="voa-li">' + d.lignes.map(ligne).join('') + '</div>' : '<div class="voa-vi"><b>Rien à faire ici</b>' + (S.q ? 'Aucun véhicule ne correspond à votre recherche.' : 'Aucun véhicule à cette étape.') + '</div>')
         + (pages > 1 ? '<div class="voa-pg"><button type="button" class="voa-b" data-p="-1"' + (d.page <= 1 ? ' disabled' : '') + '>Précédent</button>' + d.page + ' / ' + pages + '<button type="button" class="voa-b" data-p="1"' + (d.page >= pages ? ' disabled' : '') + '>Suivant</button></div>' : '') + '</div>';
       if (foc != null) { const i = doc.getElementById('voa-q'); i.focus(); try { i.setSelectionRange(foc, foc); } catch (e) {} }
