@@ -1,5 +1,6 @@
 // ============================================================================
-//  ONE STOCK, les écrans du cycle VO — module One Data (OD.define)  v2
+//  ONE STOCK, les écrans du cycle VO — module One Data (OD.define)  v3
+//  v3 (23/12/2026) : les photos de reprise mal cadrées sont signalées au chef.
 //  v2 (23/12/2026) : livraisons lues aussi sur les bons de commande, heure à fixer.
 //  v1 (23/12/2026) : ce matin, rachats, reprises, cote, arrivées, parc, demandes,
 //    livraisons, marchands, registre, pilotage. Un seul module : la page One Stock
@@ -179,6 +180,7 @@ OD.define('one-stock-ecrans', {
       },
       clic(b) { if (b.dataset.rep) { ouvrirReprise(b.dataset.rep); return true; } }
     };
+    const PRISES = { av_g: 'Avant gauche', av_d: 'Avant droit', ar_g: 'Arrière gauche', ar_d: 'Arrière droit', prof_g: 'Profil gauche', prof_d: 'Profil droit', jante_av_g: 'Jante avant gauche', jante_av_d: 'Jante avant droite', jante_ar_g: 'Jante arrière gauche', jante_ar_d: 'Jante arrière droite', compteur: 'Compteur', bord: 'Tableau de bord', sieges: 'Sièges', coffre: 'Coffre' };
     const LIB = { pneus_av: 'Pneus avant', pneus_ar: 'Pneus arrière', voyant: 'Voyant allumé', essai: 'Essai', entretien: 'Entretien', cles: 'Clés', accident: 'Déjà accidenté', main: 'Première main', usure: 'Usure' }, VAL = { bon: 'bons', moyen: 'à mi-usure', change: 'à changer', non: 'non', oui: 'oui', ok: 'rien à signaler', anomalie: 'une anomalie', non_fait: 'pas fait', complet: 'complet', partiel: 'partiel', absent: 'sans preuve', inconnu: 'ne sait pas' };
     async function ouvrirReprise(id) {
       fiche('Reprise', '<section class="s">Chargement…</section>');
@@ -195,12 +197,14 @@ OD.define('one-stock-ecrans', {
       if (chef && ['a_chiffrer', 'chiffree'].includes(f.statut) && !att) h += '<section class="s"><h2>' + (f.valeur != null ? 'Refaire le chiffrage' : 'Chiffrer') + '</h2>' + (cp.n ? '<p style="margin:0 0 12px">' + plur(cp.n, 'voiture comparable du groupe est en annonce', 'voitures comparables du groupe sont en annonce') + ', prix médian <b>' + eur(cp.mediane) + '</b>.</p>' : '<p class="me" style="margin:0 0 12px">Aucune voiture comparable en annonce dans le groupe.</p>')
         + '<div class="fo"><label class="f">Revente visée<input class="ch" id="ch-r" inputmode="numeric" value="' + (k.revente || Math.round(cp.mediane || 0) || '') + '"></label><label class="f">Frais de remise en état<input class="ch" id="ch-f" inputmode="numeric" value="' + Math.round(k.frais != null ? k.frais : f.frais) + '"></label><label class="f">Marge visée<input class="ch" id="ch-m" inputmode="numeric" value="' + (k.marge != null ? k.marge : '') + '"></label><label class="f">Valeur de reprise<input class="ch" id="ch-v" inputmode="numeric" value="' + (f.valeur != null ? Math.round(f.valeur) : '') + '"></label><label class="f">Valable jusqu’au<input class="ch" id="ch-d" type="date" value="' + (f.valable_jusqu && !f.expiree ? f.valable_jusqu : val7) + '"></label><label class="f g">Message au vendeur<textarea class="ch" id="ch-t" maxlength="900"></textarea></label></div><div class="ac"><button type="button" class="b p1" data-re="chiffrer">Envoyer la valeur</button><button type="button" class="b" data-re="completer">Demander un complément</button></div></section>';
       const co = Object.entries(f.controles || {}).filter(x => LIB[x[0]]);
+      const av = Object.entries((f.controles || {}).photos || {});
+      if (av.length) h += '<section class="s"><h2>Photos à regarder de près</h2><ul>' + av.map(x => '<li><span>' + esc(PRISES[x[0]] || x[0]) + '</span><span>' + esc(x[1]) + '</span></li>').join('') + '</ul></section>';
       h += '<section class="s"><h2>État relevé</h2><ul>' + (f.frais_detail || []).map(x => '<li><span>' + esc(x.libelle) + (x.zone ? ' <span class="me" style="display:inline">' + esc(String(x.zone).replace(/_/g, ' ')) + '</span>' : '') + '</span><b>' + eur(x.montant) + '</b></li>').join('') + co.map(x => '<li><span>' + LIB[x[0]] + '</span><span>' + esc(VAL[x[1]] || x[1]) + '</span></li>').join('') + '</ul>' + (f.note ? '<p>« ' + esc(f.note) + ' »</p>' : '') + '</section>';
       if (f.accords.some(a => a.statut !== 'attente')) h += '<section class="s"><h2>Négociation</h2><ul>' + f.accords.filter(a => a.statut !== 'attente').map(a => '<li><span>' + (a.statut === 'accorde' ? 'Accord ' + eur(a.montant_accorde) : 'Refus de ' + eur(a.montant)) + '<span class="me">' + esc([a.decide_par, a.message].filter(Boolean).join(' : ')) + '</span></span><span class="me">' + jour(a.decide_le) + '</span></li>').join('') + '</ul></section>';
       ov.querySelector('.ft h2').innerHTML = esc(court(f)) + '<span class="me">Reprise n° ' + esc(f.numero) + '</span>'; ov.querySelector('.co').innerHTML = h;
       const calc = () => { const r = nombre(val('ch-r')); if (r && val('ch-m') !== '') doc.getElementById('ch-v').value = Math.max(0, Math.floor((r - (nombre(val('ch-f')) || 0) - (nombre(val('ch-m')) || 0)) / 50) * 50); };
       ['ch-r', 'ch-f', 'ch-m'].forEach(i => { const x = doc.getElementById(i); if (x) x.oninput = calc; });
-      const ch = Object.values(f.photos || {}).slice(0, 12);
+      const ch = Object.values(f.photos || {}).slice(0, 20);
       if (ch.length) sb.storage.from('mobile-photos').createSignedUrls(ch, 3600).then(r => { const z = ov && ov.querySelector('#re-ph'); if (z) z.innerHTML = (r.data || []).filter(x => x.signedUrl).map(x => '<a href="' + esc(x.signedUrl) + '" target="_blank" rel="noopener"><img alt="" src="' + esc(x.signedUrl) + '"></a>').join(''); }).catch(() => {});
       ov._geste = async b => {
         const a = b.dataset.re; if (!a) return; let msg = 'Enregistré.';
