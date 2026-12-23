@@ -1,5 +1,8 @@
 // ============================================================================
-//  TOP NAV — module One Data (OD.define)  v58 — CHARGEMENT SANS SECOUSSES
+//  TOP NAV — module One Data (OD.define)  v59 — LIEN ONE STOCK
+//  v59 (23/12/2026) : menu Véhicules, entrée « One Stock » (page /one-stock),
+//    affichée si la base ouvre l'atelier VO au compte (vo_atelier_droits). Le
+//    contrôle d'accès accepte aussi une réponse de la forme { acces: true }.
 //  v58 (10/12/2026) : menu de l'avatar, entrée « Ma formation » (page
 //    /deploiement, vue formation) affichée si la base répond oui (RPC
 //    dep_formation_acces : utilisateur installé ayant un parcours de
@@ -226,7 +229,7 @@ OD.define('topnav', {
   const wwLib = window.wwLib;
   const doc = __anchor.ownerDocument || wwLib.getFrontDocument();
   const ROOT_ID = 'nav-root';
-  const NAV_VER = 58; // <- numéro de version (témoin de chargement)
+  const NAV_VER = 59; // <- numéro de version (témoin de chargement)
 
   // ------------------------------------------------------------- favicon
   // Posée une fois par chargement de l'app ; les balises existantes (icônes
@@ -298,6 +301,7 @@ OD.define('topnav', {
     marketing: '/marketing',
     cockpitMkt: '/cockpit-marketing',
     voListe:   '/vo-liste',
+    oneStock:  '/one-stock',
     vnListe:   '/vn-liste',
     vnConfig:  '/bdc-vn',
     delco:     '/delco',
@@ -492,7 +496,8 @@ OD.define('topnav', {
     ] },
     { label: 'Véhicules', items: [
       { t: 'Stock VN', p: P.vnListe },
-      { t: 'Stock VO', p: P.voListe }
+      { t: 'Stock VO', p: P.voListe },
+      { t: 'One Stock', p: P.oneStock, acces: 'vo_atelier_droits' }
     ] }
   ];
   const USER_MENU = [
@@ -1815,7 +1820,7 @@ OD.define('topnav', {
     if (!sb || uid == null) { if (essai < 40) setTimeout(function () { verifierAcces(el, essai + 1); }, 500); return; }
     const cle = fn + '|' + uid;
     if (!ACCES_CACHE[cle]) {
-      ACCES_CACHE[cle] = Promise.resolve(sb.rpc(fn)).then(function (r) { return !!(r && !r.error && r.data === true); }, function () { return false; });
+      ACCES_CACHE[cle] = Promise.resolve(sb.rpc(fn)).then(function (r) { return !!(r && !r.error && (r.data === true || (r.data && r.data.acces === true))); }, function () { return false; });
       ACCES_CACHE[cle].then(function (ok) { if (!ok) setTimeout(function () { delete ACCES_CACHE[cle]; }, 60000); });
     }
     ACCES_CACHE[cle].then(function (ok) { if (ok) el.style.display = ''; });
