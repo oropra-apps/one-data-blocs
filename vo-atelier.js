@@ -1,5 +1,6 @@
 // ============================================================================
-//  ATELIER VO — module One Data (OD.define)  v1
+//  ATELIER VO — module One Data (OD.define)  v2
+//  v2 (23/12/2026) : aucune trace de l'écran pour un compte sans accès.
 //  v1 (22/12/2026) : préparer, photographier, chiffrer et publier un VO depuis
 //    un seul écran, au bureau comme au téléphone.
 //    * une chaîne de six étapes avec leurs compteurs ; un clic filtre la liste ;
@@ -9,8 +10,8 @@
 //      puis relu, contrôle et envoi à Ubiflow en environnement de test).
 //    Base : fonctions vo_atelier_* (migration 20261222200000_vo_atelier).
 //    Fonctions serveur : vo-annonce-texte, vo-ubiflow, vo-photos-*.
-//    Module fermé tant que app_settings.vo_atelier ne l'ouvre pas : l'écran dit
-//    alors simplement que l'atelier n'est pas ouvert.
+//    Module fermé tant que app_settings.vo_atelier ne l'ouvre pas : un compte sans
+//    accès est renvoyé à l'accueil, sans message ni titre qui révèle l'écran.
 // ============================================================================
 OD.define('vo-atelier', {
   async mount(anchor, ctx) {
@@ -157,9 +158,10 @@ textarea.voa-ch2{min-height:190px;line-height:1.5;resize:vertical}
     }
     function dessiner() {
       const d = S.data;
-      if (S.erreur) { anchor.innerHTML = '<div class="voa"><div class="voa-vi"><b>L’atelier VO ne répond pas</b>' + esc(S.erreur) + '<div class="voa-ac" style="justify-content:center"><button type="button" class="voa-b" data-a="relire">Réessayer</button></div></div></div>'; return; }
-      if (!d) { anchor.innerHTML = '<div class="voa"><div class="voa-vi">Chargement de l’atelier VO…</div></div>'; return; }
-      if (!d.droits || !d.droits.acces) { anchor.innerHTML = '<div class="voa"><div class="voa-vi"><b>L’atelier VO n’est pas ouvert pour votre compte</b>Demandez son ouverture à votre administrateur One Data.</div></div>'; return; }
+      if (S.erreur) { anchor.innerHTML = '<div class="voa"><div class="voa-vi"><b>La page ne répond pas</b>' + (S.vu ? esc(S.erreur) : '') + '<div class="voa-ac" style="justify-content:center"><button type="button" class="voa-b" data-a="relire">Réessayer</button></div></div></div>'; return; }
+      if (!d) { anchor.innerHTML = '<div class="voa"><div class="voa-vi">Chargement…</div></div>'; return; }
+      if (!d.droits || !d.droits.acces) { anchor.innerHTML = ''; win.location.replace('/fr/accueil'); return; }
+      S.vu = true;
       const c = d.compteurs, foc = doc.activeElement && doc.activeElement.id === 'voa-q' ? doc.activeElement.selectionStart : null;
       const pages = Math.max(1, Math.ceil(d.total / d.par_page));
       const titre = S.file === 'tous' ? 'Tous les VO à vendre' : S.file === 'hors_ligne' ? 'VO sans annonce en ligne' : CHAINE.find(x => x[0] === S.file)[1];
