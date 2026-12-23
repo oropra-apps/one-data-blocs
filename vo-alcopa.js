@@ -1,11 +1,13 @@
 // ============================================================================
-//  SUIVI ALCOPA — module One Data (OD.define)  v1
+//  SUIVI ALCOPA — module One Data (OD.define)  v2
+//  v2 (23/12/2026) : aucune trace de l'écran pour un compte sans accès.
 //  v1 (23/12/2026) : où en sont les voitures confiées à Alcopa, et ce qu'il doit.
 //    * avances attendues, voitures chez Alcopa, ventes et part du surplus ;
 //    * VO encore en stock dont Alcopa a donné un engagement : payé / garanti ;
 //    * un clic ouvre toutes les cotations de la voiture.
 //    Base : vo_alcopa_liste, vo_alcopa_vehicule (migration 20261223170000).
-//    Lecture seule. Fermé tant que app_settings.vo_alcopa ne l'ouvre pas.
+//    Lecture seule. Fermé tant que app_settings.vo_alcopa ne l'ouvre pas : un
+//    compte sans accès est renvoyé à l'accueil, sans rien voir de l'écran.
 // ============================================================================
 OD.define('vo-alcopa', {
   async mount(anchor, ctx) {
@@ -95,8 +97,8 @@ OD.define('vo-alcopa', {
     }
     function dessiner() {
       const d = S.d, foc = doc.activeElement && doc.activeElement.id === 'val-q' ? doc.activeElement.selectionStart : null;
-      if (!d) { anchor.innerHTML = '<div class="val"><div class="val-vi">' + (S.erreur ? 'Le suivi Alcopa n’a pas pu s’ouvrir. ' + esc(S.erreur) : 'Chargement…') + '</div></div>'; return; }
-      if (!d.droits.acces) { anchor.innerHTML = '<div class="val"><div class="val-vi">Le suivi Alcopa n’est pas encore ouvert pour votre compte.</div></div>'; return; }
+      if (!d) { anchor.innerHTML = '<div class="val"><div class="val-vi">' + (S.erreur ? 'La page n’a pas pu s’ouvrir.' : 'Chargement…') + '</div></div>'; return; }
+      if (!d.droits || !d.droits.acces) { anchor.innerHTML = ''; (doc.defaultView || window).location.replace('/fr/accueil'); return; }
       const c = d.compteurs || {}, b = d.bilan, chef = d.droits.chef;
       let h = '<div class="val"><div class="val-h"><div><h1>Suivi Alcopa</h1>' + (d.lu_le ? '<small>Mis à jour le ' + jour(d.lu_le) + ' à ' + new Date(d.lu_le).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }) + '</small>' : '') + '</div>'
         + (d.sites.length > 1 ? '<label class="val-in"><select id="val-s" aria-label="Site"><option value="">Tous les sites</option>' + d.sites.map(s => '<option value="' + s.id + '"' + (String(s.id) === S.site ? ' selected' : '') + '>' + esc(s.nom) + '</option>').join('') + '</select></label>' : '')
