@@ -1,5 +1,6 @@
 // ============================================================================
 //  ONE STOCK, les écrans du cycle VO — module One Data (OD.define)  v3
+//  v6 (24/12/2026) : repère marchand masqué quand il n'est pas crédible.
 //  v5 (24/12/2026) : cote calculée sur les ventes et reprises réelles du groupe ;
 //  photos approchantes dans les arrivées et les rachats.
 //  v4 (24/12/2026) : fiche de reprise cosignée (date de reprise, kilométrage
@@ -266,7 +267,7 @@ OD.define('one-stock-ecrans', {
           if (est) q.push(['Se vend', eur(v.estime), fourchette(v)]);
           if (re.estime != null) q.push(['Le groupe reprend à', eur(re.estime), fourchette(re)]);
           if (r.n) q.push(['En annonce', eur(r.mediane), r.n > 1 ? r.n + ' voitures, de ' + eur(r.bas) + ' à ' + eur(r.haut) : 'une seule voiture']);
-          if (ma.estime != null) q.push(['Vendue à marchand', eur(ma.bas) + ' à ' + eur(ma.haut), 'repère large, ' + plur(ma.n, 'vente', 'ventes')]);
+          if (ma.estime != null && ma.haut < ma.bas * 1.7 && (!est || ma.estime < v.estime)) q.push(['Vendue à marchand', eur(ma.bas) + ' à ' + eur(ma.haut), 'repère large, ' + plur(ma.n, 'vente', 'ventes')]);
           g = q.length ? '<div class="q4">' + q.map((x, i) => '<div><span>' + x[0] + '</span><b' + (/ à /.test(x[1]) ? ' style="font-size:21px;line-height:1.55"' : '') + '>' + x[1] + '</b><small>' + x[2] + '</small></div>').join('') + '</div>' : '<section class="c">' + vide('Pas assez de voitures comparables', 'Élargissez l’année, l’énergie ou la finition.') + '</section>';
           if (v.loin) g += '<div class="av" style="margin-bottom:14px"><b>Voiture plus âgée ou plus kilométrée que celles vendues par le groupe.</b> Prenez ce prix avec prudence.</div>';
           if (q.length) g += '<section class="c"><div class="sr">' + SERIES.map(z => { const n = z[0] === 'a' ? r.n : r.points.filter(x => x.t === z[0]).length; return n ? '<button type="button" data-serie="' + z[0] + '" aria-pressed="' + !(S.cache || {})[z[0]] + '"><svg viewBox="0 0 14 14">' + marque(z[0], 7, 7, 1) + '</svg>' + z[1] + ' ' + n + '</button>' : ''; }).join('') + (r.points.filter(x => x.t === 'v').length >= 80 ? '<span class="me" style="align-self:center">les 80 plus proches de la vôtre</span>' : '') + '</div>' + nuage(r) + '</section>';
