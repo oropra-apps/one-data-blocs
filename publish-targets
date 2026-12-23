@@ -135,3 +135,13 @@ deploiement   = teamcolin
 # (od_predict.dwh_fin_financement, DWH DBS) et « signaux de l'atelier »
 # (après-vente BACS), qui n'existent que chez Team Colin. La démo reste en v8.
 cockpit-mkt   = teamcolin
+
+# Atelier VO v1 (22/12/2026) : préparation, photos, prix et annonce d'un VO.
+# Appelle les fonctions vo_atelier_* (20261222200000_vo_atelier). Fermé par
+# app_settings.vo_atelier : seuls les comptes listés le voient. Team Colin d'abord.
+vo-atelier    = teamcolin
+
+# Suivi Alcopa v1 (23/12/2026) : cotations, avances et ventes aux enchères.
+# Appelle vo_alcopa_liste et vo_alcopa_vehicule (20261223170000_vo_alcopa).
+# Fermé par app_settings.vo_alcopa : seuls les comptes listés le voient.
+vo-alcopa     = teamcolin
