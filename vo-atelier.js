@@ -1,5 +1,7 @@
 // ============================================================================
-//  ATELIER VO — module One Data (OD.define)  v5
+//  ATELIER VO — module One Data (OD.define)  v6
+//  v6 (23/12/2026) : rédaction des annonces en masse, validation d'un coup ;
+//    ouverture directe d'une voiture ou d'une étape depuis un autre écran de One Stock.
 //  v5 (23/12/2026) : les démos (statut DBS) ont leur propre liste.
 //  v4 (23/12/2026) : couleurs de la charte seulement (bleus, vert, orange, texte bleu).
 //  v3 (23/12/2026) : dans l'éditeur WeWeb, pas de renvoi à l'accueil.
@@ -20,8 +22,9 @@ OD.define('vo-atelier', {
   async mount(anchor, ctx) {
     'use strict';
     const sb = ctx.supabase, doc = anchor.ownerDocument || document, win = doc.defaultView || window;
-    const S = { file: 'tous', site: '', q: '', page: 1, data: null, vin: null, fiche: null, photos: null, charge: false, frais: null, ubi: null, brouillon: null, occupe: '' };
-    let jetonListe = 0;
+    const S = { file: 'tous', site: '', q: '', page: 1, data: null, vin: null, fiche: null, photos: null, charge: false, frais: null, ubi: null, brouillon: null, occupe: '', lot: null, lotOccupe: '', lotSur: false };
+    if (ctx.props && ctx.props.filtre && ctx.props.filtre.file) S.file = ctx.props.filtre.file;
+    let jetonListe = 0, suiviLot = 0;
 
     // ------------------------------------------------------------- outils
     const esc = s => s == null ? '' : String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
@@ -82,6 +85,8 @@ OD.define('vo-atelier', {
 .voa-l{display:grid;grid-template-columns:116px minmax(0,1.5fr) minmax(0,1.4fr) 74px 150px;gap:16px;align-items:center;width:100%;text-align:left;background:#fff;border:1px solid var(--l);border-radius:14px;padding:10px;cursor:pointer;transition:border-color .15s,box-shadow .15s}
 .voa-l:hover{border-color:#acc5e4;box-shadow:0 6px 18px rgba(31,74,133,.08)}
 .voa-im{width:116px;height:78px;border-radius:9px;background:#eef2f8;display:grid;place-items:center;color:#9bb3d1;overflow:hidden}.voa-im img{width:100%;height:100%;object-fit:cover}
+.voa-lo{display:flex;flex-wrap:wrap;gap:10px 18px;align-items:center;justify-content:space-between;background:#eef4fc;border-radius:14px;padding:14px 18px;margin-bottom:10px;font-size:15px}.voa-lo b{display:block;font-weight:800}.voa-lo small{font-size:13px;color:var(--t)}
+.voa-ex{grid-column:1/-1;border-top:1px solid var(--l);padding:9px 4px 2px;font-size:13.5px;line-height:1.5;color:var(--t)}.voa-ex b{display:block;color:var(--n);font-size:14.5px}
 .voa-nm{font-size:16px;font-weight:800;line-height:1.25}.voa-me{font-size:13px;color:var(--t);line-height:1.45}
 .voa-el{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .voa-pu{display:flex;flex-wrap:wrap;gap:6px}
@@ -137,8 +142,40 @@ textarea.voa-ch2{min-height:190px;line-height:1.5;resize:vertical}
         const d = await rpc('vo_atelier_liste', { p: { file: S.file, site: S.site, q: S.q, page: S.page } });
         if (n !== jetonListe) return;
         S.data = d; S.erreur = null;
+        if (S.file === 'annonce') lireLot(); else { clearTimeout(suiviLot); S.lot = null; }
       } catch (e) { if (n !== jetonListe) return; S.erreur = e.message; }
       S.charge = false; dessiner();
+    }
+    // Rédaction en masse : où en est la file. Tant qu'elle avance, on relit toutes les 15 s.
+    async function lireLot() {
+      clearTimeout(suiviLot);
+      const site = S.site;
+      try {
+        const avant = S.lot && S.lot.en_file, l = await rpc('vo_atelier_annonces_etat', { p_site: site || null });
+        if (S.file !== 'annonce' || S.site !== site || !anchor.isConnected) return;
+        S.lot = l;
+        if (avant && l && l.en_file < avant && !S.vin) return charger(true);
+        dessiner();
+        if (l && l.en_file) suiviLot = setTimeout(lireLot, 15000);
+      } catch (e) { S.lot = null; }
+    }
+    function barreLot() {
+      const l = S.lot; if (!l) return '';
+      const off = S.lotOccupe ? ' disabled' : '', p = [];
+      if (l.en_file) p.push('<div><b>' + plur(l.en_file, 'texte en cours de rédaction', 'textes en cours de rédaction') + '</b><small>Vous pouvez quitter la page, la rédaction continue.</small></div>');
+      if (l.a_valider) p.push('<div><b>' + plur(l.a_valider, 'texte proposé, à valider', 'textes proposés, à valider') + '</b><small>Prix et kilométrage n’y figurent pas : ils partent toujours des données du jour.</small></div><button type="button" class="voa-b p" data-a="lot-valider"' + off + '>' + (S.lotSur ? 'Confirmer la validation' : 'Tout valider') + '</button>');
+      if (l.sans_texte && !l.en_file) p.push('<div><b>' + plur(l.sans_texte, 'voiture sans texte', 'voitures sans texte') + '</b>' + (l.echecs ? '<small>' + plur(l.echecs, 'rédaction n’a pas abouti', 'rédactions n’ont pas abouti') + ', à relancer.</small>' : '') + '</div><button type="button" class="voa-b' + (l.a_valider ? '' : ' p') + '" data-a="lot-rediger"' + off + '>' + (S.lotOccupe ? 'Lancement…' : l.sans_texte > 1 ? 'Rédiger les ' + nb(l.sans_texte) + ' textes' : 'Rédiger le texte') + '</button>');
+      return p.map(x => '<div class="voa-lo">' + x + '</div>').join('');
+    }
+    async function gesteLot(quoi) {
+      if (quoi === 'lot-valider' && !S.lotSur) { S.lotSur = true; return dessiner(); }
+      S.lotSur = false;
+      S.lotOccupe = quoi; dessiner();
+      try {
+        const n = await rpc(quoi === 'lot-valider' ? 'vo_atelier_annonces_valider' : 'vo_atelier_annonces_lot', { p_site: S.site || null });
+        dire(quoi === 'lot-valider' ? plur(n, 'annonce validée.', 'annonces validées.') : plur(n, 'texte demandé.', 'textes demandés.'));
+      } catch (e) { dire(e.message, true); }
+      S.lotOccupe = ''; charger(true);
     }
     function restes(l) {
       if (l.commande) return '<span class="voa-p v">Commande en cours</span>';
@@ -146,7 +183,7 @@ textarea.voa-ch2{min-height:190px;line-height:1.5;resize:vertical}
       if (r.preparation) { const n = l.etapes.filter(e => e.statut !== 'fait' && e.statut !== 'sans_objet').length; p.push('<span class="voa-p">' + ico('prep') + plur(n, 'étape', 'étapes') + '</span>'); }
       if (r.photos) p.push('<span class="voa-p">' + ico('photo') + (l.nb_photos ? plur(l.nb_photos, 'photo', 'photos') : 'Aucune photo') + '</span>');
       if (r.prix) p.push('<span class="voa-p j">' + ico('prix') + (l.prix_propose ? 'Prix à valider' : l.prix == null ? 'Sans prix' : 'Prix à revoir') + '</span>');
-      if (r.annonce) p.push('<span class="voa-p">' + ico('annonce') + 'Annonce</span>');
+      if (r.annonce) p.push('<span class="voa-p' + (l.annonce ? ' j' : '') + '">' + ico('annonce') + (l.annonce ? (l.annonce.validee ? 'Texte à revoir' : 'Texte à valider') : 'Annonce') + '</span>');
       if (r.a_publier) p.push('<span class="voa-p v">' + ico('envoi') + 'Prêt à publier</span>');
       if (!p.length && l.en_ligne) p.push('<span class="voa-p v">' + ico('ligne') + 'En ligne</span>');
       return p.join('');
@@ -157,7 +194,8 @@ textarea.voa-ch2{min-height:190px;line-height:1.5;resize:vertical}
         + '<span class="voa-me voa-el" style="display:block">' + [l.millesime, l.km != null ? nb(l.km) + ' km' : '', l.immat, l.site].filter(Boolean).map(esc).join(' · ') + '<span class="voa-aj"> · ' + esc(l.age) + ' j</span></span></span>'
         + '<span class="voa-pu">' + restes(l) + '</span>'
         + '<span class="voa-ag' + (l.age >= 90 ? ' lo' : '') + '"><b>' + esc(l.age) + '</b>jours</span>'
-        + '<span class="voa-px"><b>' + eur(l.prix) + '</b>' + (l.prix_propose ? '<em>proposé ' + eur(l.prix_propose) + '</em>' : l.prix_conseille ? '<em>conseil ' + eur(l.prix_conseille) + '</em>' : '') + '</span></button>';
+        + '<span class="voa-px"><b>' + eur(l.prix) + '</b>' + (l.prix_propose ? '<em>proposé ' + eur(l.prix_propose) + '</em>' : l.prix_conseille ? '<em>conseil ' + eur(l.prix_conseille) + '</em>' : '') + '</span>'
+        + (l.annonce && l.annonce.extrait ? '<span class="voa-ex"><b>' + esc(l.annonce.titre) + '</b>' + esc(l.annonce.extrait) + (l.annonce.extrait.length > 279 ? '…' : '') + '</span>' : '') + '</button>';
     }
     function dessiner() {
       const d = S.data;
@@ -174,6 +212,7 @@ textarea.voa-ch2{min-height:190px;line-height:1.5;resize:vertical}
         + (c.hors_ligne && S.file !== 'hors_ligne' ? '<button type="button" class="voa-al" data-f="hors_ligne"><b>' + nb(c.hors_ligne) + '</b><span>VO à vendre ' + (c.hors_ligne > 1 ? 'n’ont' : 'n’a') + ' aucune annonce en ligne</span><u>Voir la liste</u></button>' : '')
         + '<nav class="voa-ch" aria-label="Étapes">' + CHAINE.map(x => '<button type="button" data-f="' + x[0] + '" class="' + (S.file === x[0] ? 'on ' : '') + (x[0] === 'en_ligne' ? 'fin' : '') + '" aria-pressed="' + (S.file === x[0]) + '"><b>' + nb(c[x[0]]) + '</b><span>' + ico(x[2]) + x[1] + '</span></button>').join('') + '</nav>'
         + '<div class="voa-su"><span>' + titre + ' : ' + nb(d.total) + (S.charge ? ' · mise à jour…' : '') + '</span>' + '<span>' + (c.demo && S.file !== 'demo' ? '<button type="button" class="voa-lk" data-f="demo">Voir les démos (' + nb(c.demo) + ')</button>' : '') + (S.file !== 'tous' ? '<button type="button" class="voa-lk" data-f="tous">Tout afficher</button>' : '') + '</span></div>'
+        + (S.file === 'annonce' ? barreLot() : '')
         + (d.lignes.length ? '<div class="voa-li">' + d.lignes.map(ligne).join('') + '</div>' : '<div class="voa-vi"><b>Rien à faire ici</b>' + (S.q ? 'Aucun véhicule ne correspond à votre recherche.' : 'Aucun véhicule à cette étape.') + '</div>')
         + (pages > 1 ? '<div class="voa-pg"><button type="button" class="voa-b" data-p="-1"' + (d.page <= 1 ? ' disabled' : '') + '>Précédent</button>' + d.page + ' / ' + pages + '<button type="button" class="voa-b" data-p="1"' + (d.page >= pages ? ' disabled' : '') + '>Suivant</button></div>' : '') + '</div>';
       if (foc != null) { const i = doc.getElementById('voa-q'); i.focus(); try { i.setSelectionRange(foc, foc); } catch (e) {} }
@@ -182,6 +221,7 @@ textarea.voa-ch2{min-height:190px;line-height:1.5;resize:vertical}
     anchor.onclick = e => {
       const b = e.target.closest('[data-f],[data-p],[data-vin],[data-a]'); if (!b || b.disabled) return;
       if (b.dataset.vin) return ouvrir(b.dataset.vin, b);
+      if (/^lot-/.test(b.dataset.a || '')) return gesteLot(b.dataset.a);
       if (b.dataset.f) { S.file = S.file === b.dataset.f ? 'tous' : b.dataset.f; S.page = 1; }
       if (b.dataset.p) { S.page += Number(b.dataset.p); try { anchor.scrollIntoView({ block: 'start' }); } catch (x) {} }
       charger();
@@ -378,5 +418,6 @@ textarea.voa-ch2{min-height:190px;line-height:1.5;resize:vertical}
     if (doc.querySelector('.voa-ov')) doc.querySelector('.voa-ov').remove();   // retour sur la page sans rechargement
     doc.documentElement.style.overflow = '';
     await charger();
+    if (ctx.props && ctx.props.vin) ouvrir(String(ctx.props.vin));   // venu d'un autre écran de One Stock
   }
 });
