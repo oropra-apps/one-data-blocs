@@ -1,5 +1,6 @@
 // ============================================================================
-//  ATELIER VO — module One Data (OD.define)  v2
+//  ATELIER VO — module One Data (OD.define)  v3
+//  v3 (23/12/2026) : dans l'éditeur WeWeb, pas de renvoi à l'accueil.
 //  v2 (23/12/2026) : aucune trace de l'écran pour un compte sans accès.
 //  v1 (22/12/2026) : préparer, photographier, chiffrer et publier un VO depuis
 //    un seul écran, au bureau comme au téléphone.
@@ -160,7 +161,7 @@ textarea.voa-ch2{min-height:190px;line-height:1.5;resize:vertical}
       const d = S.data;
       if (S.erreur) { anchor.innerHTML = '<div class="voa"><div class="voa-vi"><b>La page ne répond pas</b>' + (S.vu ? esc(S.erreur) : '') + '<div class="voa-ac" style="justify-content:center"><button type="button" class="voa-b" data-a="relire">Réessayer</button></div></div></div>'; return; }
       if (!d) { anchor.innerHTML = '<div class="voa"><div class="voa-vi">Chargement…</div></div>'; return; }
-      if (!d.droits || !d.droits.acces) { anchor.innerHTML = ''; win.location.replace('/fr/accueil'); return; }
+      if (!d.droits || !d.droits.acces) { anchor.innerHTML = ''; if (win.self === win.top) win.location.replace('/fr/accueil'); return; }
       S.vu = true;
       const c = d.compteurs, foc = doc.activeElement && doc.activeElement.id === 'voa-q' ? doc.activeElement.selectionStart : null;
       const pages = Math.max(1, Math.ceil(d.total / d.par_page));
