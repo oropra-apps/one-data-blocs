@@ -1,5 +1,6 @@
 // ============================================================================
-//  ONE STOCK — module One Data (OD.define)  v2
+//  ONE STOCK — module One Data (OD.define)  v3
+//  v3 (24/12/2026) : écran ouvert signalé en vert dans le menu.
 //  v2 (23/12/2026) : tous les écrans du cycle VO, menu rangé par moment du métier.
 //    Les écrans de one-stock-ecrans s'ouvrent selon one_stock_droits().ecrans.
 //  v1 (23/12/2026) : la page unique de One Stock (/fr/one-stock).
@@ -40,12 +41,12 @@ OD.define('one-stock', {
 .ost-m small{color:var(--c);font-size:12.5px;font-weight:700;padding:10px 10px 3px}
 .ost-m strong{color:#fff;font-size:17px;font-weight:800;line-height:1.15;padding:0 10px;margin-bottom:8px}
 .ost-m button{display:flex;align-items:center;gap:10px;min-height:40px;border:0;border-radius:10px;background:none;color:#fff;font:700 14.5px/1.2 "Nunito Sans",system-ui,sans-serif;cursor:pointer;padding:6px 10px;text-align:left}
-.ost-m button:hover{background:var(--b)}.ost-m button[aria-current]{background:#fff;color:var(--n)}
+.ost-m button:hover{background:var(--b)}.ost-m button[aria-current]{background:#53bda7;color:#fff}
 .ost-m button:focus-visible{outline:3px solid var(--c);outline-offset:2px}
 .ost-m svg{width:20px;height:20px;flex:none;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
 .ost-c{flex:1;min-width:0}
 .ost-v{padding:44px 20px;text-align:center;font-size:15px}
-.ost-v button{display:block;margin:14px auto 0;min-height:44px;padding:0 18px;border:0;border-radius:11px;background:var(--b);color:#fff;font:800 15px "Nunito Sans",system-ui,sans-serif;cursor:pointer}
+.ost-v button{display:block;margin:14px auto 0;min-height:44px;padding:0 18px;border:0;border-radius:11px;background:#53bda7;color:#fff;font:800 15px "Nunito Sans",system-ui,sans-serif;cursor:pointer}
 @media(max-width:900px){.ost{flex-direction:column;align-items:stretch;gap:12px;padding:10px}.ost-m{position:static;width:auto;flex-direction:row;align-items:center;padding:6px;border-radius:14px;overflow-x:auto;max-height:none}.ost-m small{display:none}.ost-m strong{margin:0 8px;padding:0;white-space:nowrap}.ost-m button{flex:none;gap:7px;min-height:44px;padding:0 13px}.ost-m svg{width:20px;height:20px}}`;
       doc.head.appendChild(st);
     }
