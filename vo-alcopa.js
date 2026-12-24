@@ -1,5 +1,6 @@
 // ============================================================================
-//  SUIVI ALCOPA — module One Data (OD.define)  v5
+//  SUIVI ALCOPA — module One Data (OD.define)  v6
+//  v6 (24/12/2026) : votre part du surplus en vert.
 //  v5 (24/12/2026) : plus aucun aplat jaune sous un texte bleu.
 //  v4 (23/12/2026) : couleurs de la charte seulement ; message clair tant que rien n'est lu.
 //  v3 (23/12/2026) : dans l'éditeur WeWeb, pas de renvoi à l'accueil.
@@ -43,7 +44,7 @@ OD.define('vo-alcopa', {
 .val-h{display:flex;flex-wrap:wrap;gap:10px 12px;align-items:center;margin-bottom:14px}.val-h div:first-child{margin-right:auto}.val-h h1{font-size:25px;font-weight:800;margin:0;line-height:1.2}.val-h small{color:var(--t);font-size:13px}
 .val-in{display:flex;align-items:center;gap:8px;border:1.5px solid var(--l);border-radius:11px;background:#fff;padding:0 12px;height:44px;color:var(--t)}.val-in input,.val-in select{border:0;outline:0;background:none;color:var(--n);font-weight:700;height:100%;min-width:0;width:100%}.val-in input::placeholder{color:var(--t);opacity:1}.val-in:focus-within{border-color:var(--b)}
 .val-t{display:grid;grid-template-columns:1fr 1.7fr;gap:12px;margin-bottom:14px}.val-t>*{border-radius:16px;padding:18px 20px;text-align:left;border:0}.val-t b{display:block;font-size:34px;line-height:1.15;font-weight:800}
-.val-a{background:var(--n);color:#fff!important;cursor:pointer}.val-a:hover{box-shadow:inset 0 0 0 2px var(--n)}.val-a.ok{background:var(--p);color:var(--n)!important}.val-g{background:var(--n);color:#fff}
+.val-a{background:var(--n);color:#fff!important;cursor:pointer}.val-a:hover{box-shadow:inset 0 0 0 2px var(--n)}.val-a.ok{background:var(--p);color:var(--n)!important}.val-g{background:var(--v);color:#fff}
 .val-br{display:flex;height:34px;border-radius:9px;overflow:hidden;margin:12px 0 9px;font-weight:800;font-size:13px}.val-br span{display:flex;align-items:center;padding:0 10px;min-width:3px;overflow:hidden;white-space:nowrap}
 .val-lg{display:flex;flex-wrap:wrap;gap:4px 18px;font-size:13px}.val-lg i{display:inline-block;width:11px;height:11px;border-radius:3px;margin-right:6px}
 .val-o{display:flex;gap:8px;overflow-x:auto;padding:3px;margin:0 -3px 12px}.val-o button{flex:1 0 auto;display:flex;align-items:center;gap:9px;min-height:52px;border:1.5px solid var(--l);background:#fff;border-radius:13px;padding:8px 14px;cursor:pointer;font-weight:700;font-size:14px;color:var(--t)}.val-o b{font-size:20px;font-weight:800;color:var(--n)}.val-o button:hover{border-color:var(--c)}.val-o .on{background:var(--n);border-color:var(--n);color:#fff}.val-o .on b{color:#fff}
@@ -54,7 +55,7 @@ OD.define('vo-alcopa', {
 .val-e li+li::before{content:"";position:absolute;top:12px;right:50%;width:100%;height:4px;background:var(--p)}.val-e .f::before{background:var(--v)!important}.val-e .f i{background:var(--v)}.val-e .f{color:var(--n)}.val-e .m i{background:var(--n)}.val-e .m{color:var(--n)}
 .val-c{display:grid;gap:5px;font-size:12.5px;font-weight:700}.val-c div{display:grid;grid-template-columns:82px 1fr 74px;gap:8px;align-items:center;color:var(--t)}.val-c s{display:block;height:13px;border-radius:7px;background:var(--p);overflow:hidden}.val-c s u{display:block;height:100%;border-radius:7px}.val-c em{font-style:normal;text-align:right;color:var(--n);font-weight:800;white-space:nowrap}
 .val-x{border-top:1px solid var(--l);background:#fafcff;padding:12px 18px;display:grid;gap:6px;font-size:14px}.val-x div{display:grid;grid-template-columns:90px 110px 1fr auto;gap:12px}.val-x span{color:var(--t)}
-.val-p{display:inline-block;border-radius:8px;padding:3px 10px;font-size:12.5px;font-weight:800;background:var(--p)}.val-p.j{background:var(--n);color:#fff}.val-p.v{background:#fff;box-shadow:inset 0 0 0 1.5px var(--v)}
+.val-p{display:inline-block;border-radius:8px;padding:3px 10px;font-size:12.5px;font-weight:800;background:var(--p)}.val-p.j{background:var(--n);color:#fff}.val-p.v{background:#eaf7f4;color:#0f6e56;box-shadow:inset 0 0 0 1px #9ad9c5}
 .val-vi{padding:44px 20px;text-align:center;color:var(--t);background:#fff;border:1px solid var(--l);border-radius:14px}.val-pg{display:flex;justify-content:center;align-items:center;gap:12px;margin-top:16px;font-weight:700;color:var(--t)}.val-pg button{min-height:44px;padding:0 16px;border:1.5px solid var(--l);background:#fff;border-radius:11px;font-weight:800;color:var(--b);cursor:pointer}.val-pg button:disabled{opacity:.45;cursor:default}
 @media(max-width:900px){.val-t{grid-template-columns:1fr}.val-r>button{grid-template-columns:1fr auto;gap:12px 14px}.val-r .val-mi{grid-column:1/-1;grid-row:2}.val-in{flex:1 1 44%}}
 @media(max-width:560px){.val-h div:first-child{flex:1 0 100%}.val-t b{font-size:28px}.val-r>button{padding:13px 14px}.val-e li{font-size:11px}.val-x div{grid-template-columns:70px 1fr auto}.val-x div span:nth-child(3){display:none}}`;
@@ -111,8 +112,8 @@ OD.define('vo-alcopa', {
         const n = d.avance.n, tot = Number(b.vente) || 1, sur = Number(b.surplus), part = Number(b.part);
         h += '<div class="val-t"><button class="val-a' + (n ? '' : ' ok') + '" data-v="avance"><b>' + (n ? eur(d.avance.montant) : 'À jour') + '</b>' + (n ? 'd’engagements sans avance versée, sur ' + pl(n, 'voiture déjà reçue avec sa carte grise', 'voitures déjà reçues avec leur carte grise') : 'Aucune avance en attente') + '</button>'
           + '<div class="val-g"><b>' + eur(part) + '</b>Votre part estimée du surplus en ' + new Date().getFullYear() + ', sur ' + pl(b.n, 'vente', 'ventes')
-          + (!b.n ? '' : '<div class="val-br"><span style="flex:' + b.garanti + ';background:var(--c);color:var(--n)">' + eur(b.garanti) + '</span><span style="flex:' + (sur - part) + ';background:#fff"></span><span style="flex:' + part + ';background:var(--v)"></span></div>'
-          + '<div class="val-lg"><span><i style="background:var(--c)"></i>garanti</span><span><i style="background:#fff"></i>surplus gardé par Alcopa</span><span><i style="background:var(--v)"></i>votre part</span></div>') + '</div></div>';
+          + (!b.n ? '' : '<div class="val-br"><span style="flex:' + b.garanti + ';background:var(--c);color:var(--n)">' + eur(b.garanti) + '</span><span style="flex:' + (sur - part) + ';background:#fff"></span><span style="flex:' + part + ';background:var(--n)"></span></div>'
+          + '<div class="val-lg"><span><i style="background:var(--c)"></i>garanti</span><span><i style="background:#fff"></i>surplus gardé par Alcopa</span><span><i style="background:var(--n)"></i>votre part</span></div>') + '</div></div>';
       }
       h += '<div class="val-o" role="group" aria-label="Voitures à afficher">' + VUES.filter(v => chef || v[0] === 'corriger' || v[0] === 'cotees').map(v => '<button data-v="' + v[0] + '" class="' + (S.vue === v[0] ? 'on' : '') + '" aria-pressed="' + (S.vue === v[0]) + '">' + ico(v[0]) + '<b>' + nb(c[v[0]]) + '</b>' + v[1] + '</button>').join('') + '</div>';
       if (S.erreur) h += '<div class="val-vi">La liste n’a pas pu se charger. ' + esc(S.erreur) + '</div>';
