@@ -1,4 +1,12 @@
 // ============================================================================
+//  v63 (24/12/2026) : UNE LIVRAISON A UN CLIENT ET UNE COMMANDE. En créant ou en
+//    modifiant une livraison ou une préparation, on choisit le client (même
+//    recherche que pour un RDV client) puis sa commande : véhicule, VIN et n° de
+//    commande s'ajoutent au commentaire, donc à l'événement BACS. La fiche donne
+//    alors le téléphone et la commande, et les confirmations SMS / e-mail.
+//    Aucun rapport vendeur n'est créé. RPC agenda_commandes_client,
+//    create_creneau_client, rdv_client_commande_poser ; là où elles n'existent
+//    pas, les champs restent masqués et rien ne change.
 //  v62 (16/12/2026) : retours sur la v61.
 //    · Site à palette : les filtres par type reprennent une couleur chacun, et
 //      chaque rendez-vous porte une pastille de cette couleur devant son titre
@@ -4120,6 +4128,91 @@ OD.define('agenda', {
     }
   }
 
+  // ===== v63 : client et commande d'une livraison ou d'une préparation =====
+  let cdeDispo = null;               // null : pas encore su ; false : base sans les fonctions v63
+  const LIGNE_CDE = /^Commande : .*$/m;
+  function typeSaisi(c) { return Number(c.mode === 'rdv' ? c.rdvType : c.creneauType); }
+  function porteClient(c) {
+    return !!c && cdeDispo === true && !(c.mode === 'rdv' && !c.editing) && c.mode !== 'bilat' && [4, 9, 12].indexOf(typeSaisi(c)) >= 0;
+  }
+  async function sonderCommandes() {
+    if (cdeDispo === null) {
+      try {
+        const r = await sb().rpc('agenda_commandes_client', { p_id_client: null, p_id_site: null });
+        if (!r.error) cdeDispo = true;
+        else if (r.error.code === 'PGRST202' || r.error.code === '42883') cdeDispo = false;
+      } catch (e) {}
+    }
+    if (cs && cdeDispo) { syncInputs(); renderCreate(); chargerCommandes(); }
+  }
+  function siteSaisi() { const v = cs && cs.idSite != null ? cs.idSite : (vueSite() ? siteAg.id : siteCourant()); return v != null ? Number(v) : null; }
+  // auto : présélectionne la commande s'il n'y en a qu'une sans livraison prévue.
+  async function chargerCommandes(auto) {
+    const s = cs; if (!porteClient(s) || !(Number(s.idClient) > 0)) return;
+    const cli = Number(s.idClient);
+    if (s.cdesDe === cli) return;
+    s.cdesDe = cli; s.cdes = null;
+    let liste = [], ko = false;
+    try { const r = await sb().rpc('agenda_commandes_client', { p_id_client: cli, p_id_site: siteSaisi() }); if (r.error) throw r.error; liste = Array.isArray(r.data) ? r.data : []; }
+    catch (e) { console.error('[agenda] commandes du client', e); ko = true; }
+    if (cs !== s || Number(s.idClient) !== cli) return;
+    syncInputs();
+    s.cdes = liste; s.cdesKo = ko;
+    if ((auto || !s.editing) && s.idPropale == null) {
+      const libres = liste.filter(c => !c.livraison_le);
+      if (libres.length === 1) choisirCommande(libres[0].id);
+    }
+    renderCreate();
+  }
+  function ligneCommande(c) {
+    return 'Commande : ' + [c.vehicule, c.vn_vo, c.vin ? 'VIN ' + c.vin : '', c.commande ? 'n° ' + c.commande : c.bon].filter(Boolean).join(' · ');
+  }
+  function choisirCommande(id) {
+    const c = id == null || id === '' ? null : (cs.cdes || []).find(x => Number(x.id) === Number(id));
+    cs.idPropale = c ? Number(c.id) : null;
+    // La ligne « Commande : … » du commentaire suit le choix ; le reste du texte ne bouge pas.
+    const reste = String(cs.comment || '').replace(LIGNE_CDE, '').replace(/\n{2,}/g, '\n').trim();
+    const deja = c && c.vin && reste.toUpperCase().indexOf(String(c.vin).toUpperCase()) >= 0;
+    cs.comment = c && !deja ? (reste ? reste + '\n' : '') + ligneCommande(c) : reste;
+  }
+  function libCommande(c) {
+    const d = (x) => { const a = String(x || '').slice(0, 10).split('-'); return a.length === 3 ? a[2] + '/' + a[1] + '/' + a[0].slice(2) : ''; };
+    return [c.vehicule || c.bon || 'Commande', c.vn_vo, c.commande ? 'n° ' + c.commande : '', c.vin ? 'VIN …' + String(c.vin).slice(-6) : 'sans VIN',
+      'du ' + d(c.date), (Number(c.id_site) !== siteSaisi() && c.site) ? c.site : ''].filter(Boolean).join(' · ')
+      + (c.livraison_le ? ' (livraison ' + d(c.livraison_le) + ')' : '');
+  }
+  function changerClientSaisi(client) {
+    choisirCommande(null);
+    cs.idClient = client ? Number(client.IDVu) : null; cs.clientLabel = client ? clientLabel(client) : ''; cs.client = client || null;
+    cs.cdes = null; cs.cdesDe = null; cs.err = '';
+  }
+  function clientCommandeHtml() {
+    const a = Number(cs.idClient) > 0;
+    const fige = cs.editing && cs.idRpv != null && a;     // lié au suivi commercial : client non modifiable
+    let h = '<div class="agm-cell"><div class="agm-lbl">Client</div>';
+    if (a) h += '<div class="agm-cli-sel"><span class="agm-cli-name">' + esc(cs.clientLabel || ('Client ' + cs.idClient)) + '</span>'
+        + (cs.editing && Number(cs.idClient) === Number(cs.idClientInit) ? '<button type="button" class="agm-cli-change" id="agm-cli-fiche">Fiche</button>' : '')
+        + (fige ? '' : '<button type="button" class="agm-cli-change" id="agm-cli-change">Changer</button>')
+        + (cs.editing ? '' : '<button type="button" class="agm-cli-change" id="agm-cli-retirer">Retirer</button>') + '</div>';
+    else h += '<button type="button" class="agm-cli-pick" id="agm-cli-pick"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg><span>Choisir un client</span></button>'
+        + '<div class="agm-hint">Sans client : ni téléphone, ni commande, ni message de confirmation.</div>';
+    h += '</div>';
+    if (a) {
+      h += '<div class="agm-cell"><div class="agm-lbl">Commande</div>';
+      if (cs.cdes == null) h += '<div class="agm-hint">Recherche des commandes…</div>';
+      else if (cs.cdesKo) h += '<div class="agm-hint">Les commandes n’ont pas pu être lues. L’événement peut être enregistré sans commande.</div>';
+      else if (!cs.cdes.length && cs.idPropale == null) h += '<div class="agm-hint">Aucune commande de ce client sur vos sites depuis 18 mois.</div>';
+      else {
+        const connue = cs.idPropale == null || cs.cdes.some(c => Number(c.id) === Number(cs.idPropale));
+        h += '<select class="agm-sel agm-w" id="agm-cde"><option value="">— non précisée —</option>'
+          + (connue ? '' : '<option value="' + esc(cs.idPropale) + '" selected>Commande déjà rattachée</option>')
+          + cs.cdes.map(c => '<option value="' + esc(c.id) + '"' + (Number(c.id) === Number(cs.idPropale) ? ' selected' : '') + '>' + esc(libCommande(c)) + '</option>').join('') + '</select>';
+      }
+      h += '</div>';
+    }
+    return h;
+  }
+
   function closeCreate() { clearTimeout(bacsSuiviT); const o = frontDoc().getElementById('agenda-ov'); if (o) o.remove(); cs = null; try { calendar && calendar.unselect(); } catch (e) {} }
   // v39 : règle de répétition par défaut — le jour de la date, chaque semaine, 4 semaines.
   function isoJour(dstr) { const a = String(dstr || '').split('-').map(Number); const d = new Date(a[0], (a[1] || 1) - 1, a[2] || 1); return ((d.getDay() + 6) % 7) + 1; }
@@ -4173,6 +4266,7 @@ OD.define('agenda', {
     chargerResumeBilat();
     loadRdvTypes().then(renderCreate);
     renderCreate();
+    sonderCommandes();
   }
   // Ouverture en \u00c9DITION depuis un clic sur un event existant.
   function openEdit(ev, forcer) {
@@ -4224,7 +4318,10 @@ OD.define('agenda', {
       owner: (st === 'rdv' && p.id_user != null) ? Number(p.id_user) : null,
       ownerInit: (st === 'rdv' && p.id_user != null) ? Number(p.id_user) : null,
       ownerNom: (p.extra && p.extra.proprietaire) || '',
-      idSite: (p.id_site != null ? Number(p.id_site) : null)
+      idSite: (p.id_site != null ? Number(p.id_site) : null),
+      idClientInit: (Number(p.id_client) > 0 ? Number(p.id_client) : null),
+      idPropale: (p.extra && p.extra.id_propale_bdc != null) ? Number(p.extra.id_propale_bdc) : null,
+      idPropaleInit: (p.extra && p.extra.id_propale_bdc != null) ? Number(p.extra.id_propale_bdc) : null
     };
     chargerInvitables().then(() => { if (cs) renderCreate(); });
     if (st === 'rdv') chargerMembresPour(p.id_site != null ? Number(p.id_site) : siteCourant()).then(() => { if (cs) renderCreate(); });
@@ -4232,6 +4329,7 @@ OD.define('agenda', {
     if (st === 'bilat') { chargerResumeBilat(); chargerOdj(p.origin_id); }
     loadRdvTypes().then(renderCreate);
     renderCreate();
+    if (st === 'rdv') sonderCommandes();
   }
   // Bilatérale dont l'heure est passée : on ne la déplace plus, on la mène.
   function openBilatPassee(ev) {
@@ -4326,7 +4424,7 @@ OD.define('agenda', {
         : '<div class="agm-cli-ro">' + esc(cs.clientLabel || ('Client ' + (cs.idClient != null ? cs.idClient : ''))) + '</div>';
       else if (cs.idClient != null) cli = '<div class="agm-cli-sel" id="agm-cli-box"><span class="agm-cli-name">' + esc(cs.clientLabel || ('Client ' + cs.idClient)) + '</span><button type="button" class="agm-cli-change" id="agm-cli-change">Changer</button></div>';
       else cli = '<button type="button" class="agm-cli-pick" id="agm-cli-pick"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg><span>Choisir un client</span></button>';
-      quoi += '<div class="agm-cell"><div class="agm-lbl">Client</div>' + cli + '</div>';
+      quoi += porteClient(cs) ? clientCommandeHtml() : '<div class="agm-cell"><div class="agm-lbl">Client</div>' + cli + '</div>';
       // v46 : confirmer le rendez-vous au client, par SMS ou par e-mail.
       if (ed && cs.idClient != null && Number(cs.idClient) > 0 && !isPastSlot((cs.date || '') + ' ' + (cs.time || ''))) {
         quoi += '<div class="agm-cell"><div class="agm-lbl">Confirmer au client</div><div class="agm-row agm-conf">'
@@ -4352,9 +4450,12 @@ OD.define('agenda', {
       quoi += '<div class="agm-cell"><div class="agm-lbl">Type de créneau</div><select class="agm-sel agm-w" id="agm-ctype"><option value="">— choisir —</option>' + types.map(t => '<option value="' + t.id + '"' + (String(t.id) === String(cs.creneauType) ? ' selected' : '') + '>' + esc(t.label) + '</option>').join('') + '</select></div>';
     }
 
+    // v63 : une série n'a pas de client ; une livraison avec client ne se répète pas.
+    const enSerie = !ed && !!(cs.rep && cs.rep.on);
+    if (cs.mode === 'creneau' && porteClient(cs) && !enSerie) quoi += clientCommandeHtml();
     // v39 : répétition (création de créneau seulement).
     let repet = '';
-    if (!ed && cs.mode === 'creneau') {
+    if (!ed && cs.mode === 'creneau' && (enSerie || !(porteClient(cs) && Number(cs.idClient) > 0))) {
       const r = cs.rep || (cs.rep = repDefaut(cs.date));
       repet = '<div class="agm-cell agm-rep"><div class="agm-lbl">Répétition</div><div class="agm-row">'
         + '<div class="agm-pf"><button type="button" data-rep="0" class="' + (r.on ? '' : 'on') + '">Une seule fois</button><button type="button" data-rep="1" class="' + (r.on ? 'on' : '') + '">Se répète</button></div></div>';
@@ -4498,8 +4599,9 @@ OD.define('agenda', {
     if (g('agm-dur')) cs.dur = Number(g('agm-dur').value);
     if (g('agm-comment')) cs.comment = g('agm-comment').value;
     if (g('agm-odj-txt')) { cs.odj = cs.odj || { points: [], texte: '' }; cs.odj.texte = g('agm-odj-txt').value; }
-    if (g('agm-ctype')) cs.creneauType = g('agm-ctype').value || null;
-    if (g('agm-rtype')) cs.rdvType = g('agm-rtype').value || null;
+    // v63 : tant que la liste des types n'est pas chargée, le menu vide n'efface pas le type.
+    if (g('agm-ctype') && g('agm-ctype').options.length > 1) cs.creneauType = g('agm-ctype').value || null;
+    if (g('agm-rtype') && g('agm-rtype').options.length > 1) cs.rdvType = g('agm-rtype').value || null;
     if (g('agm-bvend')) cs.bilatUser = g('agm-bvend').value || null;
     if (g('agm-ori')) cs.origine = ORIGINES[Number(g('agm-ori').value)] || cs.origine;
     if (g('agm-owner') && g('agm-owner').value) cs.owner = Number(g('agm-owner').value);
@@ -4511,11 +4613,12 @@ OD.define('agenda', {
     g('agm-x').addEventListener('click', closeCreate);
     d.querySelectorAll('#agenda-ov .agm-seg button').forEach(b => b.addEventListener('click', () => { syncInputs(); cs.mode = b.getAttribute('data-mode'); cs.err = ''; renderCreate(); }));
     d.querySelectorAll('#agenda-ov [data-phys]').forEach(b => b.addEventListener('click', () => { syncInputs(); cs.physique = b.getAttribute('data-phys') === '1'; renderCreate(); }));
-    d.querySelectorAll('#agenda-ov [data-nat]').forEach(b => b.addEventListener('click', () => { syncInputs(); choisirNature(b.getAttribute('data-nat')); renderCreate(); }));
+    d.querySelectorAll('#agenda-ov [data-nat]').forEach(b => b.addEventListener('click', () => { syncInputs(); choisirNature(b.getAttribute('data-nat')); if (!porteClient(cs) && cs.idPropale != null) choisirCommande(null); renderCreate(); chargerCommandes(); }));
     const openPicker = (e) => {
       if (e) e.stopPropagation();
       syncInputs();
       openClientPicker((client) => {
+        if (porteClient(cs)) { if (Number(client.IDVu) !== Number(cs.idClient)) changerClientSaisi(client); renderCreate(); chargerCommandes(true); return; }
         cs.idClient = Number(client.IDVu); cs.clientLabel = clientLabel(client); cs.client = client; cs.err = '';
         renderCreate();
       }, cs.client || (cs.idClient != null ? { IDVu: cs.idClient, NOM: cs.clientLabel } : null));
@@ -4523,6 +4626,9 @@ OD.define('agenda', {
     if (g('agm-cli-change')) g('agm-cli-change').addEventListener('click', openPicker);
     if (g('agm-cli-box')) g('agm-cli-box').addEventListener('click', openPicker);
     if (g('agm-cli-pick')) g('agm-cli-pick').addEventListener('click', openPicker);
+    if (g('agm-cli-retirer')) g('agm-cli-retirer').addEventListener('click', () => { syncInputs(); changerClientSaisi(null); renderCreate(); });
+    if (g('agm-cde')) g('agm-cde').addEventListener('change', (e) => { syncInputs(); choisirCommande(e.target.value); renderCreate(); });
+    if (g('agm-rtype')) g('agm-rtype').addEventListener('change', () => { syncInputs(); renderCreate(); chargerCommandes(); });
     if (g('agm-del')) g('agm-del').addEventListener('click', () => { cs.confirmDel = true; cs.err = ''; renderCreate(); });
     if (g('agm-del-cancel')) g('agm-del-cancel').addEventListener('click', () => { cs.confirmDel = false; renderCreate(); });
     if (g('agm-del-yes')) g('agm-del-yes').addEventListener('click', () => performDelete(false));
@@ -4675,6 +4781,12 @@ OD.define('agenda', {
             if (rc && rc.error) throw rc.error;
           }
           res = await c.rpc('update_rdv_client', { p_id_rdv: s.editId, p_start: startStr, p_end: endStr, p_duree: dur, p_id_rdv_type: Number(type), p_commentaire: s.comment || null });
+          // v63 : client et commande, après le type (la base vérifie que c'est bien une livraison).
+          if (res && !res.error && porteClient(s) && Number(s.idClient) > 0
+              && (Number(s.idClient) !== Number(s.idClientInit) || (s.idPropale != null ? Number(s.idPropale) : null) !== s.idPropaleInit)) {
+            const rk = await c.rpc('rdv_client_commande_poser', { p_id_rdv: Number(s.editId), p_id_client: Number(s.idClient), p_id_propale: s.idPropale != null ? Number(s.idPropale) : null });
+            if (rk && rk.error) throw rk.error;
+          }
         }
       } else if (s.mode === 'rdv') {
         if (!s.idClient) { s.err = 'S\u00e9lectionne un client.'; return renderCreate(); }
@@ -4702,7 +4814,8 @@ OD.define('agenda', {
       } else if (s.mode === 'creneau') {
         if (!s.creneauType) { s.err = 'Choisis la nature de l\u2019événement (ou le type de créneau).'; return renderCreate(); }
         s.saving = true; renderCreate();
-        res = await c.rpc('create_creneau', { p_id_user: Number(uid), p_id_site: site != null ? Number(site) : null, p_start: startStr, p_end: endStr, p_duree: dur, p_id_rdv_type: Number(s.creneauType), p_commentaire: s.comment || null });
+        if (porteClient(s) && Number(s.idClient) > 0) res = await c.rpc('create_creneau_client', { p_id_user: Number(uid), p_id_site: site != null ? Number(site) : null, p_start: startStr, p_end: endStr, p_duree: dur, p_id_rdv_type: Number(s.creneauType), p_id_client: Number(s.idClient), p_id_propale: s.idPropale != null ? Number(s.idPropale) : null, p_commentaire: s.comment || null });
+        else res = await c.rpc('create_creneau', { p_id_user: Number(uid), p_id_site: site != null ? Number(site) : null, p_start: startStr, p_end: endStr, p_duree: dur, p_id_rdv_type: Number(s.creneauType), p_commentaire: s.comment || null });
       } else {
         if (!s.bilatUser) { s.err = 'S\u00e9lectionne le vendeur \u00e9valu\u00e9.'; return renderCreate(); }
         s.saving = true; renderCreate();
