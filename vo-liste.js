@@ -1,4 +1,9 @@
 // ============================================================================
+//  v52 (30/12/2026) : CONCESSION EN ACCÈS DIRECT (ticket #94) — liste
+//    « Toutes les concessions » dans la barre de recherche, sans ouvrir
+//    « Tous les filtres ». Choisir un site renseigne aussi son réseau et son
+//    affaire (filtres cohérents) ; synchronisée avec la fenêtre et les
+//    étiquettes de filtres actifs. Le sélecteur global n'est pas modifié.
 //  v51 (30/12/2026) : MARQUE / MODÈLE EN ACCÈS DIRECT (ticket #93) — deux listes
 //    « Toutes les marques » / « Tous les modèles » dans la barre de recherche,
 //    sans ouvrir « Tous les filtres ». Mêmes filtres que la fenêtre (changer de
@@ -4540,6 +4545,8 @@ OD.define('vo-liste', {
     var base = S.f.marque ? raw.filter(function (x) { return x.MARQUE_DMS === S.f.marque; }) : raw;
     sm.innerHTML = selHtml('MARQUE_DMS', S.f.marque, raw, 'Toutes les marques');
     so.innerHTML = selHtml('MODELE_FAMILLE', S.f.modele, base, 'Tous les modèles');
+    var ss = r.querySelector('#vo-qsite');   // v52 : concession
+    if (ss) ss.innerHTML = selHtml('SITE', S.f.site, raw, 'Toutes les concessions');
   }
 
   // ─────────────────────────────────────────────────────────── popup filtre
@@ -4874,6 +4881,7 @@ OD.define('vo-liste', {
       + '<div class="vo-bar">'
       + '<div class="vo-field">' + IC.search + '<input id="vo-search" type="text" placeholder="Désignation / VIN / N° ordre"></div>'
       + '<div class="vo-field vo-immat">' + IC.search + '<input id="vo-immat" type="text" placeholder="Immatriculation"></div>'
+      + '<select class="vo-sel vo-qsel" id="vo-qsite" title="Concession"></select>'
       + '<select class="vo-sel vo-qsel" id="vo-qmarque" title="Marque"></select>'
       + '<select class="vo-sel vo-qsel" id="vo-qmodele" title="Modèle"></select>'
       + '<button class="vo-btn" id="vo-filter">' + IC.filter + 'Tous les filtres<span class="vo-fbadge" id="vo-fbadge" style="display:none"></span></button>'
@@ -4885,6 +4893,13 @@ OD.define('vo-liste', {
     var sIn = r.querySelector('#vo-search'), iIn = r.querySelector('#vo-immat'), deb;
     function onType() { clearTimeout(deb); deb = setTimeout(function () { S.search = sIn.value; S.immat = iIn.value; S.page = 1; renderContent(); }, 220); }
     sIn.addEventListener('input', onType); iIn.addEventListener('input', onType);
+    // v52 : concession en accès direct — renseigne Site, et Réseau / Affaire du site pour garder des filtres cohérents
+    r.querySelector('#vo-qsite').addEventListener('change', function () {
+      var v = this.value || null, ref = null;
+      if (v) (S.raw || []).some(function (x) { if (x.SITE === v) { ref = x; return true; } return false; });
+      S.f.site = v; S.f.reseau = ref ? (ref.RESEAU || null) : null; S.f.affaire = ref ? (ref.AFFAIRE || null) : null;
+      S.page = 1; renderChips(); renderContent();
+    });
     // v51 : marque / modèle en accès direct (mêmes filtres que la fenêtre « Tous les filtres »)
     r.querySelector('#vo-qmarque').addEventListener('change', function () { S.f.marque = this.value || null; S.f.modele = null; S.f.version = null; S.page = 1; renderChips(); renderContent(); });
     r.querySelector('#vo-qmodele').addEventListener('change', function () { S.f.modele = this.value || null; S.f.version = null; S.page = 1; renderChips(); renderContent(); });
