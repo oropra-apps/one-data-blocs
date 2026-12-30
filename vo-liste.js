@@ -1,4 +1,19 @@
 // ============================================================================
+//  v51 (30/12/2026) : MARQUE / MODÈLE EN ACCÈS DIRECT (ticket #93) — deux listes
+//    « Toutes les marques » / « Tous les modèles » dans la barre de recherche,
+//    sans ouvrir « Tous les filtres ». Mêmes filtres que la fenêtre (changer de
+//    marque vide le modèle et la version) ; les deux restent synchronisés avec
+//    la fenêtre et les étiquettes de filtres actifs.
+//  v50 (30/12/2026) : CANAL PVO² (ticket #92) — les vendeurs ne voient plus que
+//    les boutons Particuliers et Marchands ; Enchères, Destructions, Sans canal
+//    et Hors PVO² sont réservés aux rôles qui voient le prix d'achat. Un filtre
+//    sur un canal masqué est ignoré.
+//  v49 (30/12/2026) : RECHERCHE « Désignation / VIN / N° ordre » (ticket #95) —
+//    chaque mot tapé doit correspondre au DÉBUT d'un mot de la désignation, de
+//    la marque ou du modèle : « UX » ne ramène plus les finitions « Luxe » (NX,
+//    RX…) ni les Hilux. Plusieurs mots : tous doivent être trouvés, dans
+//    n'importe quel ordre. N° VO, police et VIN restent cherchables en partiel
+//    dès 3 caractères.
 //  v48 (16/12/2026) : FICHE VO — le prix d'achat (chefs des ventes et hiérarchie)
 //    est affiché en TTC, onglets « Fiche VO » et « Historique véhicule » : HT + 20 %
 //    quand la TVA est récupérable, montant inchangé pour un VO sur marge.
@@ -2542,7 +2557,17 @@ OD.define('vo-liste', {
     var co2 = num(r.TAUX_CO2); if (f.co2Min != null && (co2 == null || co2 < f.co2Min)) return false; if (f.co2Max != null && (co2 == null || co2 > f.co2Max)) return false;
     if (f.nbjMin != null || f.nbjMax != null) { var nb = nbjDays(r); if (f.nbjMin != null && (nb == null || nb < f.nbjMin)) return false; if (f.nbjMax != null && (nb == null || nb > f.nbjMax)) return false; }
 
-    if (notEmpty(S.search)) { var q = S.search.toLowerCase(); var hay = [r.NO_VO, r.NUMERO_POLICE, r.VIN, designation(r), r.MARQUE_DMS, r.MODELE_DMS, r.DESIGNATION_DMS].join(' ').toLowerCase(); if (hay.indexOf(q) === -1) return false; }
+    // v49 : chaque mot cherché doit commencer un mot de la désignation / marque / modèle
+    //   (« UX » ne ramène plus les finitions « Luxe » ni les Hilux) ; dans les
+    //   identifiants (n° VO, police, VIN), recherche partielle dès 3 caractères.
+    if (notEmpty(S.search)) {
+      var qs = S.search.toLowerCase().trim(); var ids = [r.NO_VO, r.NUMERO_POLICE, r.VIN].join(' ').toLowerCase();
+      if (!(qs.length >= 3 && ids.indexOf(qs) !== -1)) {
+        var sep = /[\s\/(),\-]+/g; var mots = ' ' + [designation(r), r.MARQUE_DMS, r.MODELE_DMS, r.DESIGNATION_DMS, ids].join(' ').toLowerCase().replace(sep, ' ');
+        var tq = qs.replace(sep, ' ').trim().split(' ');
+        for (var ti = 0; ti < tq.length; ti++) { if (mots.indexOf(' ' + tq[ti]) === -1 && !(tq[ti].length >= 3 && ids.indexOf(tq[ti]) !== -1)) return false; }
+      }
+    }
     if (notEmpty(S.immat)) { var qi = S.immat.toLowerCase().replace(/[\s-]/g, ''); var im = String(r.NO_IMMAT || '').toLowerCase().replace(/[\s-]/g, ''); if (im.indexOf(qi) === -1) return false; }
     return true;
   }
@@ -2620,6 +2645,8 @@ OD.define('vo-liste', {
     + '.vo-field input{width:100%;border:1.5px solid #e2eaf5;border-radius:11px;padding:11px 12px 11px 38px;font:inherit;font-size:14px;color:#1F4A85;outline:none;transition:border .15s}'
     + '.vo-field input:focus{border-color:#53bda7}.vo-field input::placeholder{color:#9bb3d1}'
     + '.vo-immat{flex:0 1 170px}'
+    + '.vo-bar .vo-qsel{flex:0 1 180px;width:auto;min-width:140px;padding:10px 11px;border-radius:11px;font-size:14px}'
+    + '@media(max-width:520px){.vo-bar .vo-qsel{flex:1 1 40%}}'
     + '.vo-btn{display:inline-flex;align-items:center;gap:7px;border:1.5px solid #d6e2f2;background:#fff;color:#2a5ea9;font:inherit;font-size:14px;font-weight:700;padding:10px 16px;border-radius:11px;cursor:pointer;transition:all .15s;white-space:nowrap}'
     + '.vo-btn:hover{border-color:#53bda7;color:#1F4A85}.vo-btn svg{width:16px;height:16px}'
     + '.vo-btn.primary{border:none;background:#2a5ea9;color:#fff}.vo-btn.primary:hover{background:#1F4A85;color:#fff}'
@@ -3787,7 +3814,17 @@ OD.define('vo-liste', {
     var co2 = num(r.TAUX_CO2); if (f.co2Min != null && (co2 == null || co2 < f.co2Min)) return false; if (f.co2Max != null && (co2 == null || co2 > f.co2Max)) return false;
     if (f.nbjMin != null || f.nbjMax != null) { var nb = nbjDays(r); if (f.nbjMin != null && (nb == null || nb < f.nbjMin)) return false; if (f.nbjMax != null && (nb == null || nb > f.nbjMax)) return false; }
 
-    if (notEmpty(S.search)) { var q = S.search.toLowerCase(); var hay = [r.NO_VO, r.NUMERO_POLICE, r.VIN, designation(r), r.MARQUE_DMS, r.MODELE_DMS, r.DESIGNATION_DMS].join(' ').toLowerCase(); if (hay.indexOf(q) === -1) return false; }
+    // v49 : chaque mot cherché doit commencer un mot de la désignation / marque / modèle
+    //   (« UX » ne ramène plus les finitions « Luxe » ni les Hilux) ; dans les
+    //   identifiants (n° VO, police, VIN), recherche partielle dès 3 caractères.
+    if (notEmpty(S.search)) {
+      var qs = S.search.toLowerCase().trim(); var ids = [r.NO_VO, r.NUMERO_POLICE, r.VIN].join(' ').toLowerCase();
+      if (!(qs.length >= 3 && ids.indexOf(qs) !== -1)) {
+        var sep = /[\s\/(),\-]+/g; var mots = ' ' + [designation(r), r.MARQUE_DMS, r.MODELE_DMS, r.DESIGNATION_DMS, ids].join(' ').toLowerCase().replace(sep, ' ');
+        var tq = qs.replace(sep, ' ').trim().split(' ');
+        for (var ti = 0; ti < tq.length; ti++) { if (mots.indexOf(' ' + tq[ti]) === -1 && !(tq[ti].length >= 3 && ids.indexOf(tq[ti]) !== -1)) return false; }
+      }
+    }
     if (notEmpty(S.immat)) { var qi = S.immat.toLowerCase().replace(/[\s-]/g, ''); var im = String(r.NO_IMMAT || '').toLowerCase().replace(/[\s-]/g, ''); if (im.indexOf(qi) === -1) return false; }
     return true;
   }
@@ -3816,7 +3853,10 @@ OD.define('vo-liste', {
     var c = canauxDe(r);
     return k === 'sans' ? c.length === 0 : c.indexOf(k) !== -1;
   }
+  // v50 : les vendeurs ne voient que Particuliers et Marchands ; les rôles voyant le prix d'achat gardent tous les canaux.
+  function canalVisible(k) { return S.showPA || k === 'particulier' || k === 'marchand'; }
   function canalOk(r, sel) {
+    if (sel) sel = sel.filter(canalVisible);   // v50 : canal masqué = filtre ignoré
     if (!S.pvoActif || !sel || !sel.length) return true;
     var st = statutDe(r); if (st && st !== 'EN_STOCK' && STATUTS_VO.some(function (x) { return x.k === st; })) return true;   // v32
     for (var i = 0; i < sel.length; i++) if (canalDe(r, sel[i])) return true;
@@ -3912,6 +3952,8 @@ OD.define('vo-liste', {
     + '.vo-field input{width:100%;border:1.5px solid #e2eaf5;border-radius:11px;padding:11px 12px 11px 38px;font:inherit;font-size:14px;color:#1F4A85;outline:none;transition:border .15s}'
     + '.vo-field input:focus{border-color:#53bda7}.vo-field input::placeholder{color:#9bb3d1}'
     + '.vo-immat{flex:0 1 170px}'
+    + '.vo-bar .vo-qsel{flex:0 1 180px;width:auto;min-width:140px;padding:10px 11px;border-radius:11px;font-size:14px}'
+    + '@media(max-width:520px){.vo-bar .vo-qsel{flex:1 1 40%}}'
     + '.vo-btn{display:inline-flex;align-items:center;gap:7px;border:1.5px solid #d6e2f2;background:#fff;color:#2a5ea9;font:inherit;font-size:14px;font-weight:700;padding:10px 16px;border-radius:11px;cursor:pointer;transition:all .15s;white-space:nowrap}'
     + '.vo-btn:hover{border-color:#53bda7;color:#1F4A85}.vo-btn svg{width:16px;height:16px}'
     + '.vo-btn.primary{border:none;background:#2a5ea9;color:#fff}.vo-btn.primary:hover{background:#1F4A85;color:#fff}'
@@ -4353,6 +4395,7 @@ OD.define('vo-liste', {
     var base = S.raw.filter(passFilters);
     S.f.canaux = memo;
     return statutsHtml() + '<div class="vl-canaux"><span class="vl-can-lab">Canal PVO²</span>' + CANAUX_PVO.map(function (c) {
+      if (!canalVisible(c.k)) return '';   // v50
       var n = base.filter(function (r) { return canalDe(r, c.k); }).length;
       // v31 : « Hors PVO² » n'a plus de sens quand le stock VO vient de Planet VO² : masqué s'il est vide.
       if (c.k === 'hors' && !n) return '';
@@ -4487,6 +4530,16 @@ OD.define('vo-liste', {
     box.querySelectorAll('[data-chip]').forEach(function (el) { el.addEventListener('click', function () { clearChip(el.getAttribute('data-chip')); S.page = 1; renderChips(); renderContent(); }); });
     var clr = box.querySelector('[data-clear]'); if (clr) clr.addEventListener('click', function () { var can = S.f.canaux, typ = S.f.types, sta = S.f.statuts; for (var k in S.f) S.f[k] = null; S.f.canaux = can; S.f.types = typ; S.f.statuts = sta; S.page = 1; renderChips(); renderContent(); });
     refreshFilterBadge();
+    majFiltresRapides();
+  }
+  // v51 : listes Marque / Modèle de la barre, recalées sur S.f à chaque changement de filtre
+  function majFiltresRapides() {
+    var r = root(); if (!r) return;
+    var sm = r.querySelector('#vo-qmarque'), so = r.querySelector('#vo-qmodele'); if (!sm || !so) return;
+    var raw = S.raw || [];
+    var base = S.f.marque ? raw.filter(function (x) { return x.MARQUE_DMS === S.f.marque; }) : raw;
+    sm.innerHTML = selHtml('MARQUE_DMS', S.f.marque, raw, 'Toutes les marques');
+    so.innerHTML = selHtml('MODELE_FAMILLE', S.f.modele, base, 'Tous les modèles');
   }
 
   // ─────────────────────────────────────────────────────────── popup filtre
@@ -4821,6 +4874,8 @@ OD.define('vo-liste', {
       + '<div class="vo-bar">'
       + '<div class="vo-field">' + IC.search + '<input id="vo-search" type="text" placeholder="Désignation / VIN / N° ordre"></div>'
       + '<div class="vo-field vo-immat">' + IC.search + '<input id="vo-immat" type="text" placeholder="Immatriculation"></div>'
+      + '<select class="vo-sel vo-qsel" id="vo-qmarque" title="Marque"></select>'
+      + '<select class="vo-sel vo-qsel" id="vo-qmodele" title="Modèle"></select>'
       + '<button class="vo-btn" id="vo-filter">' + IC.filter + 'Tous les filtres<span class="vo-fbadge" id="vo-fbadge" style="display:none"></span></button>'
       + '</div>'
       + '<div class="vo-chips"></div>'
@@ -4830,6 +4885,10 @@ OD.define('vo-liste', {
     var sIn = r.querySelector('#vo-search'), iIn = r.querySelector('#vo-immat'), deb;
     function onType() { clearTimeout(deb); deb = setTimeout(function () { S.search = sIn.value; S.immat = iIn.value; S.page = 1; renderContent(); }, 220); }
     sIn.addEventListener('input', onType); iIn.addEventListener('input', onType);
+    // v51 : marque / modèle en accès direct (mêmes filtres que la fenêtre « Tous les filtres »)
+    r.querySelector('#vo-qmarque').addEventListener('change', function () { S.f.marque = this.value || null; S.f.modele = null; S.f.version = null; S.page = 1; renderChips(); renderContent(); });
+    r.querySelector('#vo-qmodele').addEventListener('change', function () { S.f.modele = this.value || null; S.f.version = null; S.page = 1; renderChips(); renderContent(); });
+    majFiltresRapides();
     r.querySelector('#vo-filter').addEventListener('click', openFilter);
     S.view = 'liste';   // v27 : mode photo retiré
     refreshFilterBadge();
