@@ -1,5 +1,8 @@
 // ============================================================================
-//  LEADS — module One Data (OD.define 'leads') · v1 (04/12/2026) · v53 (30/12/2026)
+//  LEADS — module One Data (OD.define 'leads') · v1 (04/12/2026) · v55 (30/12/2026)
+//  v55 (30/12/2026, ticket #90) : « Appelez d'abord » propose « Déjà appelé d'un autre
+//    téléphone » : le vendeur note Joint / Pas joint d'un appel passé hors de One Data,
+//    sans que 3CX compose le numéro (même enregistrement que le résultat d'un appel 3CX).
 //  v49 (17/12/2026, ticket #75) : « Vendu sous un autre nom » dans Autres actions — le vendeur
 //    rattache à son lead une commande gagnée signée au nom d'un proche ou d'une société
 //    (lead_vente_declarer) ; le lead passe Vendu, le lien rejoint l'entourage ; annulable.
@@ -1413,8 +1416,9 @@
       var pied = function (lib, ok, annuler) { return (m.err ? '<p class="m-err">' + esc(m.err) + '</p>' : '') + '<div class="pied"><button type="button" class="od-btn od-btn--second" data-a="' + (annuler ? 'annuler-pasjoint' : 'fermer-modale') + '"' + (m.envoi ? ' disabled' : '') + '>' + (annuler || 'Annuler') + '</button><button type="button" class="od-btn od-btn--principal" data-a="valider"' + (ok && !m.envoi ? '' : ' disabled') + '>' + (m.envoi ? 'Enregistrement…' : lib) + '</button></div>'; };
       var lab = function (t) { return '<span class="m-lab">' + t + '</span>'; };
       if (m.type === 'appel') {
-        titre = 'Appel par 3CX'; p = 'Votre poste sonne : décrochez, 3CX compose le ' + telAff(l.tel) + '. À la fin de l\'appel, notez le résultat.';
-        h = '<div class="appel"><span class="pulse">' + ico('tel') + '</span><div><b>' + esc(l.client) + '</b><span>' + esc(telAff(l.tel)) + '</span></div></div>'
+        titre = m.externe ? 'Appel d\'un autre téléphone' : 'Appel par 3CX';
+        p = m.externe ? 'Vous avez appelé ce client hors de One Data : notez le résultat de l\'appel.' : 'Votre poste sonne : décrochez, 3CX compose le ' + telAff(l.tel) + '. À la fin de l\'appel, notez le résultat.';
+        h = '<div class="appel">' + (m.externe ? '' : '<span class="pulse">' + ico('tel') + '</span>') + '<div><b>' + esc(l.client) + '</b><span>' + esc(telAff(l.tel)) + '</span></div></div>'
           + (m.err ? '<p class="m-err">' + esc(m.err) + '</p>' : '')
           + '<div class="pied" style="justify-content:stretch"><button type="button" class="od-btn od-btn--second od-btn--grand" style="flex:1" data-a="issue" data-v="non"' + (m.envoi ? ' disabled' : '') + '>Pas joint</button><button type="button" class="od-btn od-btn--appel od-btn--grand" style="flex:1" data-a="issue" data-v="oui"' + (m.envoi ? ' disabled' : '') + '>Joint</button></div>'
           + '<div class="pied"><button type="button" class="od-btn od-btn--discret" data-a="fermer-modale">Fermer sans noter</button></div>';
@@ -1423,7 +1427,8 @@
         h = '<div class="pied" style="justify-content:stretch;flex-direction:column"><button type="button" class="od-btn od-btn--principal od-btn--grand" data-a="modale" data-v="rdv">' + ico('rdv') + 'Fixer un rendez-vous</button><button type="button" class="od-btn od-btn--second od-btn--grand" data-a="modale" data-v="rappel">' + ico('rappel') + 'Planifier un rappel</button><button type="button" class="od-btn od-btn--discret" data-a="fermer-modale">Décider plus tard</button></div>';
       } else if (m.type === 'avant-appel') {
         titre = 'Appelez d\'abord'; p = 'Ce lead n\'a jamais été contacté : le rappel se planifie après le premier appel, joint ou pas.';
-        h = '<div class="pied"><button type="button" class="od-btn od-btn--second" data-a="fermer-modale">Fermer</button><button type="button" class="od-btn od-btn--appel" data-a="appeler" data-v="' + l.id + '"' + (l.tel ? '' : ' disabled') + '>' + ico('tel') + 'Appeler</button></div>';
+        h = '<div class="pied"><button type="button" class="od-btn od-btn--second" data-a="fermer-modale">Fermer</button><button type="button" class="od-btn od-btn--appel" data-a="appeler" data-v="' + l.id + '"' + (l.tel ? '' : ' disabled') + '>' + ico('tel') + 'Appeler</button></div>'
+          + '<div class="pied"><button type="button" class="od-btn od-btn--discret" data-a="appel-externe">Déjà appelé d\'un autre téléphone</button></div>';
       } else if (m.type === 'rappel' || m.type === 'rdv') {
         var rdv = m.type === 'rdv';
         titre = rdv ? 'Fixer un rendez-vous' : 'Planifier un rappel';
@@ -1785,6 +1790,7 @@
         if (S.fiche !== la.id) ouvrirFiche(la.id);
         if (lancerAppel(la)) S.modale = { type: 'appel' };
       }
+      else if (a === 'appel-externe') S.modale = { type: 'appel', externe: true };
       else if (a === 'issue') {
         var joint = v === 'oui', m0 = S.modale;
         if (!joint) { S.modale = { type: 'rappel', c: 2, pasJoint: true, quand: isoLocal(jourPlus(18)) }; }
