@@ -1,4 +1,9 @@
 // ============================================================================
+//  v51 (30/12/2026) : MARQUE / MODÈLE EN ACCÈS DIRECT (ticket #93) — deux listes
+//    « Toutes les marques » / « Tous les modèles » dans la barre de recherche,
+//    sans ouvrir « Tous les filtres ». Mêmes filtres que la fenêtre (changer de
+//    marque vide le modèle et la version) ; les deux restent synchronisés avec
+//    la fenêtre et les étiquettes de filtres actifs.
 //  v50 (30/12/2026) : CANAL PVO² (ticket #92) — les vendeurs ne voient plus que
 //    les boutons Particuliers et Marchands ; Enchères, Destructions, Sans canal
 //    et Hors PVO² sont réservés aux rôles qui voient le prix d'achat. Un filtre
@@ -2640,6 +2645,8 @@ OD.define('vo-liste', {
     + '.vo-field input{width:100%;border:1.5px solid #e2eaf5;border-radius:11px;padding:11px 12px 11px 38px;font:inherit;font-size:14px;color:#1F4A85;outline:none;transition:border .15s}'
     + '.vo-field input:focus{border-color:#53bda7}.vo-field input::placeholder{color:#9bb3d1}'
     + '.vo-immat{flex:0 1 170px}'
+    + '.vo-bar .vo-qsel{flex:0 1 180px;width:auto;min-width:140px;padding:10px 11px;border-radius:11px;font-size:14px}'
+    + '@media(max-width:520px){.vo-bar .vo-qsel{flex:1 1 40%}}'
     + '.vo-btn{display:inline-flex;align-items:center;gap:7px;border:1.5px solid #d6e2f2;background:#fff;color:#2a5ea9;font:inherit;font-size:14px;font-weight:700;padding:10px 16px;border-radius:11px;cursor:pointer;transition:all .15s;white-space:nowrap}'
     + '.vo-btn:hover{border-color:#53bda7;color:#1F4A85}.vo-btn svg{width:16px;height:16px}'
     + '.vo-btn.primary{border:none;background:#2a5ea9;color:#fff}.vo-btn.primary:hover{background:#1F4A85;color:#fff}'
@@ -3945,6 +3952,8 @@ OD.define('vo-liste', {
     + '.vo-field input{width:100%;border:1.5px solid #e2eaf5;border-radius:11px;padding:11px 12px 11px 38px;font:inherit;font-size:14px;color:#1F4A85;outline:none;transition:border .15s}'
     + '.vo-field input:focus{border-color:#53bda7}.vo-field input::placeholder{color:#9bb3d1}'
     + '.vo-immat{flex:0 1 170px}'
+    + '.vo-bar .vo-qsel{flex:0 1 180px;width:auto;min-width:140px;padding:10px 11px;border-radius:11px;font-size:14px}'
+    + '@media(max-width:520px){.vo-bar .vo-qsel{flex:1 1 40%}}'
     + '.vo-btn{display:inline-flex;align-items:center;gap:7px;border:1.5px solid #d6e2f2;background:#fff;color:#2a5ea9;font:inherit;font-size:14px;font-weight:700;padding:10px 16px;border-radius:11px;cursor:pointer;transition:all .15s;white-space:nowrap}'
     + '.vo-btn:hover{border-color:#53bda7;color:#1F4A85}.vo-btn svg{width:16px;height:16px}'
     + '.vo-btn.primary{border:none;background:#2a5ea9;color:#fff}.vo-btn.primary:hover{background:#1F4A85;color:#fff}'
@@ -4521,6 +4530,16 @@ OD.define('vo-liste', {
     box.querySelectorAll('[data-chip]').forEach(function (el) { el.addEventListener('click', function () { clearChip(el.getAttribute('data-chip')); S.page = 1; renderChips(); renderContent(); }); });
     var clr = box.querySelector('[data-clear]'); if (clr) clr.addEventListener('click', function () { var can = S.f.canaux, typ = S.f.types, sta = S.f.statuts; for (var k in S.f) S.f[k] = null; S.f.canaux = can; S.f.types = typ; S.f.statuts = sta; S.page = 1; renderChips(); renderContent(); });
     refreshFilterBadge();
+    majFiltresRapides();
+  }
+  // v51 : listes Marque / Modèle de la barre, recalées sur S.f à chaque changement de filtre
+  function majFiltresRapides() {
+    var r = root(); if (!r) return;
+    var sm = r.querySelector('#vo-qmarque'), so = r.querySelector('#vo-qmodele'); if (!sm || !so) return;
+    var raw = S.raw || [];
+    var base = S.f.marque ? raw.filter(function (x) { return x.MARQUE_DMS === S.f.marque; }) : raw;
+    sm.innerHTML = selHtml('MARQUE_DMS', S.f.marque, raw, 'Toutes les marques');
+    so.innerHTML = selHtml('MODELE_FAMILLE', S.f.modele, base, 'Tous les modèles');
   }
 
   // ─────────────────────────────────────────────────────────── popup filtre
@@ -4855,6 +4874,8 @@ OD.define('vo-liste', {
       + '<div class="vo-bar">'
       + '<div class="vo-field">' + IC.search + '<input id="vo-search" type="text" placeholder="Désignation / VIN / N° ordre"></div>'
       + '<div class="vo-field vo-immat">' + IC.search + '<input id="vo-immat" type="text" placeholder="Immatriculation"></div>'
+      + '<select class="vo-sel vo-qsel" id="vo-qmarque" title="Marque"></select>'
+      + '<select class="vo-sel vo-qsel" id="vo-qmodele" title="Modèle"></select>'
       + '<button class="vo-btn" id="vo-filter">' + IC.filter + 'Tous les filtres<span class="vo-fbadge" id="vo-fbadge" style="display:none"></span></button>'
       + '</div>'
       + '<div class="vo-chips"></div>'
@@ -4864,6 +4885,10 @@ OD.define('vo-liste', {
     var sIn = r.querySelector('#vo-search'), iIn = r.querySelector('#vo-immat'), deb;
     function onType() { clearTimeout(deb); deb = setTimeout(function () { S.search = sIn.value; S.immat = iIn.value; S.page = 1; renderContent(); }, 220); }
     sIn.addEventListener('input', onType); iIn.addEventListener('input', onType);
+    // v51 : marque / modèle en accès direct (mêmes filtres que la fenêtre « Tous les filtres »)
+    r.querySelector('#vo-qmarque').addEventListener('change', function () { S.f.marque = this.value || null; S.f.modele = null; S.f.version = null; S.page = 1; renderChips(); renderContent(); });
+    r.querySelector('#vo-qmodele').addEventListener('change', function () { S.f.modele = this.value || null; S.f.version = null; S.page = 1; renderChips(); renderContent(); });
+    majFiltresRapides();
     r.querySelector('#vo-filter').addEventListener('click', openFilter);
     S.view = 'liste';   // v27 : mode photo retiré
     refreshFilterBadge();
