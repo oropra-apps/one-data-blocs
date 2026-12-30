@@ -1,4 +1,10 @@
 // ============================================================================
+//  v49 (30/12/2026) : RECHERCHE « Désignation / VIN / N° ordre » (ticket #95) —
+//    chaque mot tapé doit correspondre au DÉBUT d'un mot de la désignation, de
+//    la marque ou du modèle : « UX » ne ramène plus les finitions « Luxe » (NX,
+//    RX…) ni les Hilux. Plusieurs mots : tous doivent être trouvés, dans
+//    n'importe quel ordre. N° VO, police et VIN restent cherchables en partiel
+//    dès 3 caractères.
 //  v48 (16/12/2026) : FICHE VO — le prix d'achat (chefs des ventes et hiérarchie)
 //    est affiché en TTC, onglets « Fiche VO » et « Historique véhicule » : HT + 20 %
 //    quand la TVA est récupérable, montant inchangé pour un VO sur marge.
@@ -2542,7 +2548,17 @@ OD.define('vo-liste', {
     var co2 = num(r.TAUX_CO2); if (f.co2Min != null && (co2 == null || co2 < f.co2Min)) return false; if (f.co2Max != null && (co2 == null || co2 > f.co2Max)) return false;
     if (f.nbjMin != null || f.nbjMax != null) { var nb = nbjDays(r); if (f.nbjMin != null && (nb == null || nb < f.nbjMin)) return false; if (f.nbjMax != null && (nb == null || nb > f.nbjMax)) return false; }
 
-    if (notEmpty(S.search)) { var q = S.search.toLowerCase(); var hay = [r.NO_VO, r.NUMERO_POLICE, r.VIN, designation(r), r.MARQUE_DMS, r.MODELE_DMS, r.DESIGNATION_DMS].join(' ').toLowerCase(); if (hay.indexOf(q) === -1) return false; }
+    // v49 : chaque mot cherché doit commencer un mot de la désignation / marque / modèle
+    //   (« UX » ne ramène plus les finitions « Luxe » ni les Hilux) ; dans les
+    //   identifiants (n° VO, police, VIN), recherche partielle dès 3 caractères.
+    if (notEmpty(S.search)) {
+      var qs = S.search.toLowerCase().trim(); var ids = [r.NO_VO, r.NUMERO_POLICE, r.VIN].join(' ').toLowerCase();
+      if (!(qs.length >= 3 && ids.indexOf(qs) !== -1)) {
+        var sep = /[\s\/(),\-]+/g; var mots = ' ' + [designation(r), r.MARQUE_DMS, r.MODELE_DMS, r.DESIGNATION_DMS, ids].join(' ').toLowerCase().replace(sep, ' ');
+        var tq = qs.replace(sep, ' ').trim().split(' ');
+        for (var ti = 0; ti < tq.length; ti++) { if (mots.indexOf(' ' + tq[ti]) === -1 && !(tq[ti].length >= 3 && ids.indexOf(tq[ti]) !== -1)) return false; }
+      }
+    }
     if (notEmpty(S.immat)) { var qi = S.immat.toLowerCase().replace(/[\s-]/g, ''); var im = String(r.NO_IMMAT || '').toLowerCase().replace(/[\s-]/g, ''); if (im.indexOf(qi) === -1) return false; }
     return true;
   }
@@ -3787,7 +3803,17 @@ OD.define('vo-liste', {
     var co2 = num(r.TAUX_CO2); if (f.co2Min != null && (co2 == null || co2 < f.co2Min)) return false; if (f.co2Max != null && (co2 == null || co2 > f.co2Max)) return false;
     if (f.nbjMin != null || f.nbjMax != null) { var nb = nbjDays(r); if (f.nbjMin != null && (nb == null || nb < f.nbjMin)) return false; if (f.nbjMax != null && (nb == null || nb > f.nbjMax)) return false; }
 
-    if (notEmpty(S.search)) { var q = S.search.toLowerCase(); var hay = [r.NO_VO, r.NUMERO_POLICE, r.VIN, designation(r), r.MARQUE_DMS, r.MODELE_DMS, r.DESIGNATION_DMS].join(' ').toLowerCase(); if (hay.indexOf(q) === -1) return false; }
+    // v49 : chaque mot cherché doit commencer un mot de la désignation / marque / modèle
+    //   (« UX » ne ramène plus les finitions « Luxe » ni les Hilux) ; dans les
+    //   identifiants (n° VO, police, VIN), recherche partielle dès 3 caractères.
+    if (notEmpty(S.search)) {
+      var qs = S.search.toLowerCase().trim(); var ids = [r.NO_VO, r.NUMERO_POLICE, r.VIN].join(' ').toLowerCase();
+      if (!(qs.length >= 3 && ids.indexOf(qs) !== -1)) {
+        var sep = /[\s\/(),\-]+/g; var mots = ' ' + [designation(r), r.MARQUE_DMS, r.MODELE_DMS, r.DESIGNATION_DMS, ids].join(' ').toLowerCase().replace(sep, ' ');
+        var tq = qs.replace(sep, ' ').trim().split(' ');
+        for (var ti = 0; ti < tq.length; ti++) { if (mots.indexOf(' ' + tq[ti]) === -1 && !(tq[ti].length >= 3 && ids.indexOf(tq[ti]) !== -1)) return false; }
+      }
+    }
     if (notEmpty(S.immat)) { var qi = S.immat.toLowerCase().replace(/[\s-]/g, ''); var im = String(r.NO_IMMAT || '').toLowerCase().replace(/[\s-]/g, ''); if (im.indexOf(qi) === -1) return false; }
     return true;
   }
