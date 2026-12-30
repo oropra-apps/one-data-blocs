@@ -9,6 +9,8 @@
 //  v52 (22/12/2026) : Pool — chaque lead affiche son univers en toutes lettres (VN, VO) et
 //    l'étiquette Pro pour un client professionnel (lead_clienteles) ; filtre Tous / VN / VO / Pro
 //    en tête du Pool.
+//  v53 (30/12/2026, ticket #91) : « Planifier un rappel » — choix « Dans 3 mois » et « Dans 6 mois »,
+//    et libellé « Ou une date précise, même lointaine » au-dessus du champ date.
 //  Refonte du lead management sur le design system « One Data · Leads »,
 //  demandée par le groupe de travail Team Colin (UX proche d'UpYourLeads,
 //  aux couleurs One Data). NE REMPLACE PAS lead-mgmt : module à part, ouvert
@@ -1380,8 +1382,10 @@
     // ── Fenêtres ─────────────────────────────────────────────────────────────
     function jourPlus(h, m, plus) { var d = maintenant(); d.setDate(d.getDate() + (plus == null ? 1 : plus)); d.setHours(h, m || 0, 0, 0); return d; }
     function prochainJour(jsJour, h) { var d = maintenant(); var k = (jsJour - d.getDay() + 7) % 7 || 7; d.setDate(d.getDate() + k); d.setHours(h, 0, 0, 0); return d; }
+    // Ticket #91 : rappel lointain (projet à plusieurs mois), même jour du mois à 10:00.
+    function moisPlus(n) { var d = maintenant(); d.setMonth(d.getMonth() + n); d.setHours(10, 0, 0, 0); return d; }
     function CHOIX(type) {
-      if (type === 'rappel') return [['Dans 2 h', function () { return new Date(maintenant().getTime() + 2 * 3600000); }], ['Demain 10:00', function () { return jourPlus(10); }], ['Demain 18:00', function () { return jourPlus(18); }], ['Lundi 10:00', function () { return prochainJour(1, 10); }], ['Dans 7 jours', function () { return jourPlus(10, 0, 7); }], ['Dans 1 mois', function () { return jourPlus(10, 0, 30); }]];
+      if (type === 'rappel') return [['Dans 2 h', function () { return new Date(maintenant().getTime() + 2 * 3600000); }], ['Demain 10:00', function () { return jourPlus(10); }], ['Demain 18:00', function () { return jourPlus(18); }], ['Lundi 10:00', function () { return prochainJour(1, 10); }], ['Dans 7 jours', function () { return jourPlus(10, 0, 7); }], ['Dans 1 mois', function () { return jourPlus(10, 0, 30); }], ['Dans 3 mois', function () { return moisPlus(3); }], ['Dans 6 mois', function () { return moisPlus(6); }]];
       return [['Demain 10:00', function () { return jourPlus(10); }], ['Demain 15:00', function () { return jourPlus(15); }], ['Samedi 10:00', function () { return prochainJour(6, 10); }], ['Lundi 11:00', function () { return prochainJour(1, 11); }]];
     }
     var OBJETS = ['RDV Vente', 'Essai', 'Estimation de reprise', 'Livraison VN', 'Livraison VO'];
@@ -1414,6 +1418,7 @@
         p = m.pasJoint ? 'Pas joint : choisissez quand le rappeler.' : (rdv ? 'En concession' + (l.site ? ', ' + l.site : '') + '. Le rendez-vous part dans l\'agenda One Data et dans BACS.' : 'Le rappel apparaît dans votre liste et vos notifications à l\'heure dite.');
         h = (rdv ? lab('Objet') + '<div class="od-puces m-puces">' + OBJETS.map(function (o, i) { return puce('objet', i, m.obj) + esc(o) + '</button>'; }).join('') + '</div>' : '')
           + lab('Quand') + '<div class="od-puces m-puces">' + CHOIX(m.type).map(function (c, i) { return puce('choix', i, m.c) + esc(c[0]) + '</button>'; }).join('') + '</div>'
+          + (rdv ? '' : lab('Ou une date précise, même lointaine'))
           + '<div class="m-ligne"><input id="quand" class="od-input" type="datetime-local" value="' + esc(m.quand || '') + '" aria-label="Date et heure">' + (rdv ? '<select id="duree" class="od-input" aria-label="Durée">' + DUREES.map(function (d, i) { return '<option value="' + i + '"' + ((m.duree == null ? 1 : m.duree) === i ? ' selected' : '') + '>' + d[0] + '</option>'; }).join('') + '</select>' : '') + '</div>'
           + (rdv && l.tel ? '<label class="m-case"><input type="checkbox" id="sms"' + (m.sms !== false ? ' checked' : '') + '> Prévenir le client par SMS (le message de confirmation s\'ouvre prérempli)</label>' : '')
           + lab('Commentaire') + '<textarea id="note" class="od-input" placeholder="' + (rdv ? 'Ex. vient avec sa voiture pour la reprise' : 'Ce que vous avez promis au client') + '">' + esc(m.note || '') + '</textarea>'
