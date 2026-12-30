@@ -1,4 +1,9 @@
 // ============================================================================
+//  v51 (30/12/2026) : MENU « CONCESSION » dans la barre de recherche (ticket #94)
+//    — la concession se choisit directement, sans ouvrir « Tous les filtres ».
+//    Le menu liste tous les sites du stock (« Toutes les concessions » = tout le
+//    groupe) ; choisir un site pose aussi son réseau et son affaire. Il reste
+//    calé sur le filtre Site (défaut du site sélectionné, puces, popup filtre).
 //  v50 (30/12/2026) : CANAL PVO² (ticket #92) — les vendeurs ne voient plus que
 //    les boutons Particuliers et Marchands ; Enchères, Destructions, Sans canal
 //    et Hors PVO² sont réservés aux rôles qui voient le prix d'achat. Un filtre
@@ -2640,6 +2645,7 @@ OD.define('vo-liste', {
     + '.vo-field input{width:100%;border:1.5px solid #e2eaf5;border-radius:11px;padding:11px 12px 11px 38px;font:inherit;font-size:14px;color:#1F4A85;outline:none;transition:border .15s}'
     + '.vo-field input:focus{border-color:#53bda7}.vo-field input::placeholder{color:#9bb3d1}'
     + '.vo-immat{flex:0 1 170px}'
+    + '.vo-site{flex:0 1 230px;min-width:170px}.vo-site select{font-size:14px;font-weight:600;padding:11px 12px;border-radius:11px}'
     + '.vo-btn{display:inline-flex;align-items:center;gap:7px;border:1.5px solid #d6e2f2;background:#fff;color:#2a5ea9;font:inherit;font-size:14px;font-weight:700;padding:10px 16px;border-radius:11px;cursor:pointer;transition:all .15s;white-space:nowrap}'
     + '.vo-btn:hover{border-color:#53bda7;color:#1F4A85}.vo-btn svg{width:16px;height:16px}'
     + '.vo-btn.primary{border:none;background:#2a5ea9;color:#fff}.vo-btn.primary:hover{background:#1F4A85;color:#fff}'
@@ -2742,7 +2748,7 @@ OD.define('vo-liste', {
     // responsive
     + '@media(max-width:900px){.vo-modal-body{grid-template-columns:1fr}}'
     + '@media(max-width:760px){.vo-head{flex-direction:column;align-items:flex-start;gap:6px}.vo-title{font-size:22px}.vo-toggle{margin-left:0}.vo-grid{grid-template-columns:1fr;gap:14px}.vo-modal{border-radius:0;max-height:100vh;height:100vh;width:100vw}.vo-modal-bg{padding:0}.vo-selbar{flex-wrap:wrap}.vo-selbar-acts{margin-left:0;width:100%}}'
-    + '@media(max-width:520px){.vo-card-meta{grid-template-columns:1fr 1fr}.vo-field{flex:1 1 100%}.vo-immat{flex:1 1 100%}}'
+    + '@media(max-width:520px){.vo-card-meta{grid-template-columns:1fr 1fr}.vo-field{flex:1 1 100%}.vo-immat{flex:1 1 100%}.vo-site{flex:1 1 100%}}'
     + '</style>';
 
   // ─────────────────────────────────────────────────────────── colonnes tableau
@@ -3945,6 +3951,7 @@ OD.define('vo-liste', {
     + '.vo-field input{width:100%;border:1.5px solid #e2eaf5;border-radius:11px;padding:11px 12px 11px 38px;font:inherit;font-size:14px;color:#1F4A85;outline:none;transition:border .15s}'
     + '.vo-field input:focus{border-color:#53bda7}.vo-field input::placeholder{color:#9bb3d1}'
     + '.vo-immat{flex:0 1 170px}'
+    + '.vo-site{flex:0 1 230px;min-width:170px}.vo-site select{font-size:14px;font-weight:600;padding:11px 12px;border-radius:11px}'
     + '.vo-btn{display:inline-flex;align-items:center;gap:7px;border:1.5px solid #d6e2f2;background:#fff;color:#2a5ea9;font:inherit;font-size:14px;font-weight:700;padding:10px 16px;border-radius:11px;cursor:pointer;transition:all .15s;white-space:nowrap}'
     + '.vo-btn:hover{border-color:#53bda7;color:#1F4A85}.vo-btn svg{width:16px;height:16px}'
     + '.vo-btn.primary{border:none;background:#2a5ea9;color:#fff}.vo-btn.primary:hover{background:#1F4A85;color:#fff}'
@@ -4102,7 +4109,7 @@ OD.define('vo-liste', {
     // responsive
     + '@media(max-width:900px){.vo-modal-body{grid-template-columns:1fr}}'
     + '@media(max-width:760px){.vo-head{flex-direction:column;align-items:flex-start;gap:6px}.vo-title{font-size:22px}.vo-toggle{margin-left:0}.vo-grid{grid-template-columns:1fr;gap:14px}.vo-modal{border-radius:0;max-height:100vh;height:100vh;width:100vw}.vo-modal-bg{padding:0}.vo-selbar{flex-wrap:wrap}.vo-selbar-acts{margin-left:0;width:100%}}'
-    + '@media(max-width:520px){.vo-card-meta{grid-template-columns:1fr 1fr}.vo-field{flex:1 1 100%}.vo-immat{flex:1 1 100%}}'
+    + '@media(max-width:520px){.vo-card-meta{grid-template-columns:1fr 1fr}.vo-field{flex:1 1 100%}.vo-immat{flex:1 1 100%}.vo-site{flex:1 1 100%}}'
     + '</style>';
 
   // ─────────────────────────────────────────────────────────── colonnes tableau
@@ -4521,6 +4528,7 @@ OD.define('vo-liste', {
     box.querySelectorAll('[data-chip]').forEach(function (el) { el.addEventListener('click', function () { clearChip(el.getAttribute('data-chip')); S.page = 1; renderChips(); renderContent(); }); });
     var clr = box.querySelector('[data-clear]'); if (clr) clr.addEventListener('click', function () { var can = S.f.canaux, typ = S.f.types, sta = S.f.statuts; for (var k in S.f) S.f[k] = null; S.f.canaux = can; S.f.types = typ; S.f.statuts = sta; S.page = 1; renderChips(); renderContent(); });
     refreshFilterBadge();
+    majSiteSel();   // v51
   }
 
   // ─────────────────────────────────────────────────────────── popup filtre
@@ -4855,6 +4863,7 @@ OD.define('vo-liste', {
       + '<div class="vo-bar">'
       + '<div class="vo-field">' + IC.search + '<input id="vo-search" type="text" placeholder="Désignation / VIN / N° ordre"></div>'
       + '<div class="vo-field vo-immat">' + IC.search + '<input id="vo-immat" type="text" placeholder="Immatriculation"></div>'
+      + '<div class="vo-site"><select class="vo-sel" id="vo-site" title="Concession"><option value="">Toutes les concessions</option></select></div>'
       + '<button class="vo-btn" id="vo-filter">' + IC.filter + 'Tous les filtres<span class="vo-fbadge" id="vo-fbadge" style="display:none"></span></button>'
       + '</div>'
       + '<div class="vo-chips"></div>'
@@ -4865,9 +4874,20 @@ OD.define('vo-liste', {
     function onType() { clearTimeout(deb); deb = setTimeout(function () { S.search = sIn.value; S.immat = iIn.value; S.page = 1; renderContent(); }, 220); }
     sIn.addEventListener('input', onType); iIn.addEventListener('input', onType);
     r.querySelector('#vo-filter').addEventListener('click', openFilter);
+    // v51 : concession choisie directement dans la barre (réseau et affaire suivent le site)
+    r.querySelector('#vo-site').addEventListener('change', function () {
+      var v = this.value || null, hit = v ? S.raw.find(function (x) { return x.SITE === v; }) : null;
+      S.f.site = v; S.f.reseau = hit ? (hit.RESEAU || null) : null; S.f.affaire = hit ? (hit.AFFAIRE || null) : null;
+      S.page = 1; renderChips(); renderContent();
+    });
     S.view = 'liste';   // v27 : mode photo retiré
     refreshFilterBadge();
     r.setAttribute('data-vo-ver', String(VER));
+  }
+  // v51 : options du menu Concession (tous les sites du stock), calé sur le filtre Site
+  function majSiteSel() {
+    var el = root() && root().querySelector('#vo-site'); if (!el) return;
+    el.innerHTML = selHtml('SITE', S.f.site, S.raw, 'Toutes les concessions');
   }
 
   // ─────────────────────────────────────────────────────────── init / reload
