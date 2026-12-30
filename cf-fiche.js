@@ -1,4 +1,8 @@
 // ============================================================================
+//  v15 (30/12/2026) : ticket #102. La carte « Profil » (CSP, profession,
+//    loisir) n'est plus affichée en lecture quand elle est vide. En
+//    modification, vide, elle se réduit à un bouton « + CSP, profession,
+//    loisir » qui déplie ses champs. Remplie, elle reste comme avant.
 //  v14 (13/11/2026) : picto « copier » à droite de l'e-mail et du portable
 //    (fiche en lecture) : un clic met la valeur dans le presse-papiers, comme
 //    Ctrl+C. Le portable part au format 0601020304 (chiffres seuls, +33 ramené
@@ -219,6 +223,7 @@ function loadClient() {
 
 function enterEdit() {
   state.mode = 'edit';
+  state.profilOuvert = false;
   state.original = JSON.parse(JSON.stringify(state.client));
   state.error = null;
   state.duplicate = null;
@@ -529,6 +534,7 @@ const STYLE = `<style>
 #oropra-client-fiche .cf-section.full{grid-column:1 / -1}
 #oropra-client-fiche .cf-section-title{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:11.5px;text-transform:uppercase;letter-spacing:.06em;color:#7a98c5;margin:0 0 12px;font-weight:800}
 #oropra-client-fiche .cf-section.vide .cf-section-title{margin:0}
+#oropra-client-fiche .cf-section-title .cf-btn{padding:6px 12px;font-size:12.5px;text-transform:none;letter-spacing:0}
 #oropra-client-fiche .cf-section-vide{font-size:12.5px;color:#9fb3d1;font-weight:600;text-transform:none;letter-spacing:0}
 #oropra-client-fiche .cf-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px 16px}
 #oropra-client-fiche .cf-grid .full,#oropra-client-fiche .cf-grid .two{grid-column:1 / -1}
@@ -878,8 +884,14 @@ function render() {
   body += carte('Adresse', ['ADRESSE', 'code_postal', 'ville'],
     renderAddressField() + (state.mode === 'edit' ? fieldInput('Code postal', 'code_postal') + fieldInput('Ville', 'ville') : ''));
   if (!soc) {
-    body += carte('Profil', ['CSP', 'PROFESSION', 'LOISIR'],
-      fieldInput('CSP', 'CSP') + fieldInput('Profession', 'PROFESSION') + fieldInput('Loisir', 'LOISIR', 'text', { gridClass: 'full' }));
+    // v15 : carte Profil vide masquée en lecture, repliée en modification.
+    const profilVide = ['CSP', 'PROFESSION', 'LOISIR'].every(f => vide(c[f]));
+    if (!profilVide || (state.mode === 'edit' && state.profilOuvert)) {
+      body += carte('Profil', ['CSP', 'PROFESSION', 'LOISIR'],
+        fieldInput('CSP', 'CSP') + fieldInput('Profession', 'PROFESSION') + fieldInput('Loisir', 'LOISIR', 'text', { gridClass: 'full' }));
+    } else if (state.mode === 'edit') {
+      body += `<div class="cf-section vide"><div class="cf-section-title">Profil<button class="cf-btn cf-btn-ghost" data-cf-action="open-profil">+ CSP, profession, loisir</button></div></div>`;
+    }
     body += carte('Véhicule actuel (déclaré)', ['MARQUE_CLIENT_VEHICULE', 'MODELE_CLIENT_VEHICULE', 'ANNEE_CLIENT_VEHICULE', 'KM_CLIENT_VEHICULE', 'KM_MOY'],
       fieldInput('Marque', 'MARQUE_CLIENT_VEHICULE') + fieldInput('Modèle', 'MODELE_CLIENT_VEHICULE') +
       fieldInput('Année', 'ANNEE_CLIENT_VEHICULE', 'number') + fieldInput('Kilométrage', 'KM_CLIENT_VEHICULE', 'number') +
@@ -1165,6 +1177,7 @@ function bindEvents() {
   }));
   root.querySelectorAll('[data-cf-action="enter-edit"]').forEach(el => el.addEventListener('click', enterEdit));
   root.querySelectorAll('[data-cf-action="cancel-edit"]').forEach(el => el.addEventListener('click', cancelEdit));
+  root.querySelectorAll('[data-cf-action="open-profil"]').forEach(el => el.addEventListener('click', () => { state.profilOuvert = true; render(); }));
   root.querySelectorAll('[data-cf-action="save-edit"]').forEach(el => el.addEventListener('click', saveEdit));
   root.querySelectorAll('[data-cf-action="dismiss-duplicate"]').forEach(el => el.addEventListener('click', dismissDuplicate));
   root.querySelectorAll('[data-cf-action="view-duplicate"]').forEach(el => el.addEventListener('click', viewDuplicate));
