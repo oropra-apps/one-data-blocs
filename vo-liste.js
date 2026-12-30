@@ -1,4 +1,8 @@
 // ============================================================================
+//  v50 (30/12/2026) : CANAL PVO² (ticket #92) — les vendeurs ne voient plus que
+//    les boutons Particuliers et Marchands ; Enchères, Destructions, Sans canal
+//    et Hors PVO² sont réservés aux rôles qui voient le prix d'achat. Un filtre
+//    sur un canal masqué est ignoré.
 //  v49 (30/12/2026) : RECHERCHE « Désignation / VIN / N° ordre » (ticket #95) —
 //    chaque mot tapé doit correspondre au DÉBUT d'un mot de la désignation, de
 //    la marque ou du modèle : « UX » ne ramène plus les finitions « Luxe » (NX,
@@ -3842,7 +3846,10 @@ OD.define('vo-liste', {
     var c = canauxDe(r);
     return k === 'sans' ? c.length === 0 : c.indexOf(k) !== -1;
   }
+  // v50 : les vendeurs ne voient que Particuliers et Marchands ; les rôles voyant le prix d'achat gardent tous les canaux.
+  function canalVisible(k) { return S.showPA || k === 'particulier' || k === 'marchand'; }
   function canalOk(r, sel) {
+    if (sel) sel = sel.filter(canalVisible);   // v50 : canal masqué = filtre ignoré
     if (!S.pvoActif || !sel || !sel.length) return true;
     var st = statutDe(r); if (st && st !== 'EN_STOCK' && STATUTS_VO.some(function (x) { return x.k === st; })) return true;   // v32
     for (var i = 0; i < sel.length; i++) if (canalDe(r, sel[i])) return true;
@@ -4379,6 +4386,7 @@ OD.define('vo-liste', {
     var base = S.raw.filter(passFilters);
     S.f.canaux = memo;
     return statutsHtml() + '<div class="vl-canaux"><span class="vl-can-lab">Canal PVO²</span>' + CANAUX_PVO.map(function (c) {
+      if (!canalVisible(c.k)) return '';   // v50
       var n = base.filter(function (r) { return canalDe(r, c.k); }).length;
       // v31 : « Hors PVO² » n'a plus de sens quand le stock VO vient de Planet VO² : masqué s'il est vide.
       if (c.k === 'hors' && !n) return '';
