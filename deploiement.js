@@ -1,5 +1,7 @@
 // ============================================================================
-//  DÉPLOIEMENT — module One Data (OD.define)  v5  (10/12/2026)
+//  DÉPLOIEMENT — module One Data (OD.define)  v6  (30/12/2026)
+//  v6 : to-do d'installation de chaque utilisateur dans la fiche site (tâches
+//      vérifiées par la base ou cochées à la main, « sans objet » possible).
 //  v5 : retour de la connexion Google Meet (?google=ok|erreur) — la fenêtre de
 //      connexion prévient la page d'origine puis se ferme.
 //  v4 (lot 4) : liens Google Meet créés automatiquement (compte Google connecté
@@ -44,6 +46,7 @@ OD.define('deploiement', {
       presta: null, prestaMois: ymd(new Date()).slice(0, 7), formation: null, formationOk: false,
       cockpit: null, adoption: null, adoptionErr: null, sujets: null, sujet: null, sujetId: null,
       sujetFiltre: 'ouverts', sujetNouveau: false, google: null, mails: null,
+      todo: new Set(),
     };
     const LS_KEY = 'od_dep_projet';
 
@@ -346,6 +349,30 @@ OD.define('deploiement', {
       return h;
     }
 
+    // ── to-do d'installation d'un utilisateur ───────────────────────────────
+    function boutonTodo(p) {
+      const l = (p.taches || []).filter(t => t.statut !== 'sans_objet'); if (!l.length) return '';
+      const n = l.filter(t => t.statut === 'fait').length, ouvert = S.todo.has(p.id);
+      return '<button class="dep-todo-b' + (n === l.length ? ' ok' : '') + '" data-act="todo" data-id="' + p.id + '" aria-expanded="' + ouvert + '">' +
+        (ouvert ? '▾' : '▸') + ' To-do ' + n + ' / ' + l.length + '</button>';
+    }
+    function vueTodo(p, g) {
+      if (!S.todo.has(p.id) || !(p.taches || []).length) return '';
+      const bloc = (titre, l) => !l.length ? '' : '<div><div class="dep-todo-t">' + titre + '</div>' + l.map(t => {
+        const fait = t.statut === 'fait', so = t.statut === 'sans_objet';
+        const attrs = 'data-act="tache" data-id="' + p.id + '" data-code="' + esc(t.code) + '"';
+        return '<div class="dep-tache' + (fait ? ' fait' : '') + (so ? ' so' : '') + '">' +
+          (g && !t.auto && !so
+            ? '<button class="dep-coche" ' + attrs + ' data-v="' + (fait ? 'a_faire' : 'fait') + '" role="checkbox" aria-checked="' + fait + '" aria-label="' + esc(t.libelle) + '">' + (fait ? '✓' : '') + '</button>'
+            : '<span class="dep-coche auto">' + (fait ? '✓' : (so ? '–' : '')) + '</span>') +
+          '<div class="dep-tl"><b>' + esc(t.libelle) + '</b>' + (t.aide && !fait && !so ? '<span class="dep-sub">' + esc(t.aide) + '</span>' : '') + '</div>' +
+          '<span class="dep-mini">' + (so ? 'sans objet' : (t.auto ? (fait ? 'vérifié' : 'automatique') : '')) + '</span>' +
+          (g && !fait ? '<button class="dep-lien" ' + attrs + ' data-v="' + (so ? 'a_faire' : 'sans_objet') + '">' + (so ? 'Rétablir' : 'Sans objet') + '</button>' : '') + '</div>';
+      }).join('') + '</div>';
+      return '<div class="dep-todo">' + bloc('Avant le rendez-vous', p.taches.filter(t => t.moment === 'avant')) +
+        bloc('Pendant l\'installation', p.taches.filter(t => t.moment !== 'avant')) + '</div>';
+    }
+
     // ── fiche site (panneau) ────────────────────────────────────────────────
     function vueFiche() {
       const d = S.site; if (!d || !d.site) return '';
@@ -422,14 +449,14 @@ OD.define('deploiement', {
           h += '<div class="dep-pr ps-' + p.statut_install + '">' +
             '<div><b>' + esc(p.nom) + '</b><span class="dep-sub">' + esc([p.fonction || p.role_od, p.vn_vo].filter(Boolean).join(' · ')) +
               (p.compte ? '' : ' · <span class="dep-attn">sans compte</span>') + (p.email ? ' · ' + esc(p.email) : '') + '</span>' +
-              (p.motif_exclusion && p.statut_install === 'exclu' ? '<span class="dep-sub">Motif : ' + esc(p.motif_exclusion) + '</span>' : '') + '</div>' +
+              (p.motif_exclusion && p.statut_install === 'exclu' ? '<span class="dep-sub">Motif : ' + esc(p.motif_exclusion) + '</span>' : '') + (p.statut_install === 'exclu' ? '' : boutonTodo(p)) + '</div>' +
             '<div>' + (g ? sel('profil', p.profil, PROFIL, 'data-part-profil="' + p.id + '"') : esc(PROFIL[p.profil] || p.profil)) + '</div>' +
             '<div>' + (g && !['installe', 'exclu'].includes(p.statut_install)
               ? '<input type="datetime-local" class="dep-in" step="900" data-part-creneau="' + p.id + '" value="' + esc(versLocal(p.creneau_debut)) + '">'
               : (p.statut_install === 'installe' ? '<span class="dep-mini">installé le ' + fDate(p.installe_le) + '</span>' : esc(p.creneau_debut ? fDT(p.creneau_debut) : '—'))) + '</div>' +
             '<div>' + (g ? sel('statut', p.statut_install, r === 'admin' ? ST_P : Object.fromEntries(Object.entries(ST_P).filter(([k]) => k !== 'installe' || p.statut_install === 'installe')), 'data-part-statut="' + p.id + '"' + (r !== 'admin' && p.statut_install === 'installe' ? ' disabled' : '')) : chip(ST_P[p.statut_install], 'ps-' + p.statut_install)) + '</div>' +
             '<div>' + (r === 'admin' && !['installe', 'exclu'].includes(p.statut_install) ? '<button class="dep-btn sm ok" data-act="installe" data-id="' + p.id + '">Installé</button>' : '') + '</div>' +
-            '</div>';
+            '</div>' + (p.statut_install === 'exclu' ? '' : vueTodo(p, g));
         });
         h += '</div>';
       }
@@ -992,6 +1019,8 @@ OD.define('deploiement', {
           if (!win.confirm('Clôturer ce site ? Le déploiement y sera considéré comme terminé.')) break;
           await action('dep_site_maj', { p_dep_site: S.siteId, p_champs: { statut: 'termine' } }, 'Site clôturé'); break;
         case 'rouvrir': await action('dep_site_maj', { p_dep_site: S.siteId, p_champs: { statut: 'rouvrir' } }, 'Site rouvert'); break;
+        case 'todo': if (S.todo.has(id)) S.todo.delete(id); else S.todo.add(id); render(); break;
+        case 'tache': await action('dep_tache_maj', { p_participant: id, p_code: t.dataset.code, p_statut: t.dataset.v }); break;
         case 'installe': await action('dep_participant_maj', { p_participant: id, p_statut: 'installe' }, 'Installation enregistrée'); break;
         case 'absent': await action('dep_participant_maj', { p_participant: id, p_statut: 'absent' }, 'Absence enregistrée'); break;
         case 'terrain_prec': S.terrainDebut = new Date(S.terrainDebut.getTime() - 14 * 86400000); await chargerTerrain(); break;
@@ -1334,6 +1363,16 @@ OD.define('deploiement', {
 .dep-ptable{border:1px solid #eef2f8;border-radius:10px;overflow:hidden}
 .dep-pr{display:grid;grid-template-columns:2fr 1.1fr 1.3fr 1fr .6fr;gap:10px;align-items:center;padding:8px 10px;border-top:1px solid #eef2f8}
 .dep-pr.dep-th{border-top:none}
+.dep-todo-b{display:inline-block;margin-top:5px;font:inherit;font-size:12px;font-weight:700;color:#2a5ea9;background:#eef4fc;border:1px solid #d5dfee;border-radius:8px;padding:3px 9px;cursor:pointer}
+.dep-todo-b.ok{color:#2c7a68;background:#eaf6f2;border-color:#c5e4da}
+.dep-todo{display:grid;grid-template-columns:1fr 1fr;gap:18px;padding:10px 14px 14px;background:#f8fafd;border-top:1px dashed #e3eaf5}
+.dep-todo-t{font-size:12px;font-weight:700;color:#5A72A0;margin-bottom:4px}
+.dep-tache{display:flex;align-items:center;gap:9px;padding:6px 0;border-top:1px solid #eef2f8;font-size:13px}
+.dep-tl{flex:1;min-width:0}.dep-tache.fait .dep-tl b{font-weight:500;color:#5A72A0}.dep-tache.so{opacity:.6}
+.dep-coche{flex:none;display:inline-flex;align-items:center;justify-content:center;width:22px;height:22px;padding:0;border:1.5px solid #2a5ea9;border-radius:6px;background:#fff;color:#fff;font:inherit;font-size:13px;font-weight:700;cursor:pointer}
+.dep-coche.auto{border-color:#c9d5e8;color:#5A72A0;cursor:default;background:#f1f5fb}
+.dep-tache.fait .dep-coche{background:#3c8f7d;border-color:#3c8f7d;color:#fff}
+.dep-lien{font:inherit;font-size:12px;color:#2a5ea9;background:none;border:none;padding:4px;cursor:pointer;text-decoration:underline}
 .dep-pr.ps-installe{background:#f4fbf8}.dep-pr.ps-exclu{opacity:.6}.dep-pr.ps-absent{background:#fdf7ec}
 .ps-installe{background:#e1f5ee;color:#2c7a68}.ps-planifie{background:#e3ecfa;color:#2a5ea9}.ps-absent,.ps-rattrapage{background:#faeeda;color:#8a5a0c}.ps-exclu{background:#eef1f6;color:#8b99b0}
 .dep-journal{list-style:none;margin:0;padding:0}
@@ -1413,7 +1452,7 @@ OD.define('deploiement', {
  .dep-cl,.dep-sj{grid-template-columns:1fr 1fr}
  .dep-tr{grid-template-columns:1.5fr 1fr 1.2fr;row-gap:6px}.dep-tr.dep-th{display:none}
  .dep-grille{grid-template-columns:1fr 1fr}.dep-cal{grid-template-columns:1fr 1fr}
- .dep-pr{grid-template-columns:1fr 1fr}.dep-mr{grid-template-columns:1fr 1fr}
+ .dep-todo{grid-template-columns:1fr}.dep-pr{grid-template-columns:1fr 1fr}.dep-mr{grid-template-columns:1fr 1fr}
 }
 @media (max-width:600px){.dep-cal,.dep-grille{grid-template-columns:1fr}.dep-rech{width:100%}}
 </style>`;
