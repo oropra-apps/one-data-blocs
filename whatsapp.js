@@ -1,3 +1,9 @@
+// v22 (31/12/2026) : UN MESSAGE REFUSÉ NE PASSE PLUS POUR DÉLIVRÉ. L'écran
+// affichait deux coches pour tout statut autre que « envoyé », y compris
+// « échec » : un message refusé par WhatsApp semblait arrivé. Désormais : « Non
+// parti » en rouge avec la raison, une coche tant que la livraison n'est pas
+// confirmée, deux coches seulement si délivré ou lu. Un message refusé ne
+// compte plus comme « déjà envoyé » et ne bloque plus un nouvel essai 24 h.
 // v21 (06/11/2026) : PHOTOS À L'ENDROIT. Une photo prise au téléphone porte
 // son sens dans ses métadonnées (EXIF) ; WhatsApp les retire à l'envoi et la
 // photo arrivait couchée ou à l'envers (démo du 05/11). Avant l'envoi, la
@@ -128,9 +134,31 @@ OD.define('whatsapp', {
      un message facturé. On n'ouvre la relance qu'une fois la fenêtre de
      politesse écoulée, c'est-à-dire 24 h après notre dernier message.
      Rend null si l'on peut relancer, sinon l'instant du dernier envoi. */
+  function estEchec(it) { return !!it && it.direction === 'out' && String(it.last_status || '').toLowerCase() === 'failed'; }
+
+  /* Pourquoi WhatsApp a refusé le message, en clair pour le vendeur. */
+  function raisonEchec(it) {
+    let p = it && it.status_payload;
+    try { if (typeof p === 'string') p = JSON.parse(p); } catch (e) { p = null; }
+    const err = p && p.errors && p.errors[0];
+    const code = Number(err && err.code) || 0;
+    if (code === 131042) return 'la facturation WhatsApp de la concession est à vérifier. Prévenez votre administrateur One Data.';
+    if (code === 131026) return 'ce numéro ne peut pas recevoir de message WhatsApp.';
+    if (code === 131049 || code === 130472) return 'WhatsApp limite les messages commerciaux vers ce client. Essayez un autre canal.';
+    if (code === 131047) return 'le délai de 24 h est dépassé, il faut passer par un modèle.';
+    if (code === 131050) return 'ce client ne souhaite plus recevoir de messages commerciaux.';
+    return 'WhatsApp l’a refusé' + (code ? ' (code ' + code + ')' : '') + '.';
+  }
+
+  /* Aucun message n'est jamais arrivé au client : c'est encore un premier contact. */
+  function premierContactAFaire() {
+    if (state.conv && state.conv.last_inbound_at) return false;
+    return !(state.items || []).some(it => !estEchec(it));
+  }
+
   function enAttenteDuClient() {
     if (!state.conv || windowOpen()) return null;
-    const derniers = (state.items || []);
+    const derniers = (state.items || []).filter(it => !estEchec(it));
     const dernier = derniers.length ? derniers[derniers.length - 1] : null;
     if (!dernier || dernier.direction !== 'out') return null;
     const t = new Date(dernier.created_at).getTime();
@@ -154,6 +182,7 @@ OD.define('whatsapp', {
     for (let i = l.length - 1; i >= 0; i--) {
       const it = l[i];
       if (it.direction !== 'out') break;
+      if (estEchec(it)) continue;
       let p = it.payload;
       try { if (typeof p === 'string') p = JSON.parse(p); } catch (e) { p = null; }
       if (p && p.send_mode === 'template') n++;
@@ -614,8 +643,9 @@ OD.define('whatsapp', {
   function statusTicks(it) {
     if (it.direction !== 'out') return '';
     const st = (it.last_status || '').toLowerCase();
-    const blue = st === 'read';
-    const single = st === 'sent';
+    if (st === 'failed') return '<span class="wa-ko-t">Non parti</span>';
+    const blue = st === 'read' || st === 'played';
+    const single = !blue && st !== 'delivered';
     const color = blue ? '#53BDEB' : '#8c9296';
     // coche simple (sent) / double-coche espacée (delivered/read)
     // coches type WhatsApp : 1 coche (sent) / 2 coches décalées (delivered/read)
@@ -714,7 +744,9 @@ OD.define('whatsapp', {
     const isPlaceholder = /^\[(image|video|audio|document)\]$/i.test((it.body_text || '').trim());
     const text = (it.body_text && !isPlaceholder) ? '<div class="wa-txt">' + esc(it.body_text) + '</div>' : '';
     return '<div class="wa-row ' + (out ? 'out' : 'in') + '"><div class="wa-bubble">' + media + text +
-      '<span class="wa-meta">' + fmtTime(it.created_at) + statusTicks(it) + '</span></div></div>';
+      '<span class="wa-meta">' + fmtTime(it.created_at) + statusTicks(it) + '</span>' +
+      (estEchec(it) ? '<div class="wa-ko">Message non parti : ' + esc(raisonEchec(it)) + '</div>' : '') +
+      '</div></div>';
   }
 
   /* ---- styles (WhatsApp smartphone) ---- */
@@ -751,6 +783,8 @@ OD.define('whatsapp', {
     '.wa-doc-sz{font-size:11px;color:#9ca3af;letter-spacing:.2px}' +
     '.wa-meta{float:right;font-size:10.5px;color:#667781;margin:6px 0 -3px 8px;display:inline-flex;align-items:center;gap:2px}' +
     '.wa-ticks{display:inline-flex}' +
+    '.wa-ko-t{color:#c0524f;font-weight:700;margin-left:4px}' +
+    '.wa-ko{clear:both;margin-top:6px;padding:7px 9px;border-radius:7px;background:#fdecea;color:#c0524f;font-size:12px;line-height:1.4;font-weight:600}' +
     '.wa-foot{flex:0 0 auto;display:flex;align-items:flex-end;gap:6px;padding:8px 8px;background:#f0f2f5}' +
     '@media(max-width:640px){.wa-head{position:relative;z-index:2}.wa-hbtn{padding:11px;min-width:44px;min-height:44px;justify-content:center;align-items:center}.wa-inp,.wa-tpl-in{font-size:16px}.wa-card{left:0;top:0;right:auto;bottom:auto!important;width:100%;max-width:100%;height:100vh;height:100dvh;border-radius:0}.wa-foot{padding-bottom:calc(8px + env(safe-area-inset-bottom,0px))}}' +
     '.wa-inp{flex:1;border:none;border-radius:22px;padding:10px 14px;font-size:14px;color:#111b21;outline:none;resize:none;max-height:96px;font-family:inherit;line-height:1.35;background:#fff;box-shadow:0 1px 1px rgba(0,0,0,.06)}' +
@@ -889,6 +923,11 @@ OD.define('whatsapp', {
           'Une relance ne sera possible qu’à partir de ' +
           esc(ouvrable.toLocaleString('fr-FR', { weekday: 'long', hour: '2-digit', minute: '2-digit' })) +
           '.</div></div>';
+      } else if (premierContactAFaire()) {
+        // Tous nos envois ont été refusés : on retente le premier contact.
+        footHtml = blocModele('premier_contact', null,
+          (state.items.length ? 'Votre message n’est pas parti. ' : '') + 'Pourquoi écrivez-vous à ce client ?',
+          '👋 Envoyer le premier contact', 'Envoi…');
       } else {
         // Fenêtre fermée depuis assez longtemps -> relance possible.
         footHtml = '<div class="wa-banner">Fenêtre 24h fermée — seul un message modèle peut être envoyé.</div>' +
