@@ -1,4 +1,7 @@
 // CONTACTS — module One Data (OD.define) v1 (Lot B)
+// v20 (31/12/2026) : les leads clôturés suivent le site choisi en haut à droite.
+//   Ils montraient ceux de toutes les concessions (leads d'Arcueil et de Sceaux
+//   affichés sur Lexus Meaux). L'onglet se recharge aussi au changement de site.
 // v19 (11/12/2026) : bouton lecture des appels visible sur la ligne, sans déplier
 //   le détail (retour Lexus) ; mêmes règles d'accès (v_voip_calls_masked).
 // v17 (07/12/2026) : le même fil dans la modale des échanges d'un cycle (Historique).
@@ -47,6 +50,8 @@ OD.define('contacts', {
   var state = window.__contactsState || (window.__contactsState = { rows: null, loading: true, err: null, idvu: null });
   function readVar(id) { try { return wwLib.wwVariable.getValue(id); } catch (e) { return null; } }
   function currentIdvu() { var c = readVar(VAR_CLIENT); return c && c.IDVu != null ? Number(c.IDVu) : null; }
+
+  function siteCle() { var s = readVar(VAR_SITE); return s == null ? '' : String(s); }
 
   // ---- helpers (portés du template) ----
   var esc = function (s) { return (s || '').toString().replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); };
@@ -861,7 +866,7 @@ OD.define('contacts', {
       var viaCycle = {};
       lies.forEach(function (l) { var cy = parClient[Number(l.id_client)]; if (cy != null) viaCycle[cy] = l; });
       var cycleIds = Object.keys(parClient).map(function (k) { return parClient[k]; });
-      try { var lc = await sb.rpc('client_leads_clotures', { p_id_client: idvu, p_cycle_en_cours: idCycle }); state.clos = (lc && !lc.error && Array.isArray(lc.data)) ? lc.data : []; } catch (e2) { state.clos = []; }
+      try { var lc = await sb.rpc('client_leads_clotures', { p_id_client: idvu, p_cycle_en_cours: idCycle }); state.clos = (lc && !lc.error && Array.isArray(lc.data)) ? lc.data : []; if (site != null && site !== '') state.clos = state.clos.filter(function (l) { return Number(l.id_site) === Number(site); }); } catch (e2) { state.clos = []; }
       if (!cycleIds.length) { state.rows = []; state.loading = false; return; }
       var res = await sb.from('v_contacts_client')
         .select('id_ligne, id_cycle_com, id_user, date_contact, media, sens, statut, contenu_texte, agent, voip_recording_url, voip_summary, voip_duration_seconds, delivery_status, email_subject, email_snippet, email_body_html, email_has_attachments, attachments, canal_contact, resultat, dt_activation, note_chatgpt, origine_echange, vehicule_interet, phone_from')
@@ -908,8 +913,8 @@ OD.define('contacts', {
 
   // surveillance du changement de client (le shell ne détruit plus le panneau)
   if (!window.__contactsWatch) window.__contactsWatch = setInterval(function () {
-    var c = currentIdvu();
-    if (c != null && c !== state.idvu) { state.rows = null; state.loading = true; state.err = null; state.idvu = c; render(); load().then(render); }
+    var c = currentIdvu(), st = siteCle();
+    if (c != null && (c !== state.idvu || st !== state.site)) { state.rows = null; state.clos = []; state.loading = true; state.err = null; state.idvu = c; state.site = st; render(); load().then(render); }
     // REPRISE APRES INVALIDATION EXTERNE (20/10/2026). Un autre module —
     // l'envoi d'un email, d'un SMS — met `rows` a null pour que la
     // timeline se recharge. Sans ce second cas, le panneau restait vide
@@ -921,7 +926,8 @@ OD.define('contacts', {
   }, 500);
   if (!getRoot()) return;
   var _cur = currentIdvu();
-  if (_cur !== state.idvu) { state.rows = null; state.loading = true; state.err = null; state.idvu = _cur; }
+  var _st = siteCle();
+  if (_cur !== state.idvu || _st !== state.site) { state.rows = null; state.clos = []; state.loading = true; state.err = null; state.idvu = _cur; state.site = _st; }
   render();
   if (state.rows == null) { load().then(render); }
 }
