@@ -1,5 +1,7 @@
 // ============================================================================
-//  DÉPLOIEMENT — module One Data (OD.define)  v6  (30/12/2026)
+//  DÉPLOIEMENT — module One Data (OD.define)  v7  (31/12/2026)
+//  v7 : colonne « Étapes » de la liste des sites — les barres restaient grises
+//      quand la prochaine étape était l'une de celles ajoutées en v6.
 //  v6 : to-do d'installation de chaque utilisateur dans la fiche site (tâches
 //      vérifiées par la base ou cochées à la main, « sans objet » possible).
 //  v5 : retour de la connexion Google Meet (?google=ok|erreur) — la fenêtre de
@@ -266,7 +268,8 @@ OD.define('deploiement', {
     function segments(site) {
       // 4 pastilles de phase : vert = phase faite, bleu = en cours, gris = à venir.
       const prochaine = site.prochaine_etape;
-      const phaseCourante = prochaine ? ({ liste_users: 0, referent: 0, comptes: 0, date_install: 0, annonce: 0, perimetre: 0, ids_bacs: 0, telephonie: 0, leads: 0, rcs: 0, extension: 1, installation: 1, facturation: 1, inscriptions: 2, parcours: 2, adoption: 3, cloture: 3 })[prochaine.code] : 4;
+      const phaseCourante = prochaine ? ({ liste_users: 0, referent: 0, comptes: 0, date_install: 0, annonce: 0, perimetre: 0, ids_bacs: 0, telephonie: 0, leads: 0, rcs: 0, standard_3cx: 0, whatsapp: 0, horaires: 0, signature: 0,
+        extension: 1, installation: 1, pool: 1, plateau: 1, alertes_site: 1, appels_entrants: 1, agenda_bacs: 1, message_auto: 1, parite: 1, facturation: 1, inscriptions: 2, parcours: 2, adoption: 3, cloture: 3 })[prochaine.code] ?? 0 : 4;
       return '<div class="dep-seg">' + PHASES.map((ph, i) => {
         const c = i < phaseCourante ? 'ok' : (i === phaseCourante ? 'cur' : '');
         return '<i class="' + c + '" title="' + esc(ph) + '"></i>';
